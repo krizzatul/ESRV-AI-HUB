@@ -22,6 +22,15 @@ USER_SECRET = "KRSXG5CTMVRXEZLUKRSXG5CTMVRXEZLU"
 PASSWORD = "Parola-Test-12345"
 
 
+@pytest.fixture(autouse=True)
+def _twofa_pornit():
+    """Testele de securitate verifică 2FA pornit; testele pentru 2FA oprit îl opresc explicit."""
+    old = CONFIG.get("twofa")
+    CONFIG["twofa"] = True
+    yield
+    CONFIG["twofa"] = old
+
+
 def _reset():
     auth._sessions.clear(); auth._failures.clear(); auth._user_failures.clear()
     auth._code_fails.clear(); auth._used_codes.clear()

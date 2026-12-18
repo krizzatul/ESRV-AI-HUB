@@ -75,3 +75,19 @@ def test_login_fara_diferenta_litere_mari(anon, users):
     r = anon.post("/api/login", json={"username": "SEF", "password": PASSWORD, "code": pyotp.TOTP(ADMIN_SECRET).now()})
     assert r.status_code == 200
     assert anon.get("/api/me", headers={"X-Hub-Request": "1"}).json()["user"] == "sef"
+
+
+def test_2fa_oprit_doar_parola(anon, users):
+    CONFIG["twofa"] = False
+    r = anon.post("/api/login", json={"username": "sef", "password": PASSWORD})
+    assert r.status_code == 200
+    me = anon.get("/api/me", headers={"X-Hub-Request": "1"}).json()
+    assert me["twofa"] is False and me["needs_2fa_setup"] is False
+    assert anon.post("/api/login", json={"username": "sef", "password": "gresita-1234567"}).status_code == 401
+
+
+def test_2fa_oprit_admin_nou_fara_setup(anon, users):
+    CONFIG["twofa"] = False
+    auth.set_user("nou", PASSWORD, "", "admin")
+    assert anon.post("/api/login", json={"username": "nou", "password": PASSWORD}).status_code == 200
+    assert anon.get("/api/chats", headers={"X-Hub-Request": "1"}).status_code == 200

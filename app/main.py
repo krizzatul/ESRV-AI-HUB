@@ -183,7 +183,7 @@ def api_logout(s=Depends(require_user)):
 def api_me(s=Depends(require_user)):
     u = auth.get_users().get(s["user"], {})
     return {"user": s["user"], "name": u.get("name", ""), "role": s["role"], "version": VERSION,
-            "totp": bool(u.get("totp")), "needs_2fa_setup": s["needs_2fa_setup"]}
+            "totp": bool(u.get("totp")), "needs_2fa_setup": s["needs_2fa_setup"], "twofa": auth.twofa_on()}
 
 
 _pending_2fa: dict = {}
@@ -352,7 +352,7 @@ async def api_users_action(request: Request, s=Depends(require_admin)):
             _err(e)
         _need_code(s, d, "cont nou")
         # administratorii primesc 2FA de la început (obligatoriu); utilizatorii și-l pot activa singuri din „Cont”
-        secret, uri = auth.new_totp(username) if role == "admin" else ("", "")
+        secret, uri = auth.new_totp(username) if role == "admin" and auth.twofa_on() else ("", "")
         await run_in_threadpool(auth.set_user, username, str(d["password"]), secret, role, str(d.get("name", "")))
         audit(s["user"], "cont nou", f"{username} ({role})", s["ip_now"])
         return {"ok": True, **({"secret": secret, "qr": auth.qr_svg(uri)} if secret else {})}

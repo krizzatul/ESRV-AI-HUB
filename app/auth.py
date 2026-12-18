@@ -210,8 +210,14 @@ def has_totp(username: str) -> bool:
     return bool((get_users().get(username) or {}).get("totp"))
 
 
+def twofa_on() -> bool:
+    return bool(CONFIG.get("twofa", False))
+
+
 def needs_2fa_setup(username: str) -> bool:
     """Administratorii au 2FA obligatoriu: un administrator fără 2FA poate doar să și-l configureze."""
+    if not twofa_on():
+        return False
     u = get_users().get(username) or {}
     return u.get("role") == "admin" and not u.get("totp")
 
@@ -224,7 +230,7 @@ def check_login(username: str, password: str, code: str) -> str:
     stored = u["password"] if u else _DUMMY_HASH
     if not verify_password(password, stored) or not u:
         return ""
-    if not u.get("totp"):
+    if not u.get("totp") or not twofa_on():
         return "ok"
     if not (code or "").strip():
         return "need_code"
@@ -232,6 +238,8 @@ def check_login(username: str, password: str, code: str) -> str:
 
 
 def verify_code(username: str, code: str) -> bool:
+    if not twofa_on():
+        return True
     u = get_users().get(username)
     if not u or not u.get("totp"):
         return False

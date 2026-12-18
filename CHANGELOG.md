@@ -1,5 +1,9 @@
 # Noutăți eSurvey AI Hub
 
+## 0.2.5 — 2FA oprit temporar
+- Cât timp Hub-ul e în dezvoltare, autentificarea cere doar utilizator și parolă: fără cod 2FA, fără configurarea obligatorie pentru administratori; confirmările din Administrare devin simple „Confirmă”.
+- Setarea e `"twofa": false` în data\config.json. Codurile 2FA deja configurate rămân salvate și se folosesc din nou când se pune `true`.
+
 ## 0.2.4
 - La autentificare numele contului nu mai ține cont de literele mari/mici („Krizza” = „krizza”); nu se pot crea două conturi care diferă doar prin litere mari/mici.
 

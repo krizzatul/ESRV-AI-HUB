@@ -39,6 +39,9 @@ DEFAULT_CONFIG = {
     "secure_cookies": True,
     "session_minutes": 120,
     "session_max_hours": 12,
+    # 2FA oprit temporar (cât timp Hub-ul e în dezvoltare): doar parola. Secretele 2FA deja configurate rămân salvate
+    # și se folosesc din nou când se pune True.
+    "twofa": False,
     "max_login_failures": 5,
     "lockout_minutes": 15,
     "account_max_failures": 10,
