@@ -1,5 +1,8 @@
 # Noutăți eSurvey AI Hub
 
+## 0.2.3
+- Instalarea nu mai cade la mesajele cu diacritice când ieșirea e redirecționată (instalarea din Server Manager).
+
 ## 0.2.2
 - Instalare fără întrebări, pornită din Server Manager (AI Hub → Instalează): `instalare.ps1 -Python <python.exe> -Admin <nume>`, cu parola primului administrator în variabila HUB_ADMIN_PASSWORD (nu apare în linia de comandă).
 - Primul administrator creat așa își configurează 2FA la prima autentificare; până atunci contul nu poate face nimic altceva.

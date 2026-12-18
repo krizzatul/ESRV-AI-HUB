@@ -10,6 +10,7 @@ param(
     [string]$Admin = ""       # primul administrator, fără întrebări (parola în variabila HUB_ADMIN_PASSWORD)
 )
 $ErrorActionPreference = "Stop"
+$env:PYTHONIOENCODING = "utf-8"; $env:PYTHONUTF8 = "1"   # mesajele cu diacritice/✔ nu mai cad când ieșirea e redirecționată
 $dir = Split-Path -Parent $MyInvocation.MyCommand.Path
 Set-Location $dir
 
