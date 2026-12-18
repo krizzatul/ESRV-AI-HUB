@@ -29,7 +29,7 @@ DEFAULT_SYSTEM_PROMPT = (
 DEFAULT_CONFIG = {
     # Hub-ul e gândit pentru rețeaua locală: firewall-ul (regula eSurveyAIHub) îl deschide doar pentru LocalSubnet.
     "host": "0.0.0.0",
-    "port": 8444,
+    "port": 8600,
     # a doua barieră după firewall: orice altă adresă primește 403 înainte de orice altceva
     "allowed_networks": ["127.0.0.0/8", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "::1/128", "fe80::/10"],
     "name": "hub.esurvey.ro",      # numele din rețeaua locală (înregistrare A în ClouDNS → IP-ul serverului)

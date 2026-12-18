@@ -6,7 +6,7 @@ serverul BLADE, alături de Server Manager, și folosește modelele AI locale di
 | Aplicație | Rol |
 |---|---|
 | **Server Manager** (portul 8443) | Infrastructura: Ollama (instalare, placa video, modele), monitorizare, backup, securitate |
-| **eSurvey AI Hub** (portul 8444) | Activitatea firmei: chat, documente, unelte de topografie, agenți; conturi pentru angajați |
+| **eSurvey AI Hub** (portul 8600) | Activitatea firmei: chat, documente, unelte de topografie, agenți; conturi pentru angajați |
 
 ## Ce face versiunea 0.1
 
@@ -32,16 +32,16 @@ Ollama trebuie să fie deja instalat și pornit din **Server Manager → AI**, c
    powershell -ExecutionPolicy Bypass -File .\instalare.ps1
    ```
    Scriptul instalează pachetele Python (versiuni fixe, verificate după hash), îți creează **contul de administrator**
-   cu cod QR pentru 2FA, face certificatul HTTPS, deschide portul 8444 **doar pentru rețeaua locală** și setează pornirea
+   cu cod QR pentru 2FA, face certificatul HTTPS, deschide portul 8600 **doar pentru rețeaua locală** și setează pornirea
    automată la boot (sarcina Windows `eSurveyAIHub`).
 3. **Numele `hub.esurvey.ro`**: în ClouDNS adaugi o înregistrare `A`: `hub` → IP-ul local al serverului (192.168.50.101).
    E o adresă privată: din afara biroului nu duce nicăieri.
 4. **Certificatul firmei**, o singură dată pe fiecare calculator din birou: linkul „certificatul firmei” de pe pagina de
    autentificare → deschizi fișierul → *Install Certificate* → *Local Machine* → *Trusted Root Certification Authorities*.
-   Apoi `https://hub.esurvey.ro:8444` se deschide fără avertisment.
+   Apoi `https://hub.esurvey.ro:8600` se deschide fără avertisment.
 5. Sau din pictograma **eSurvey AI Hub** din Server Manager → Aplicații.
 
-Nu redirecționa portul 8444 din router: Hub-ul e gândit doar pentru birou.
+Nu redirecționa portul 8600 din router: Hub-ul e gândit doar pentru birou.
 
 ## Securitate
 

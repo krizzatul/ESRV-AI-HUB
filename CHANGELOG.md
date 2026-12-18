@@ -1,5 +1,8 @@
 # Noutăți eSurvey AI Hub
 
+## 0.2.1
+- Portul implicit devine 8600 (8444–8499 le folosește intern Server Manager când adresa publică e activă).
+
 ## 0.2.0 — securitate și 2FA
 - Hub-ul rulează sub contul Windows LOCAL SERVICE (drepturi reduse), nu ca SYSTEM.
 - Drepturi pe dosare: codul poate fi modificat doar de Administratori (înainte moștenea din C:\ dreptul de modificare pentru orice cont Windows); datele doar pentru serviciu și Administratori.
