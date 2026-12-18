@@ -1,5 +1,9 @@
 # Noutăți eSurvey AI Hub
 
+## 0.2.2
+- Instalare fără întrebări, pornită din Server Manager (AI Hub → Instalează): `instalare.ps1 -Python <python.exe> -Admin <nume>`, cu parola primului administrator în variabila HUB_ADMIN_PASSWORD (nu apare în linia de comandă).
+- Primul administrator creat așa își configurează 2FA la prima autentificare; până atunci contul nu poate face nimic altceva.
+
 ## 0.2.1
 - Portul implicit devine 8600 (8444–8499 le folosește intern Server Manager când adresa publică e activă).
 

@@ -75,3 +75,19 @@ def test_certificatul_firmei(users, tmp_path, monkeypatch):
     assert any(getattr(s, "value", None) == "esurvey.ro" for s in nc.permitted_subtrees)
     r = _c("192.168.50.43").get("/ca.crt")
     assert r.status_code == 200 and b"BEGIN CERTIFICATE" in r.content and b"PRIVATE" not in r.content
+
+
+def test_admin_fara_intrebari(tmp_path, monkeypatch):
+    import configurare
+    from app import auth
+    monkeypatch.setenv("HUB_ADMIN_PASSWORD", "o-parola-lunga-123")
+    configurare.make_user_unattended("sef")
+    u = auth.get_users()["sef"]
+    assert u["role"] == "admin" and "totp" not in u
+    assert auth.needs_2fa_setup("sef")
+    import os
+    assert "HUB_ADMIN_PASSWORD" not in os.environ
+    monkeypatch.setenv("HUB_ADMIN_PASSWORD", "scurta")
+    import pytest
+    with pytest.raises(ValueError):
+        configurare.make_user_unattended("altul")

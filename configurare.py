@@ -3,13 +3,16 @@
 Rulează:  python configurare.py               (prima dată sau pentru a adăuga / reseta un administrator)
           python configurare.py --cert        (doar regenerează certificatul)
           python configurare.py --fara-cont   (la reinstalare: nu cere cont nou dacă există deja unul)
+          python configurare.py --admin NUME  (fără întrebări, din instalarea pornită din Server Manager: parola vine
+                                               din variabila HUB_ADMIN_PASSWORD; 2FA se configurează la prima autentificare)
 """
 import getpass
+import os
 import sys
 
 import pyotp
 
-from app.auth import MIN_PASSWORD, check_username, get_users, new_totp, set_user
+from app.auth import MIN_PASSWORD, check_new_password, check_username, get_users, new_totp, set_user
 from app.config import CONFIG, CONFIG_FILE, save_config
 
 
@@ -61,6 +64,21 @@ def make_user():
     print(f"✔ Administratorul '{username}' a fost salvat.")
 
 
+def make_user_unattended(username: str):
+    """Primul administrator, fără întrebări. Fără 2FA încă: Hub-ul îl obligă să-l configureze la prima autentificare
+    (până atunci contul nu poate face nimic altceva)."""
+    pw = os.environ.pop("HUB_ADMIN_PASSWORD", "")
+    username = check_username(username)
+    check_new_password(pw)
+    if username.lower() in pw.lower():
+        raise ValueError("Parola nu poate conține numele de utilizator.")
+    if username in get_users():
+        print(f"✔ Administratorul '{username}' există deja; nu l-am modificat.")
+        return
+    set_user(username, pw, "", "admin", os.environ.pop("HUB_ADMIN_NAME", ""))
+    print(f"✔ Administratorul '{username}' a fost creat; 2FA se configurează la prima autentificare.")
+
+
 def main():
     if not CONFIG_FILE.exists():
         save_config(CONFIG)
@@ -70,6 +88,13 @@ def main():
         return
     if CONFIG["tls"]:
         make_cert()
+    if "--admin" in sys.argv:
+        try:
+            make_user_unattended(sys.argv[sys.argv.index("--admin") + 1])
+        except (IndexError, ValueError) as e:
+            print(f"Eroare: {e}")
+            sys.exit(1)
+        return
     if "--fara-cont" in sys.argv and get_users():
         return
     make_user()

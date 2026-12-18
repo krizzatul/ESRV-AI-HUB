@@ -5,7 +5,9 @@
 
 param(
     [string]$PermiteDeLa = "LocalSubnet",
-    [int]$Port = 8600
+    [int]$Port = 8600,
+    [string]$Python = "",     # calea către python.exe (instalarea din Server Manager); altfel îl caută în PATH
+    [string]$Admin = ""       # primul administrator, fără întrebări (parola în variabila HUB_ADMIN_PASSWORD)
 )
 $ErrorActionPreference = "Stop"
 $dir = Split-Path -Parent $MyInvocation.MyCommand.Path
@@ -16,10 +18,15 @@ if (-not $admin) { Write-Host "Rulează scriptul din PowerShell deschis ca Admin
 
 # 1. Python (același ca pentru Server Manager)
 $py = $null
-foreach ($c in @("py -3", "python")) {
-    try { $v = & cmd /c "$c --version" 2>$null; if ($v -match "Python 3\.(1[0-9])") { $py = $c; break } } catch {}
+if ($Python) {
+    if (-not (Test-Path $Python)) { Write-Host "Nu există $Python" -ForegroundColor Red; exit 1 }
+    $py = "`"$Python`""
 }
+if (-not $py) { foreach ($c in @("py -3", "python")) {
+    try { $v = & cmd /c "$c --version" 2>$null; if ($v -match "Python 3\.(1[0-9])") { $py = $c; break } } catch {}
+} }
 if (-not $py) {
+    if ($Admin) { Write-Host "Nu am găsit Python 3.10+." -ForegroundColor Red; exit 1 }
     Write-Host "Nu am găsit Python 3.10+. Îl instalez cu winget..." -ForegroundColor Yellow
     winget install -e --id Python.Python.3.12 --scope machine --accept-package-agreements --accept-source-agreements
     Write-Host "Python a fost instalat. Închide PowerShell, deschide-l din nou ca Administrator și rulează din nou scriptul." -ForegroundColor Yellow
@@ -28,7 +35,8 @@ if (-not $py) {
 Write-Host "✔ Python: $py"
 
 # 2. Mediu virtual + pachete
-if (-not (Test-Path ".venv")) { cmd /c "$py -m venv .venv" }
+if (-not (Test-Path ".venv")) { if ($Python) { & $Python -m venv .venv } else { cmd /c "$py -m venv .venv" } }
+if (-not (Test-Path ".venv\Scripts\python.exe")) { Write-Host "Mediul Python (.venv) nu a putut fi creat." -ForegroundColor Red; exit 1 }
 $vpy = Join-Path $dir ".venv\Scripts\python.exe"
 # Hub-ul rulează sub LOCAL SERVICE: Python-ul de bază trebuie să fie instalat pentru toți utilizatorii
 $pyHome = ((Get-Content ".venv\pyvenv.cfg") | Where-Object { $_ -like "home*" }) -replace "^home\s*=\s*", ""
@@ -41,10 +49,11 @@ if ($pyHome -like "C:\Users\*") {
 & $vpy -m pip install --upgrade pip -q
 # versiuni fixe, verificate după hash (requirements.lock)
 & $vpy -m pip install --require-hashes --only-binary ":all:" -r requirements.lock -q
+if ($LASTEXITCODE -ne 0) { Write-Host "Instalarea pachetelor Python a eșuat." -ForegroundColor Red; exit 1 }
 Write-Host "✔ Pachete instalate"
 
 # 3. Primul administrator, 2FA, certificat (la reinstalare păstrează conturile existente)
-& $vpy configurare.py --fara-cont
+if ($Admin) { & $vpy configurare.py --admin $Admin } else { & $vpy configurare.py --fara-cont }
 if ($LASTEXITCODE -ne 0) { exit 1 }
 
 # 4. Port în config
