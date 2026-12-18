@@ -69,3 +69,9 @@ def test_ollama_doar_local(monkeypatch):
     from app import ollama
     monkeypatch.setitem(CONFIG, "ollama_url", "http://10.0.0.5:11434")
     assert ollama.status()["running"] is False
+
+
+def test_login_fara_diferenta_litere_mari(anon, users):
+    r = anon.post("/api/login", json={"username": "SEF", "password": PASSWORD, "code": pyotp.TOTP(ADMIN_SECRET).now()})
+    assert r.status_code == 200
+    assert anon.get("/api/me", headers={"X-Hub-Request": "1"}).json()["user"] == "sef"

@@ -72,7 +72,7 @@ def make_user_unattended(username: str):
     check_new_password(pw)
     if username.lower() in pw.lower():
         raise ValueError("Parola nu poate conține numele de utilizator.")
-    if username in get_users():
+    if any(u.lower() == username.lower() for u in get_users()):
         print(f"✔ Administratorul '{username}' există deja; nu l-am modificat.")
         return
     set_user(username, pw, "", "admin", os.environ.pop("HUB_ADMIN_NAME", ""))

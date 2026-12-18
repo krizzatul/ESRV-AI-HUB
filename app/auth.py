@@ -61,6 +61,15 @@ def _save_users(users: dict):
     write_json(USERS_FILE, secretbox.users_for_disk(users))
 
 
+def canonical(username: str) -> str:
+    """Numele contului așa cum e salvat; la autentificare literele mari/mici nu contează („Krizza” = „krizza”)."""
+    username = (username or "").strip()
+    users = get_users()
+    if username in users:
+        return username
+    return next((u for u in users if u.lower() == username.lower()), username)
+
+
 def check_username(username: str) -> str:
     username = (username or "").strip()
     if not USERNAME_RE.match(username):

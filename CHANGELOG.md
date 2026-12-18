@@ -1,5 +1,8 @@
 # Noutăți eSurvey AI Hub
 
+## 0.2.4
+- La autentificare numele contului nu mai ține cont de literele mari/mici („Krizza” = „krizza”); nu se pot crea două conturi care diferă doar prin litere mari/mici.
+
 ## 0.2.3
 - Instalarea nu mai cade la mesajele cu diacritice când ieșirea e redirecționată (instalarea din Server Manager).
 

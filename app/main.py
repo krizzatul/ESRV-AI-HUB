@@ -143,7 +143,7 @@ def ca_cert():
 async def api_login(request: Request):
     d = await _body(request)
     ip = client_ip(request)
-    username = str(d.get("username", "")).strip()
+    username = auth.canonical(str(d.get("username", "")))
     if auth.is_locked(ip):
         audit(username, "login", "IP blocat temporar", ip, ok=False)
         _err(ValueError(f"Prea multe încercări greșite. Încearcă din nou peste {CONFIG['lockout_minutes']} minute."), 429)
@@ -341,7 +341,7 @@ async def api_users_action(request: Request, s=Depends(require_admin)):
         _err(e)
     users = auth.get_users()
     if action == "create":
-        if username in users:
+        if any(u.lower() == username.lower() for u in users):
             _err(ValueError("Există deja un cont cu acest nume."))
         role = d.get("role", "utilizator")
         if role not in auth.ROLES:
