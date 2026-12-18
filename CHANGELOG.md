@@ -1,5 +1,8 @@
 # Noutăți eSurvey AI Hub
 
+## 0.2.8
+- data\hub.log se scrie mereu (și când sarcina programată îi dă Hub-ului o consolă ascunsă, caz în care în 0.2.7 jurnalul rămânea gol).
+
 ## 0.2.7
 - Pornit ca sarcină programată, Hub-ul scrie acum tot ce afișează (inclusiv erorile de la pornire, cu detalii) în data\hub.log.
 - Dacă serverul web nu poate porni (de exemplu la boot, când rețeaua nu e gata sau portul e încă ocupat), Hub-ul reîncearcă de până la 20 de ori, la 15 secunde, în loc să se oprească definitiv.

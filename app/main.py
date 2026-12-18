@@ -432,9 +432,37 @@ def api_audit(s=Depends(require_admin)):
 
 
 # ============================ PORNIRE ============================
+class _Tee:
+    """Scrie în fișier și, dacă există, și în consola originală."""
+    def __init__(self, f, orig):
+        self.f, self.orig = f, orig
+
+    def write(self, s):
+        try:
+            self.f.write(s)
+        except Exception:  # noqa: BLE001
+            pass
+        if self.orig is not None:
+            try:
+                self.orig.write(s)
+            except Exception:  # noqa: BLE001
+                pass
+        return len(s)
+
+    def flush(self):
+        for x in (self.f, self.orig):
+            try:
+                x and x.flush()
+            except Exception:  # noqa: BLE001
+                pass
+
+    def isatty(self):
+        return False
+
+
 def _log_to_file():
-    """Pornit ca sarcină programată, Hub-ul nu are consolă: tot ce ar scrie (inclusiv erorile de la pornire) merge în
-    data\\hub.log, ca să se poată vedea de ce s-a oprit."""
+    """Tot ce scrie Hub-ul (inclusiv erorile de la pornire) merge și în data\\hub.log, ca să se poată vedea de ce
+    s-a oprit. Pornit ca sarcină programată, Hub-ul are o consolă ascunsă, deci nu ne bazăm pe ea."""
     import sys
     p = resolve_path("data/hub.log")
     try:
@@ -443,7 +471,8 @@ def _log_to_file():
     except OSError:
         pass
     f = open(p, "a", encoding="utf-8", buffering=1)   # noqa: SIM115 — rămâne deschis cât rulează
-    sys.stdout = sys.stderr = f
+    sys.stdout = _Tee(f, sys.stdout)
+    sys.stderr = _Tee(f, sys.stderr)
     return f
 
 
@@ -453,8 +482,7 @@ def run():
     import time
     import traceback
 
-    if sys.stdout is None or not sys.stdout.isatty():
-        _log_to_file()
+    _log_to_file()
     print(time.strftime("%Y-%m-%d %H:%M:%S"), f"eSurvey AI Hub {VERSION} pornește")
     _fh = open(resolve_path("data/crash.log"), "a", encoding="utf-8")   # noqa: SIM115 — rămâne deschis cât rulează
     faulthandler.enable(file=_fh, all_threads=True)
