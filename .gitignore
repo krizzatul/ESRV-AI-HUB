@@ -1,0 +1,7 @@
+# date locale (conturi, 2FA, conversații, certificat) — nu se urcă niciodată
+data/
+.venv/
+__pycache__/
+*.pyc
+.coverage
+.pytest_cache/

@@ -1,0 +1,126 @@
+import json
+import os
+import sys
+import tempfile
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+import pyotp
+import pytest
+
+# datele testelor stau într-un dosar temporar, niciodată în data/ al instalării
+os.environ["HUB_DATA_DIR"] = tempfile.mkdtemp(prefix="hub-test-")
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+
+from fastapi.testclient import TestClient  # noqa: E402
+
+from app import auth, main  # noqa: E402
+from app.config import CONFIG, CONFIG_FILE, USERS_FILE  # noqa: E402
+
+ADMIN_SECRET = "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP"
+USER_SECRET = "KRSXG5CTMVRXEZLUKRSXG5CTMVRXEZLU"
+PASSWORD = "Parola-Test-12345"
+
+
+def _reset():
+    auth._sessions.clear(); auth._failures.clear(); auth._user_failures.clear()
+    auth._code_fails.clear(); auth._used_codes.clear()
+    USERS_FILE.unlink(missing_ok=True)
+
+
+@pytest.fixture
+def users():
+    saved = dict(CONFIG)
+    _reset()
+    auth.set_user("sef", PASSWORD, ADMIN_SECRET, "admin", "Șef birou")
+    auth.set_user("ana", PASSWORD, USER_SECRET, "utilizator", "Ana")
+    yield
+    _reset()
+    CONFIG.clear(); CONFIG.update(saved)
+    CONFIG_FILE.unlink(missing_ok=True)
+
+
+def _client(user: str, secret: str):
+    token = auth.create_session(user, "127.0.0.1", "pytest")
+    c = TestClient(main.app, base_url="https://127.0.0.1", raise_server_exceptions=False,
+                   headers={"X-Hub-Request": "1"}, cookies={auth.SESSION_COOKIE: token})
+    c.token = token
+    c.code = lambda: pyotp.TOTP(secret).now()
+    return c
+
+
+@pytest.fixture
+def admin(users):
+    return _client("sef", ADMIN_SECRET)
+
+
+@pytest.fixture
+def user(users):
+    return _client("ana", USER_SECRET)
+
+
+@pytest.fixture
+def anon():
+    return TestClient(main.app, base_url="https://127.0.0.1", raise_server_exceptions=False)
+
+
+class _FakeOllama(BaseHTTPRequestHandler):
+    """Un Ollama simulat: două modele de chat (unul cu „gândire”) și unul doar de embedding."""
+    last_chat = None
+
+    def log_message(self, *a):
+        pass
+
+    def _json(self, obj, code=200):
+        b = json.dumps(obj).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(b)))
+        self.end_headers()
+        self.wfile.write(b)
+
+    def do_GET(self):
+        if self.path == "/api/version":
+            return self._json({"version": "0.13.0"})
+        if self.path == "/api/tags":
+            return self._json({"models": [
+                {"name": "qwen3:8b", "size": 5_200_000_000, "details": {"parameter_size": "8.2B", "quantization_level": "Q4_K_M"}},
+                {"name": "bge-m3:latest", "size": 1_200_000_000, "details": {}},
+                {"name": "llama3.1:8b", "size": 4_900_000_000, "details": {"parameter_size": "8.0B"}}]})
+        self._json({"error": "not found"}, 404)
+
+    def do_POST(self):
+        body = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
+        if self.path == "/api/show":
+            caps = {"qwen3:8b": ["completion", "thinking", "tools"], "bge-m3:latest": ["embedding"],
+                    "llama3.1:8b": ["completion", "tools"]}
+            return self._json({"capabilities": caps.get(body.get("model"), [])})
+        if self.path == "/api/chat":
+            _FakeOllama.last_chat = body
+            self.send_response(200)
+            self.send_header("Content-Type", "application/x-ndjson")
+            self.end_headers()
+            parts = []
+            if body.get("think"):
+                parts.append({"message": {"role": "assistant", "thinking": "Mă gândesc."}, "done": False})
+            parts += [{"message": {"role": "assistant", "content": "Bună "}, "done": False},
+                      {"message": {"role": "assistant", "content": "ziua!"}, "done": False},
+                      {"message": {"role": "assistant", "content": ""}, "done": True, "done_reason": "stop",
+                       "eval_count": 3, "eval_duration": 1_500_000_000}]
+            for p in parts:
+                self.wfile.write((json.dumps(p) + "\n").encode())
+                self.wfile.flush()
+            return None
+        self._json({"error": "not found"}, 404)
+
+
+@pytest.fixture
+def ollama(monkeypatch):
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), _FakeOllama)
+    t = threading.Thread(target=srv.serve_forever, daemon=True)
+    t.start()
+    monkeypatch.setitem(CONFIG, "ollama_url", f"http://127.0.0.1:{srv.server_address[1]}")
+    from app import ollama as mod
+    mod._caps_cache.clear()
+    yield _FakeOllama
+    srv.shutdown()

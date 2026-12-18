@@ -1,0 +1,172 @@
+"""Legătura cu Ollama (modelele AI locale).
+
+Ollama e instalat și administrat de Server Manager (instalare, placa video, repornire). Hub-ul doar îl folosește:
+listează modelele și trimite conversațiile. Ollama ascultă numai pe 127.0.0.1, deci Hub-ul trebuie să ruleze pe
+același server; adresa e verificată să fie locală, ca Hub-ul să nu poată fi îndreptat spre un server străin.
+"""
+import json
+import re
+import threading
+import urllib.error
+import urllib.parse
+import urllib.request
+
+from .config import CONFIG
+
+_MODEL_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._\-/:]{0,199}$")
+_caps_cache: dict[str, list] = {}
+_cache_lock = threading.Lock()
+
+
+class OllamaError(RuntimeError):
+    pass
+
+
+def base_url() -> str:
+    url = (CONFIG.get("ollama_url") or "http://127.0.0.1:11434").rstrip("/")
+    host = urllib.parse.urlparse(url).hostname or ""
+    if host not in ("127.0.0.1", "localhost", "::1"):
+        raise OllamaError("Adresa lui Ollama trebuie să fie pe acest server (127.0.0.1).")
+    return url
+
+
+def _req(path: str, data=None, timeout=20):
+    body = json.dumps(data).encode() if data is not None else None
+    req = urllib.request.Request(base_url() + path, data=body, method="POST" if body is not None else "GET",
+                                 headers={"Content-Type": "application/json"})
+    return urllib.request.urlopen(req, timeout=timeout)   # noqa: S310 — adresa e verificată în base_url()
+
+
+def api(path: str, data=None, timeout=20) -> dict:
+    try:
+        with _req(path, data, timeout) as r:
+            return json.loads(r.read() or b"{}")
+    except urllib.error.HTTPError as e:
+        try:
+            msg = json.loads(e.read()).get("error")
+        except Exception:
+            msg = None
+        raise OllamaError(msg or f"Ollama a răspuns cu eroarea {e.code}.") from None
+    except (urllib.error.URLError, OSError) as e:
+        raise OllamaError("Ollama nu răspunde. Verifică în Server Manager → AI → Ollama că serviciul rulează. "
+                          f"({str(e)[:120]})") from None
+
+
+def status() -> dict:
+    try:
+        v = api("/api/version", timeout=5).get("version", "")
+        return {"running": True, "version": v}
+    except OllamaError as e:
+        return {"running": False, "error": str(e)}
+
+
+def check_name(name: str) -> str:
+    name = (name or "").strip()
+    if not _MODEL_RE.match(name):
+        raise OllamaError("Nume de model invalid.")
+    return name
+
+
+def caps(name: str) -> list:
+    with _cache_lock:
+        if name in _caps_cache:
+            return _caps_cache[name]
+    try:
+        c = list(api("/api/show", {"model": name}, timeout=10).get("capabilities") or [])
+    except OllamaError:
+        return []
+    with _cache_lock:
+        _caps_cache[name] = c
+    return c
+
+
+def chat_models() -> list[dict]:
+    """Modelele care pot conversa (fără cele doar de embedding), cu capabilitățile lor."""
+    tags = api("/api/tags", timeout=10).get("models") or []
+    out = []
+    for m in tags:
+        name = m.get("name") or m.get("model")
+        if not name:
+            continue
+        c = caps(name)
+        if c and "completion" not in c:
+            continue        # model doar de embedding (ex. bge-m3)
+        d = m.get("details") or {}
+        out.append({"name": name, "size": m.get("size", 0), "params": d.get("parameter_size", ""),
+                    "quant": d.get("quantization_level", ""), "caps": c})
+    out.sort(key=lambda x: x["name"])
+    return out
+
+
+def default_model(models: list[dict]) -> str:
+    want = CONFIG.get("default_model") or ""
+    names = [m["name"] for m in models]
+    if want in names:
+        return want
+    return names[0] if names else ""
+
+
+def fit_history(msgs: list[dict], num_ctx: int, reserve: int = 3000) -> tuple[list[dict], int]:
+    """Lasă deoparte mesajele cele mai vechi care nu mai încap în context (aprox. 3,5 caractere pe token).
+    Mesajul de sistem și ultimul mesaj al utilizatorului rămân mereu."""
+    budget = max(1000, num_ctx - reserve) * 3.5
+    system = [m for m in msgs if m["role"] == "system"]
+    rest = [m for m in msgs if m["role"] != "system"]
+    used = sum(len(m["content"]) for m in system)
+    kept: list[dict] = []
+    for m in reversed(rest):
+        n = len(m["content"])
+        if kept and used + n > budget:
+            break
+        kept.append(m)
+        used += n
+    kept.reverse()
+    return system + kept, len(rest) - len(kept)
+
+
+def chat_stream(body: dict, first: dict | None = None):
+    """Generator NDJSON pentru browser: {"type": "meta"|"thinking"|"delta"|"done"|"error", ...}."""
+    def line(obj):
+        return json.dumps(obj, ensure_ascii=False) + "\n"
+
+    if first:
+        yield line({"type": "meta", **first})
+    for attempt in (1, 2):
+        try:
+            done = False
+            with _req("/api/chat", body, timeout=600) as r:
+                for raw in r:
+                    try:
+                        d = json.loads(raw)
+                    except json.JSONDecodeError:
+                        continue
+                    if d.get("error"):
+                        yield line({"type": "error", "message": d["error"]})
+                        return
+                    msg = d.get("message") or {}
+                    if msg.get("thinking"):
+                        yield line({"type": "thinking", "content": msg["thinking"]})
+                    if msg.get("content"):
+                        yield line({"type": "delta", "content": msg["content"]})
+                    if d.get("done"):
+                        done = True
+                        yield line({"type": "done", "reason": d.get("done_reason", ""),
+                                    "tokens": d.get("eval_count", 0),
+                                    "seconds": round((d.get("eval_duration") or 0) / 1e9, 1)})
+            if not done:
+                yield line({"type": "error", "message": "Ollama a închis răspunsul înainte de final (posibil lipsă de "
+                                                       "memorie pe placa video). Vezi jurnalul în Server Manager → AI."})
+            return
+        except urllib.error.HTTPError as e:
+            try:
+                msg = json.loads(e.read()).get("error") or str(e)
+            except Exception:
+                msg = str(e)
+            if attempt == 1 and "think" in body and "think" in msg.lower():
+                body = {k: v for k, v in body.items() if k != "think"}     # modelul nu știe „gândire”
+                continue
+            yield line({"type": "error", "message": msg})
+            return
+        except (urllib.error.URLError, OSError, OllamaError) as e:
+            yield line({"type": "error", "message": "Ollama nu răspunde: " + str(e)[:200]})
+            return

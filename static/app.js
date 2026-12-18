@@ -1,0 +1,444 @@
+// eSurvey AI Hub — interfața de chat
+const $ = (s, el = document) => el.querySelector(s);
+const esc = window.escapeHtml;
+
+// ------------------------------------------------------------ comunicare cu serverul
+async function api(path, opts = {}) {
+  const r = await fetch(path, {
+    ...opts,
+    headers: { "Content-Type": "application/json", "x-hub-request": "1", ...(opts.headers || {}) },
+  });
+  if (r.status === 401) { location.href = "/login"; throw new Error("Sesiunea a expirat."); }
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(d.detail || `Eroare ${r.status}`);
+  return d;
+}
+const post = (path, body) => api(path, { method: "POST", body: JSON.stringify(body) });
+
+function toast(text, bad = false) {
+  const t = document.createElement("div");
+  t.className = "toast" + (bad ? " bad" : "");
+  t.textContent = text;
+  document.body.appendChild(t);
+  setTimeout(() => t.remove(), bad ? 6000 : 3000);
+}
+
+function modal(title, body, buttons, cls = "") {
+  const bg = document.createElement("div");
+  bg.className = "modal-bg";
+  bg.innerHTML = `<div class="modal ${cls}" role="dialog" aria-modal="true"><h3>${esc(title)}</h3><div class="mb">${body}</div><div class="buttons">${buttons}</div></div>`;
+  bg.addEventListener("mousedown", (e) => { if (e.target === bg) bg.remove(); });
+  bg.addEventListener("keydown", (e) => { if (e.key === "Escape") bg.remove(); });
+  document.body.appendChild(bg);
+  return bg;
+}
+
+// ------------------------------------------------------------ stare
+const S = {
+  me: null,
+  models: [],
+  chat: { id: null, title: "", messages: [] },
+  chats: [],
+  busy: false,
+  abort: null,
+};
+
+const IDEAS = [
+  "Ce acte sunt necesare pentru dezmembrarea unui teren în extravilan?",
+  "Explică diferența dintre intravilan și extravilan și cum se schimbă încadrarea.",
+  "Ce conține de obicei un proces verbal de trasare?",
+  "Cum se calculează suprafața unei parcele din coordonate Stereo 70?",
+];
+
+// ------------------------------------------------------------ pornire
+async function start() {
+  try {
+    S.me = await api("/api/me");
+  } catch { return; }
+  $("#who").textContent = S.me.name || S.me.user;
+  $("#role").textContent = S.me.role === "admin" ? "administrator" : "utilizator";
+  $("#ver").textContent = "versiunea " + S.me.version;
+  $("#adminBtn").hidden = S.me.role !== "admin";
+  showPrevious();
+  await Promise.all([loadModels(), loadChats()]);
+  renderChat();
+  $("#input").focus();
+}
+
+function showPrevious() {
+  let prev = null;
+  try { prev = JSON.parse(sessionStorage.getItem("hub_prev") || "null"); sessionStorage.removeItem("hub_prev"); } catch { /* */ }
+  if (prev && prev.time) toast(`Autentificarea anterioară: ${new Date(prev.time).toLocaleString("ro-RO")} de la ${prev.ip}`);
+}
+
+async function loadModels() {
+  let d;
+  try { d = await api("/api/models"); } catch (e) { d = { running: false, error: e.message, models: [] }; }
+  S.models = d.models || [];
+  const sel = $("#model");
+  const keep = sel.value || localStorage.getItem("hub_model") || d.default;
+  sel.innerHTML = S.models.length
+    ? S.models.map((m) => `<option value="${esc(m.name)}">${esc(m.name)}${m.params ? " · " + esc(m.params) : ""}</option>`).join("")
+    : `<option value="">(niciun model)</option>`;
+  if (S.models.some((m) => m.name === keep)) sel.value = keep;
+  else if (d.default) sel.value = d.default;
+  const banner = $("#banner");
+  if (!d.running) {
+    banner.hidden = false;
+    banner.textContent = "Modelele AI nu sunt disponibile acum. " + (d.error || "") ;
+  } else if (!S.models.length) {
+    banner.hidden = false;
+    banner.textContent = "Ollama rulează, dar nu are niciun model de conversație. Descarcă unul din Server Manager → AI → Modele.";
+  } else banner.hidden = true;
+  $("#status").textContent = d.running ? `Ollama ${d.version || ""}` : "Ollama oprit";
+  updateThink();
+}
+
+function currentModel() { return S.models.find((m) => m.name === $("#model").value); }
+function updateThink() {
+  const m = currentModel();
+  const can = !!m && (m.caps || []).includes("thinking");
+  $("#thinkWrap").hidden = !can;
+  if (can) $("#think").checked = localStorage.getItem("hub_think") === "1";
+}
+$("#model").addEventListener("change", () => { localStorage.setItem("hub_model", $("#model").value); updateThink(); });
+$("#think").addEventListener("change", () => localStorage.setItem("hub_think", $("#think").checked ? "1" : "0"));
+
+// ------------------------------------------------------------ lista conversațiilor
+async function loadChats() {
+  try { S.chats = await api("/api/chats"); } catch (e) { toast(e.message, true); S.chats = []; }
+  renderList();
+}
+
+function dayGroup(ts) {
+  const d = new Date(ts * 1000), now = new Date();
+  const days = Math.floor((new Date(now.toDateString()) - new Date(d.toDateString())) / 86400000);
+  if (days === 0) return "Azi";
+  if (days === 1) return "Ieri";
+  if (days < 7) return "Ultimele 7 zile";
+  if (days < 30) return "Ultimele 30 de zile";
+  return "Mai vechi";
+}
+
+function renderList() {
+  let html = "", last = "";
+  for (const c of S.chats) {
+    const g = dayGroup(c.updated);
+    if (g !== last) { html += `<div class="group">${g}</div>`; last = g; }
+    html += `<div class="chat ${c.id === S.chat.id ? "on" : ""}" data-id="${esc(c.id)}" title="${esc(c.title)}"><span>${esc(c.title)}</span><button class="del" data-del="${esc(c.id)}" aria-label="Șterge conversația">×</button></div>`;
+  }
+  $("#chatList").innerHTML = html || `<div class="group">Nicio conversație încă</div>`;
+}
+
+$("#chatList").addEventListener("click", async (e) => {
+  const del = e.target.closest("[data-del]");
+  if (del) {
+    e.stopPropagation();
+    if (!confirm("Ștergi conversația?")) return;
+    try { await api("/api/chats/" + del.dataset.del, { method: "DELETE" }); } catch (err) { return toast(err.message, true); }
+    if (S.chat.id === del.dataset.del) newChat();
+    return loadChats();
+  }
+  const item = e.target.closest("[data-id]");
+  if (!item || S.busy) return;
+  try {
+    const c = await api("/api/chats/" + item.dataset.id);
+    S.chat = { id: c.id, title: c.title, messages: c.messages || [] };
+    if (c.model && S.models.some((m) => m.name === c.model)) { $("#model").value = c.model; updateThink(); }
+    renderList();
+    renderChat();
+    $("#side").classList.remove("open");
+  } catch (err) { toast(err.message, true); }
+});
+
+function newChat() {
+  if (S.busy) return;
+  S.chat = { id: null, title: "", messages: [] };
+  renderList();
+  renderChat();
+  $("#side").classList.remove("open");
+  $("#input").focus();
+}
+$("#newChat").addEventListener("click", newChat);
+$("#menuBtn").addEventListener("click", () => $("#side").classList.toggle("open"));
+
+// ------------------------------------------------------------ afișarea mesajelor
+function msgHtml(m, i) {
+  if (m.role === "user") return `<div class="msg user"><div class="bubble">${esc(m.content)}</div></div>`;
+  const think = m.thinking ? `<details class="thinking"><summary>Raționament</summary><div>${esc(m.thinking)}</div></details>` : "";
+  const err = m.error ? `<div class="err">${esc(m.error)}</div>` : "";
+  const meta = [m.model ? esc(m.model) : "", m.stats || ""].filter(Boolean).join(" · ");
+  return `<div class="msg assistant" data-i="${i}">${think}<div class="bubble ${m.pending ? "typing" : ""}">${window.renderMarkdown(m.content)}</div>${err}` +
+    `<div class="meta">${meta ? `<span>${meta}</span>` : ""}${m.content && !m.pending ? `<button data-copy="${i}">Copiază răspunsul</button>` : ""}</div></div>`;
+}
+
+function renderChat() {
+  const inner = $("#inner");
+  if (!S.chat.messages.length) {
+    inner.innerHTML = `<div class="empty"><img src="/static/icon-192.png" alt=""><h2>Cu ce te pot ajuta?</h2>
+      <p class="muted">Asistentul AI al eSurvey GeoControl, rulat local pe serverul firmei. Conversațiile rămân pe server.</p>
+      <div class="ideas">${IDEAS.map((t) => `<button data-idea="${esc(t)}">${esc(t)}</button>`).join("")}</div></div>`;
+    return;
+  }
+  inner.innerHTML = S.chat.messages.map(msgHtml).join("");
+  scrollDown(true);
+}
+
+function updateLast() {
+  const i = S.chat.messages.length - 1;
+  const el = $(`.msg[data-i="${i}"]`);
+  const html = msgHtml(S.chat.messages[i], i);
+  if (el) el.outerHTML = html; else $("#inner").insertAdjacentHTML("beforeend", html);
+  scrollDown();
+}
+
+function scrollDown(force = false) {
+  const box = $("#msgs");
+  const near = box.scrollHeight - box.scrollTop - box.clientHeight < 160;
+  if (force || near) box.scrollTop = box.scrollHeight;
+}
+
+$("#inner").addEventListener("click", (e) => {
+  const idea = e.target.closest("[data-idea]");
+  if (idea) { $("#input").value = idea.dataset.idea; autosize(); $("#input").focus(); return; }
+  const cp = e.target.closest("[data-copy]");
+  if (cp) return copy(S.chat.messages[+cp.dataset.copy].content);
+  const cb = e.target.closest("pre .copy");
+  if (cb) return copy(cb.parentElement.querySelector("code").textContent);
+});
+
+async function copy(text) {
+  try { await navigator.clipboard.writeText(text); toast("Copiat."); } catch { toast("Browserul nu permite copierea aici.", true); }
+}
+
+// ------------------------------------------------------------ trimiterea unui mesaj
+const input = $("#input");
+function autosize() { input.style.height = "auto"; input.style.height = Math.min(input.scrollHeight, 240) + "px"; }
+input.addEventListener("input", autosize);
+input.addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); }
+});
+$("#send").addEventListener("click", () => (S.busy ? S.abort?.abort() : send()));
+
+function setBusy(b) {
+  S.busy = b;
+  $("#send").textContent = b ? "Oprește" : "Trimite";
+  $("#send").classList.toggle("primary", !b);
+  $("#model").disabled = b;
+}
+
+async function send() {
+  const text = input.value.trim();
+  const model = $("#model").value;
+  if (!text || S.busy) return;
+  if (!model) return toast("Nu e niciun model disponibil.", true);
+  input.value = "";
+  autosize();
+  const history = S.chat.messages.filter((m) => !m.error || m.content).map((m) => ({ role: m.role, content: m.content }));
+  S.chat.messages.push({ role: "user", content: text });
+  const ans = { role: "assistant", content: "", thinking: "", model, pending: true };
+  S.chat.messages.push(ans);
+  renderChat();
+  setBusy(true);
+  const ctrl = new AbortController();
+  S.abort = ctrl;
+  const body = { model, messages: [...history, { role: "user", content: text }] };
+  if (!$("#thinkWrap").hidden) body.think = $("#think").checked;
+  let frame = 0;
+  const paint = () => { if (!frame) frame = requestAnimationFrame(() => { frame = 0; updateLast(); }); };
+  try {
+    const r = await fetch("/api/chat", {
+      method: "POST", signal: ctrl.signal,
+      headers: { "Content-Type": "application/json", "x-hub-request": "1" },
+      body: JSON.stringify(body),
+    });
+    if (r.status === 401) { location.href = "/login"; return; }
+    if (!r.ok) { const d = await r.json().catch(() => ({})); throw new Error(d.detail || `Eroare ${r.status}`); }
+    const reader = r.body.getReader();
+    const dec = new TextDecoder();
+    let buf = "";
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buf += dec.decode(value, { stream: true });
+      let nl;
+      while ((nl = buf.indexOf("\n")) >= 0) {
+        const line = buf.slice(0, nl).trim();
+        buf = buf.slice(nl + 1);
+        if (!line) continue;
+        let ev;
+        try { ev = JSON.parse(line); } catch { continue; }
+        if (ev.type === "delta") ans.content += ev.content;
+        else if (ev.type === "thinking") ans.thinking += ev.content;
+        else if (ev.type === "error") ans.error = ev.message;
+        else if (ev.type === "meta" && ev.trimmed) ans.note = `${ev.trimmed} mesaje vechi nu au mai încăput în memoria modelului`;
+        else if (ev.type === "done") {
+          ans.stats = [ev.seconds ? `${ev.tokens} tokeni în ${ev.seconds} s` : "", ev.reason === "length" ? "răspuns tăiat (limita de lungime)" : ""]
+            .filter(Boolean).join(" · ");
+        }
+        paint();
+      }
+    }
+  } catch (e) {
+    ans.error = e.name === "AbortError" ? "Oprit." : e.message;
+  } finally {
+    if (frame) cancelAnimationFrame(frame);
+    ans.pending = false;
+    if (ans.note) ans.stats = [ans.stats, ans.note].filter(Boolean).join(" · ");
+    if (!ans.content && !ans.error) ans.error = "Modelul nu a trimis niciun răspuns.";
+    setBusy(false);
+    S.abort = null;
+    updateLast();
+    await save();
+    input.focus();
+  }
+}
+
+async function save() {
+  try {
+    const msgs = S.chat.messages.map((m) => ({ role: m.role, content: m.content, thinking: m.thinking || undefined, model: m.model }));
+    const r = await post("/api/chats", { id: S.chat.id, title: S.chat.title, model: $("#model").value, messages: msgs });
+    const isNew = !S.chat.id;
+    S.chat.id = r.id;
+    S.chat.title = r.title;
+    if (isNew || S.chats[0]?.id !== r.id) await loadChats(); else renderList();
+  } catch (e) { toast("Conversația nu a putut fi salvată: " + e.message, true); }
+}
+
+// ------------------------------------------------------------ contul meu
+$("#acctBtn").addEventListener("click", () => {
+  const m = modal("Contul meu", `
+    <p class="muted" style="margin-top:0">Conectat ca <b>${esc(S.me.user)}</b> (${S.me.role === "admin" ? "administrator" : "utilizator"}).</p>
+    <h4 style="margin:14px 0 8px">Schimbă parola</h4>
+    <div class="form-row"><label>Parola actuală</label><input type="password" id="pc" autocomplete="current-password"></div>
+    <div class="form-row"><label>Parola nouă (minim 12 caractere)</label><input type="password" id="pn" autocomplete="new-password"></div>
+    <div class="form-row"><label>Cod 2FA</label><input id="pk" inputmode="numeric" maxlength="7" autocomplete="one-time-code"></div>`,
+  `<button data-x="out" class="danger" style="margin-right:auto">Ieșire din cont</button><button data-x="no">Închide</button><button class="primary" data-x="pw">Schimbă parola</button>`);
+  m.addEventListener("click", async (e) => {
+    const x = e.target.dataset.x;
+    if (x === "no") m.remove();
+    if (x === "out") { try { await post("/api/logout", {}); } finally { location.href = "/login"; } }
+    if (x === "pw") {
+      try {
+        await post("/api/me/password", { current: $("#pc", m).value, new: $("#pn", m).value, code: $("#pk", m).value });
+        m.remove();
+        toast("Parola a fost schimbată. Celelalte sesiuni au fost închise.");
+      } catch (err) { toast(err.message, true); }
+    }
+  });
+});
+
+// ------------------------------------------------------------ administrare
+$("#adminBtn").addEventListener("click", () => openAdmin("users"));
+
+function openAdmin(tab) {
+  const m = modal("Administrare", `<div id="adm"></div>`, `<button data-x="no">Închide</button>`, "wide");
+  const mb = $(".mb", m);
+  mb.insertAdjacentHTML("beforebegin", `<div class="tabs"><a data-t="users">Utilizatori</a><a data-t="settings">Setări</a><a data-t="audit">Jurnal</a></div>`);
+  const show = (t) => {
+    m.querySelectorAll("[data-t]").forEach((a) => a.classList.toggle("on", a.dataset.t === t));
+    ({ users: admUsers, settings: admSettings, audit: admAudit })[t]($("#adm", m));
+  };
+  m.addEventListener("click", (e) => {
+    if (e.target.dataset.x === "no") m.remove();
+    const t = e.target.closest("[data-t]");
+    if (t) show(t.dataset.t);
+  });
+  show(tab);
+}
+
+function askCode(text) {
+  return new Promise((res) => {
+    const m = modal("Confirmă cu codul 2FA", `<p style="margin-top:0">${text}</p><div class="form-row"><label>Codul tău 2FA</label><input id="cc" inputmode="numeric" maxlength="7" autocomplete="one-time-code"></div>`,
+      `<button data-x="no">Anulează</button><button class="primary" data-x="yes">Confirmă</button>`);
+    const inp = $("#cc", m);
+    inp.focus();
+    const done = (ok) => { const v = inp.value.trim(); m.remove(); res(ok ? v : null); };
+    inp.addEventListener("keydown", (e) => { if (e.key === "Enter") done(true); });
+    m.addEventListener("click", (e) => { const x = e.target.dataset.x; if (x) done(x === "yes"); });
+  });
+}
+
+function showQr(user, r) {
+  const m = modal(`2FA pentru ${user}`, `<div class="notice">Scanează codul cu Google Authenticator sau Microsoft Authenticator pe telefonul lui <b>${esc(user)}</b>. Codul se arată o singură dată.</div>
+    <div class="qr">${r.qr}<br><code>${esc(r.secret)}</code></div>`, `<button class="primary" data-x="ok">Gata</button>`);
+  m.addEventListener("click", (e) => { if (e.target.dataset.x === "ok") m.remove(); });
+}
+
+async function admUsers(el) {
+  el.innerHTML = `<p class="muted">Se încarcă…</p>`;
+  let users;
+  try { users = await api("/api/admin/users"); } catch (e) { el.innerHTML = `<div class="notice">${esc(e.message)}</div>`; return; }
+  el.innerHTML = `<table class="list"><thead><tr><th>Utilizator</th><th>Nume</th><th>Rol</th><th>Ultima conectare</th><th></th></tr></thead><tbody>
+    ${users.map((u) => `<tr><td><b>${esc(u.user)}</b></td><td>${esc(u.name)}</td>
+      <td><span class="pill ${u.role === "admin" ? "admin" : ""}">${u.role === "admin" ? "administrator" : "utilizator"}</span></td>
+      <td>${u.last_login ? esc(new Date(u.last_login).toLocaleString("ro-RO")) : "—"}</td>
+      <td class="act">${u.user === S.me.user ? "" : `<button data-role="${esc(u.user)}" data-v="${u.role === "admin" ? "utilizator" : "admin"}">${u.role === "admin" ? "Fă utilizator" : "Fă admin"}</button>
+        <button data-2fa="${esc(u.user)}">2FA nou</button> <button class="danger" data-del="${esc(u.user)}">Șterge</button>`}</td></tr>`).join("")}
+    </tbody></table>
+    <h4 style="margin:20px 0 8px">Cont nou</h4>
+    <div class="grid2">
+      <div class="form-row"><label>Utilizator (pentru autentificare)</label><input id="nu" autocomplete="off"></div>
+      <div class="form-row"><label>Nume afișat</label><input id="nn" autocomplete="off"></div>
+      <div class="form-row"><label>Parolă inițială (minim 12 caractere)</label><input id="np" type="password" autocomplete="new-password"></div>
+      <div class="form-row"><label>Rol</label><select id="nr"><option value="utilizator">Utilizator</option><option value="admin">Administrator</option></select></div>
+    </div>
+    <button class="primary" id="ncreate">Creează contul</button>`;
+  $("#ncreate", el).addEventListener("click", async () => {
+    const user = $("#nu", el).value.trim();
+    const code = await askCode(`Creezi contul <b>${esc(user)}</b>.`);
+    if (code === null) return;
+    try {
+      const r = await post("/api/admin/users", { action: "create", user, name: $("#nn", el).value, password: $("#np", el).value, role: $("#nr", el).value, code });
+      showQr(user, r);
+      admUsers(el);
+    } catch (e) { toast(e.message, true); }
+  });
+  el.querySelector("tbody").addEventListener("click", async (e) => {
+    const b = e.target.closest("button");
+    if (!b) return;
+    let action, user, text, extra = {};
+    if (b.dataset.del) { action = "delete"; user = b.dataset.del; text = `Ștergi contul <b>${esc(user)}</b>. Conversațiile lui rămân pe server.`; }
+    else if (b.dataset["2fa"]) { action = "reset2fa"; user = b.dataset["2fa"]; text = `Generezi un cod 2FA nou pentru <b>${esc(user)}</b> (telefon nou sau pierdut). Sesiunile lui se închid.`; }
+    else if (b.dataset.role) { action = "role"; user = b.dataset.role; extra.role = b.dataset.v; text = `<b>${esc(user)}</b> devine ${b.dataset.v === "admin" ? "administrator" : "utilizator"}.`; }
+    else return;
+    const code = await askCode(text);
+    if (code === null) return;
+    try {
+      const r = await post("/api/admin/users", { action, user, code, ...extra });
+      if (action === "reset2fa") showQr(user, r); else toast("Gata.");
+      admUsers(el);
+    } catch (err) { toast(err.message, true); }
+  });
+}
+
+async function admSettings(el) {
+  el.innerHTML = `<p class="muted">Se încarcă…</p>`;
+  let s;
+  try { s = await api("/api/admin/settings"); } catch (e) { el.innerHTML = `<div class="notice">${esc(e.message)}</div>`; return; }
+  el.innerHTML = `
+    <div class="notice">Modelele se descarcă și se administrează din Server Manager → AI. Aici alegi doar ce folosește Hub-ul.</div>
+    <div class="grid2">
+      <div class="form-row"><label>Model implicit</label><select id="sm"><option value="">(primul din listă)</option>${S.models.map((m) => `<option ${m.name === s.default_model ? "selected" : ""}>${esc(m.name)}</option>`).join("")}</select></div>
+      <div class="form-row"><label>Memoria de lucru a modelului (context, tokeni)</label><input id="sc" type="number" min="2048" max="131072" step="1024" value="${s.context}"></div>
+    </div>
+    <div class="form-row"><label>Instrucțiuni pentru model (prompt de sistem, trimis la fiecare conversație)</label><textarea id="sp" rows="7">${esc(s.system_prompt || "")}</textarea></div>
+    <button class="primary" id="ssave">Salvează</button>`;
+  $("#ssave", el).addEventListener("click", async () => {
+    try {
+      await post("/api/admin/settings", { default_model: $("#sm", el).value, context: +$("#sc", el).value, system_prompt: $("#sp", el).value });
+      toast("Setări salvate.");
+    } catch (e) { toast(e.message, true); }
+  });
+}
+
+async function admAudit(el) {
+  el.innerHTML = `<p class="muted">Se încarcă…</p>`;
+  let rows;
+  try { rows = await api("/api/admin/audit"); } catch (e) { el.innerHTML = `<div class="notice">${esc(e.message)}</div>`; return; }
+  el.innerHTML = `<table class="list"><thead><tr><th>Ora</th><th>Utilizator</th><th>Acțiune</th><th>Detalii</th><th>IP</th></tr></thead><tbody>
+    ${rows.map((r) => `<tr style="${r.ok ? "" : "color:var(--bad)"}"><td>${esc(new Date(r.time).toLocaleString("ro-RO"))}</td><td>${esc(r.user || "")}</td><td>${esc(r.action)}</td><td>${esc(r.detail || "")}</td><td>${esc(r.ip || "")}</td></tr>`).join("") || `<tr><td colspan="5" class="muted">Nimic încă.</td></tr>`}
+    </tbody></table>`;
+}
+
+start();

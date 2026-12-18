@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="ro">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>eSurvey AI Hub</title>
+<link rel="icon" type="image/png" href="/static/favicon.png">
+<link rel="apple-touch-icon" href="/static/icon-192.png">
+<meta name="theme-color" content="#14181f">
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<div class="app">
+  <aside class="side" id="side">
+    <div class="brand">
+      <img src="/static/icon-192.png" alt="">
+      <div><b>eSurvey AI Hub</b><span id="ver"></span></div>
+    </div>
+    <button class="new" id="newChat">＋ Conversație nouă</button>
+    <nav class="list" id="chatList" aria-label="Conversații"></nav>
+    <div class="foot">
+      <div class="who"><span id="who"></span><small id="role"></small></div>
+      <button id="adminBtn" hidden>Administrare</button>
+      <button id="acctBtn" title="Contul meu">Cont</button>
+    </div>
+  </aside>
+  <main class="main">
+    <div class="top">
+      <button class="menu-btn" id="menuBtn" aria-label="Conversații">☰</button>
+      <select id="model" aria-label="Model"></select>
+      <label class="think" id="thinkWrap" hidden><input type="checkbox" id="think"> Gândire</label>
+      <span class="grow"></span>
+      <span class="muted" id="status"></span>
+    </div>
+    <div class="banner" id="banner" hidden></div>
+    <div class="msgs" id="msgs"><div class="inner" id="inner"></div></div>
+    <div class="composer">
+      <div class="box">
+        <textarea id="input" rows="1" placeholder="Scrie o întrebare despre topografie, cadastru, legislație…"></textarea>
+        <button class="primary" id="send">Trimite</button>
+      </div>
+      <div class="hint">Enter trimite, Shift+Enter rând nou. Răspunsurile modelului pot conține greșeli: verifică articolele de lege, coordonatele și suprafețele.</div>
+    </div>
+  </main>
+</div>
+<script src="/static/markdown.js"></script>
+<script src="/static/app.js"></script>
+</body>
+</html>

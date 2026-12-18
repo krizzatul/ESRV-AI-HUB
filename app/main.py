@@ -1,0 +1,369 @@
+"""eSurvey AI Hub — platforma AI a firmei eSurvey GeoControl (topografie, cadastru, legislație, inginerie).
+
+Rulează pe serverul BLADE, alături de Server Manager, și folosește modelele din Ollama. E gândit pentru rețeaua
+locală a biroului, cu conturi proprii (parolă + 2FA), separate de conturile de administrare a serverului.
+"""
+
+from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, StreamingResponse
+from fastapi.staticfiles import StaticFiles
+from starlette.concurrency import run_in_threadpool
+
+from . import auth, chats, ollama
+from .auth import (SESSION_COOKIE, audit, client_ip, get_session, require_admin, require_user)
+from .config import CONFIG, STATIC_DIR, VERSION, load_config, resolve_path, save_config
+
+app = FastAPI(title="eSurvey AI Hub", docs_url=None, redoc_url=None, openapi_url=None)
+
+_MB = 1024 * 1024
+BODY_LIMIT = 16 * _MB
+
+
+@app.middleware("http")
+async def security_headers(request: Request, call_next):
+    cl = request.headers.get("content-length")
+    if request.method not in ("GET", "HEAD", "OPTIONS") and cl and cl.isdigit() and int(cl) > BODY_LIMIT:
+        resp = JSONResponse({"detail": "Cererea depășește limita de 16 MB."}, status_code=413)
+    else:
+        resp = await call_next(request)
+    h = resp.headers
+    h["X-Frame-Options"] = "DENY"
+    h["X-Content-Type-Options"] = "nosniff"
+    h["Referrer-Policy"] = "no-referrer"
+    h["Permissions-Policy"] = "camera=(), microphone=(), geolocation=(), payment=(), usb=()"
+    h["Cross-Origin-Opener-Policy"] = "same-origin"
+    h["Cross-Origin-Resource-Policy"] = "same-origin"
+    h["Content-Security-Policy"] = ("default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; "
+                                    "script-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; "
+                                    "object-src 'none'")
+    if CONFIG["secure_cookies"]:
+        h["Strict-Transport-Security"] = "max-age=31536000"
+    if request.url.path.startswith("/api/"):
+        h["Cache-Control"] = "no-store"
+    elif request.url.path.startswith("/static/") or request.url.path in ("/", "/login"):
+        h.setdefault("Cache-Control", "no-cache")
+    return resp
+
+
+# Singurele rute care răspund fără autentificare; testul tests/test_securitate.py pică dacă apare una nouă.
+PUBLIC_ROUTES = {("GET", "/"), ("GET", "/login"), ("GET", "/favicon.ico"), ("POST", "/api/login"),
+                 ("GET", "/api/health")}
+
+
+def route_audit() -> dict:
+    from fastapi.routing import APIRoute
+    guards = {auth.require_user, auth.require_admin}
+    unprotected = []
+    for r in app.routes:
+        if not isinstance(r, APIRoute):
+            continue
+        calls = {d.call for d in r.dependant.dependencies}
+        for meth in r.methods:
+            if not (calls & guards) and (meth, r.path) not in PUBLIC_ROUTES:
+                unprotected.append(f"{meth} {r.path}")
+    return {"unprotected": sorted(unprotected)}
+
+
+def _err(e: Exception, status: int = 400):
+    raise HTTPException(status_code=status, detail=str(e))
+
+
+async def _body(request: Request) -> dict:
+    try:
+        d = await request.json()
+    except Exception:
+        _err(ValueError("Date invalide (se aștepta JSON)."))
+    if not isinstance(d, dict):
+        _err(ValueError("Date invalide (se aștepta un obiect JSON)."))
+    return d
+
+
+# ============================ PAGINI ============================
+@app.get("/", response_class=HTMLResponse)
+def index(request: Request):
+    if not get_session(request):
+        return RedirectResponse("/login", status_code=302)
+    return FileResponse(STATIC_DIR / "index.html")
+
+
+@app.get("/login", response_class=HTMLResponse)
+def login_page():
+    return FileResponse(STATIC_DIR / "login.html")
+
+
+@app.get("/favicon.ico", include_in_schema=False)
+def favicon():
+    return FileResponse(STATIC_DIR / "favicon.png")
+
+
+app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+
+
+# ============================ PUBLIC ============================
+@app.get("/api/health")
+def api_health():
+    """Pentru Server Manager: Hub-ul răspunde și ce versiune are. Nu dă alte informații."""
+    return {"app": "eSurvey AI Hub", "version": VERSION}
+
+
+@app.post("/api/login")
+async def api_login(request: Request):
+    d = await _body(request)
+    ip = client_ip(request)
+    username = str(d.get("username", "")).strip()
+    if auth.is_locked(ip):
+        audit(username, "login", "IP blocat temporar", ip, ok=False)
+        _err(ValueError(f"Prea multe încercări greșite. Încearcă din nou peste {CONFIG['lockout_minutes']} minute."), 429)
+    if auth.account_locked(username):
+        audit(username, "login", "cont blocat temporar", ip, ok=False)
+        _err(ValueError("Contul e blocat temporar după prea multe încercări greșite."), 429)
+    ok = await run_in_threadpool(auth.check_login, username, str(d.get("password", "")), str(d.get("code", "")))
+    if not ok:
+        auth.register_failure(ip)
+        if username in auth.get_users():
+            auth.register_user_failure(username)
+        audit(username, "login", "date greșite", ip, ok=False)
+        _err(ValueError("Utilizator, parolă sau cod 2FA greșit."), 401)
+    auth.clear_failures(ip)
+    token = auth.create_session(username, ip, request.headers.get("user-agent", ""))
+    prev = auth.record_login(username, ip)
+    audit(username, "login", "", ip)
+    resp = JSONResponse({"ok": True, "previous": prev})
+    resp.set_cookie(SESSION_COOKIE, token, httponly=True, secure=CONFIG["secure_cookies"], samesite="strict",
+                    max_age=CONFIG.get("session_max_hours", 12) * 3600, path="/")
+    return resp
+
+
+# ============================ CONT ============================
+@app.post("/api/logout")
+def api_logout(s=Depends(require_user)):
+    auth.destroy_session(s["token"])
+    audit(s["user"], "logout", "", s["ip_now"])
+    resp = JSONResponse({"ok": True})
+    resp.delete_cookie(SESSION_COOKIE, path="/")
+    return resp
+
+
+@app.get("/api/me")
+def api_me(s=Depends(require_user)):
+    u = auth.get_users().get(s["user"], {})
+    return {"user": s["user"], "name": u.get("name", ""), "role": s["role"], "version": VERSION}
+
+
+@app.post("/api/me/password")
+async def api_me_password(request: Request, s=Depends(require_user)):
+    d = await _body(request)
+    try:
+        await run_in_threadpool(auth.change_password, s["user"], str(d.get("current", "")), str(d.get("new", "")),
+                                str(d.get("code", "")))
+    except ValueError as e:
+        audit(s["user"], "schimbare parolă", str(e), s["ip_now"], ok=False)
+        _err(e)
+    auth.revoke_sessions(s["user"], keep_token=s["token"])
+    audit(s["user"], "schimbare parolă", "", s["ip_now"])
+    return {"ok": True}
+
+
+# ============================ AI ============================
+@app.get("/api/models")
+async def api_models(s=Depends(require_user)):
+    st = await run_in_threadpool(ollama.status)
+    if not st["running"]:
+        return {"running": False, "error": st.get("error", ""), "models": [], "default": ""}
+    try:
+        models = await run_in_threadpool(ollama.chat_models)
+    except ollama.OllamaError as e:
+        return {"running": False, "error": str(e), "models": [], "default": ""}
+    return {"running": True, "version": st.get("version", ""), "models": models, "default": ollama.default_model(models)}
+
+
+@app.post("/api/chat")
+async def api_chat(request: Request, s=Depends(require_user)):
+    d = await _body(request)
+    try:
+        model = ollama.check_name(str(d.get("model", "")))
+    except ollama.OllamaError as e:
+        _err(e)
+    raw = [m for m in (d.get("messages") or [])[-100:] if isinstance(m, dict) and m.get("role") in ("user", "assistant")]
+    msgs = [{"role": m["role"], "content": str(m.get("content", ""))[:100_000]} for m in raw]
+    if not msgs or msgs[-1]["role"] != "user" or not msgs[-1]["content"].strip():
+        _err(ValueError("Scrie un mesaj."))
+    system = (CONFIG.get("system_prompt") or "").strip()
+    if system:
+        msgs = [{"role": "system", "content": system}] + msgs
+    num_ctx = int(CONFIG.get("context") or 8192)
+    msgs, dropped = ollama.fit_history(msgs, num_ctx, reserve=6000 if d.get("think") else 3000)
+    body = {"model": model, "messages": msgs, "stream": True, "keep_alive": CONFIG.get("keep_alive", "30m"),
+            "options": {"num_ctx": num_ctx}}
+    if d.get("think") is not None:
+        body["think"] = bool(d["think"])
+    audit(s["user"], "chat", model, s["ip_now"])
+    first = {"model": model, "trimmed": dropped} if dropped else {"model": model}
+    return StreamingResponse(ollama.chat_stream(body, first), media_type="application/x-ndjson",
+                             headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
+
+
+@app.get("/api/chats")
+def api_chats(s=Depends(require_user)):
+    return chats.list_chats(s["user"])
+
+
+@app.get("/api/chats/{cid}")
+def api_chat_get(cid: str, s=Depends(require_user)):
+    try:
+        return chats.get_chat(s["user"], cid)
+    except ValueError as e:
+        _err(e, 404)
+
+
+@app.post("/api/chats")
+async def api_chat_save(request: Request, s=Depends(require_user)):
+    d = await _body(request)
+    try:
+        return chats.save_chat(s["user"], d)
+    except ValueError as e:
+        _err(e)
+
+
+@app.delete("/api/chats/{cid}")
+def api_chat_delete(cid: str, s=Depends(require_user)):
+    try:
+        chats.delete_chat(s["user"], cid)
+    except ValueError as e:
+        _err(e)
+    return {"ok": True}
+
+
+# ============================ ADMINISTRARE ============================
+def _need_code(s: dict, d: dict, what: str):
+    """Acțiunile asupra conturilor cer codul 2FA al administratorului, chiar dacă e deja autentificat."""
+    if not auth.verify_code(s["user"], str(d.get("code", ""))):
+        audit(s["user"], what, "cod 2FA greșit", s["ip_now"], ok=False)
+        _err(ValueError("Cod 2FA greșit."), 403)
+
+
+@app.get("/api/admin/users")
+def api_users(s=Depends(require_admin)):
+    last = auth.read_json(auth.LAST_LOGIN_FILE, {})
+    return [{"user": u, "name": v.get("name", ""), "role": v.get("role", "utilizator"), "created": v.get("created", ""),
+             "last_login": (last.get(u) or {}).get("time", "")} for u, v in sorted(auth.get_users().items())]
+
+
+@app.post("/api/admin/users")
+async def api_users_action(request: Request, s=Depends(require_admin)):
+    d = await _body(request)
+    action = d.get("action")
+    try:
+        username = auth.check_username(str(d.get("user", "")))
+    except ValueError as e:
+        _err(e)
+    users = auth.get_users()
+    if action == "create":
+        if username in users:
+            _err(ValueError("Există deja un cont cu acest nume."))
+        role = d.get("role", "utilizator")
+        if role not in auth.ROLES:
+            _err(ValueError("Rol invalid."))
+        try:
+            auth.check_new_password(str(d.get("password", "")))
+        except ValueError as e:
+            _err(e)
+        _need_code(s, d, "cont nou")
+        secret, uri = auth.new_totp(username)
+        await run_in_threadpool(auth.set_user, username, str(d["password"]), secret, role, str(d.get("name", "")))
+        audit(s["user"], "cont nou", f"{username} ({role})", s["ip_now"])
+        return {"ok": True, "secret": secret, "qr": auth.qr_svg(uri)}
+    if username not in users:
+        _err(ValueError("Contul nu există."), 404)
+    if action == "delete":
+        if username == s["user"]:
+            _err(ValueError("Nu îți poți șterge propriul cont."))
+        _need_code(s, d, "ștergere cont")
+        auth.delete_user(username)
+        audit(s["user"], "ștergere cont", username, s["ip_now"])
+        return {"ok": True}
+    if action == "reset2fa":
+        _need_code(s, d, "2FA nou")
+        secret, uri = auth.new_totp(username)
+        auth.set_totp(username, secret)
+        auth.revoke_sessions(username)
+        audit(s["user"], "2FA nou", username, s["ip_now"])
+        return {"ok": True, "secret": secret, "qr": auth.qr_svg(uri)}
+    if action == "role":
+        role = d.get("role")
+        if role not in auth.ROLES:
+            _err(ValueError("Rol invalid."))
+        if username == s["user"] and role != "admin":
+            _err(ValueError("Nu îți poți lua singur rolul de administrator."))
+        _need_code(s, d, "schimbare rol")
+        u = users[username]
+        u["role"] = role
+        auth._save_users(users)
+        audit(s["user"], "schimbare rol", f"{username} → {role}", s["ip_now"])
+        return {"ok": True}
+    _err(ValueError("Acțiune necunoscută."))
+
+
+@app.get("/api/admin/settings")
+def api_settings(s=Depends(require_admin)):
+    return {k: CONFIG.get(k) for k in ("default_model", "context", "keep_alive", "system_prompt", "port")}
+
+
+@app.post("/api/admin/settings")
+async def api_settings_save(request: Request, s=Depends(require_admin)):
+    d = await _body(request)
+    cfg = load_config()
+    if "default_model" in d:
+        name = str(d["default_model"] or "").strip()
+        if name:
+            try:
+                ollama.check_name(name)
+            except ollama.OllamaError as e:
+                _err(e)
+        cfg["default_model"] = name
+    if "context" in d:
+        try:
+            ctx = int(d["context"])
+        except (TypeError, ValueError):
+            _err(ValueError("Context invalid."))
+        if not 2048 <= ctx <= 131072:
+            _err(ValueError("Contextul trebuie să fie între 2048 și 131072."))
+        cfg["context"] = ctx
+    if "system_prompt" in d:
+        cfg["system_prompt"] = str(d["system_prompt"] or "")[:8000]
+    save_config(cfg)
+    CONFIG.update(cfg)
+    audit(s["user"], "setări", ", ".join(k for k in d if k in ("default_model", "context", "system_prompt")), s["ip_now"])
+    return {"ok": True}
+
+
+@app.get("/api/admin/audit")
+def api_audit(s=Depends(require_admin)):
+    return auth.read_audit(300)
+
+
+# ============================ PORNIRE ============================
+def run():
+    import faulthandler
+
+    import uvicorn
+    from . import secretbox
+    _fh = open(resolve_path("data/crash.log"), "a", encoding="utf-8")   # noqa: SIM115 — rămâne deschis cât rulează
+    faulthandler.enable(file=_fh, all_threads=True)
+    try:
+        secretbox.migrate()
+    except Exception as e:  # noqa: BLE001
+        print("Criptarea secretelor a eșuat:", e)
+    kwargs = {"host": CONFIG["host"], "port": CONFIG["port"], "log_level": "warning", "proxy_headers": False,
+              "timeout_graceful_shutdown": 3}
+    if CONFIG["tls"]:
+        cert, key = resolve_path(CONFIG["cert_file"]), resolve_path(CONFIG["key_file"])
+        if not (cert.exists() and key.exists()):
+            raise SystemExit("Lipsește certificatul TLS. Rulează: python configurare.py --cert")
+        kwargs.update(ssl_certfile=str(cert), ssl_keyfile=str(key))
+    print(f"eSurvey AI Hub {VERSION} pornit pe {'https' if CONFIG['tls'] else 'http'}://{CONFIG['host']}:{CONFIG['port']}")
+    uvicorn.run(app, **kwargs)
+
+
+if __name__ == "__main__":
+    run()

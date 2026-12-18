@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="ro">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>eSurvey AI Hub — Autentificare</title>
+<link rel="icon" type="image/png" href="/static/favicon.png">
+<link rel="apple-touch-icon" href="/static/icon-192.png">
+<meta name="theme-color" content="#14181f">
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body class="login-page">
+<form class="login" id="f" autocomplete="on">
+  <img class="logo" src="/static/logo.png" alt="eSurvey GeoControl">
+  <h1>eSurvey AI Hub</h1>
+  <p>Autentificare cu parolă și cod 2FA</p>
+  <input name="username" placeholder="Utilizator" autocomplete="username" required autofocus>
+  <input name="password" type="password" placeholder="Parolă" autocomplete="current-password" required>
+  <input name="code" placeholder="Cod 2FA (6 cifre)" inputmode="numeric" autocomplete="one-time-code" maxlength="7" required>
+  <div class="err" id="err" role="alert"></div>
+  <button class="primary" type="submit">Conectare</button>
+</form>
+<script src="/static/login.js"></script>
+</body>
+</html>
