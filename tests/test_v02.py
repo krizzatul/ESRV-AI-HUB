@@ -3,7 +3,7 @@ import pyotp
 from fastapi.testclient import TestClient
 
 from app import auth, main
-from .conftest import ADMIN_SECRET, PASSWORD
+from .conftest import PASSWORD
 
 
 def _c(ip):
