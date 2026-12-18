@@ -1,5 +1,9 @@
 # Noutăți eSurvey AI Hub
 
+## 0.2.7
+- Pornit ca sarcină programată, Hub-ul scrie acum tot ce afișează (inclusiv erorile de la pornire, cu detalii) în data\hub.log.
+- Dacă serverul web nu poate porni (de exemplu la boot, când rețeaua nu e gata sau portul e încă ocupat), Hub-ul reîncearcă de până la 20 de ori, la 15 secunde, în loc să se oprească definitiv.
+
 ## 0.2.6
 - Corectat instalare.ps1: variabila care verifică dacă rulezi ca Administrator (`$admin`) suprascria parametrul `-Admin` (PowerShell nu deosebește literele mari de mici). Efecte: la instalarea din Server Manager primul administrator se crea cu numele „True”, iar actualizarea cădea cu „Parola trebuie să aibă minim 12 caractere”.
 

@@ -432,13 +432,49 @@ def api_audit(s=Depends(require_admin)):
 
 
 # ============================ PORNIRE ============================
+def _log_to_file():
+    """Pornit ca sarcină programată, Hub-ul nu are consolă: tot ce ar scrie (inclusiv erorile de la pornire) merge în
+    data\\hub.log, ca să se poată vedea de ce s-a oprit."""
+    import sys
+    p = resolve_path("data/hub.log")
+    try:
+        if p.exists() and p.stat().st_size > 5 * 1024 * 1024:
+            p.replace(p.with_suffix(".log.1"))
+    except OSError:
+        pass
+    f = open(p, "a", encoding="utf-8", buffering=1)   # noqa: SIM115 — rămâne deschis cât rulează
+    sys.stdout = sys.stderr = f
+    return f
+
+
 def run():
     import faulthandler
+    import sys
+    import time
+    import traceback
 
-    import uvicorn
-    from . import secretbox
+    if sys.stdout is None or not sys.stdout.isatty():
+        _log_to_file()
+    print(time.strftime("%Y-%m-%d %H:%M:%S"), f"eSurvey AI Hub {VERSION} pornește")
     _fh = open(resolve_path("data/crash.log"), "a", encoding="utf-8")   # noqa: SIM115 — rămâne deschis cât rulează
     faulthandler.enable(file=_fh, all_threads=True)
+    # la pornirea serverului rețeaua sau discurile pot să nu fie gata: reîncercăm înainte să renunțăm
+    for i in range(20):
+        try:
+            _serve()
+            return
+        except SystemExit as e:
+            print(time.strftime("%Y-%m-%d %H:%M:%S"), f"serverul web s-a oprit (cod {e.code}); reîncerc în 15 s ({i + 1}/20)")
+        except Exception:  # noqa: BLE001
+            print(time.strftime("%Y-%m-%d %H:%M:%S"), "eroare la pornire; reîncerc în 15 s")
+            traceback.print_exc()
+        time.sleep(15)
+    sys.exit(1)
+
+
+def _serve():
+    import uvicorn
+    from . import secretbox
     try:
         secretbox.migrate()
     except Exception as e:  # noqa: BLE001
