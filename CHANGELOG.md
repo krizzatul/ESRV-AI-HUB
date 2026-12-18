@@ -1,5 +1,8 @@
 # Noutăți eSurvey AI Hub
 
+## 0.2.6
+- Corectat instalare.ps1: variabila care verifică dacă rulezi ca Administrator (`$admin`) suprascria parametrul `-Admin` (PowerShell nu deosebește literele mari de mici). Efecte: la instalarea din Server Manager primul administrator se crea cu numele „True”, iar actualizarea cădea cu „Parola trebuie să aibă minim 12 caractere”.
+
 ## 0.2.5 — 2FA oprit temporar
 - Cât timp Hub-ul e în dezvoltare, autentificarea cere doar utilizator și parolă: fără cod 2FA, fără configurarea obligatorie pentru administratori; confirmările din Administrare devin simple „Confirmă”.
 - Setarea e `"twofa": false` în data\config.json. Codurile 2FA deja configurate rămân salvate și se folosesc din nou când se pune `true`.
