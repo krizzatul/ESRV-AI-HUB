@@ -1,5 +1,12 @@
 # Noutăți eSurvey AI Hub
 
+## 0.2.0 — securitate și 2FA
+- Hub-ul rulează sub contul Windows LOCAL SERVICE (drepturi reduse), nu ca SYSTEM.
+- Drepturi pe dosare: codul poate fi modificat doar de Administratori (înainte moștenea din C:\ dreptul de modificare pentru orice cont Windows); datele doar pentru serviciu și Administratori.
+- Acces doar din rețeaua locală verificat și în aplicație, la fiecare cerere (a doua barieră, după firewall).
+- Certificat HTTPS emis de autoritatea internă a firmei, pentru hub.esurvey.ro: după instalarea o singură dată a certificatului firmei pe calculatoare (link pe pagina de autentificare), browserul nu mai avertizează. CA-ul poate emite doar pentru esurvey.ro și adrese private.
+- 2FA obligatoriu doar pentru administratori; utilizatorii îl pot activa sau dezactiva singuri din „Cont”. Autentificarea cere codul doar celor care au 2FA (în doi pași). Un administrator fără 2FA (ex. după schimbarea rolului) trebuie să-l configureze înainte de orice altceva.
+
 ## 0.1.0 — prima versiune
 - Aplicație separată de Server Manager, pe portul 8444, doar pentru rețeaua locală.
 - Autentificare cu parolă și cod 2FA, conturi proprii cu rolurile administrator și utilizator.

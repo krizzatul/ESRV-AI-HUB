@@ -49,6 +49,9 @@ def verify_password(password: str, stored: str) -> bool:
         return False
 
 
+_DUMMY_HASH = hash_password(secrets.token_hex(8))
+
+
 # ---------- conturi ----------
 def get_users() -> dict:
     return secretbox.users_from_disk(read_json(USERS_FILE, {}))
@@ -75,15 +78,18 @@ def set_user(username: str, password: str, totp_secret: str, role: str = "utiliz
         raise ValueError("Rol invalid.")
     users = get_users()
     prev = users.get(username, {})
-    users[username] = {"password": hash_password(password), "totp": totp_secret, "role": role,
+    users[username] = {"password": hash_password(password), **({"totp": totp_secret} if totp_secret else {}), "role": role,
                        "name": (name or prev.get("name") or "")[:80],
                        "created": prev.get("created") or datetime.now().isoformat(timespec="seconds")}
     _save_users(users)
 
 
-def set_totp(username: str, totp_secret: str):
+def set_totp(username: str, totp_secret: str | None):
     users = get_users()
-    users[username]["totp"] = totp_secret
+    if totp_secret:
+        users[username]["totp"] = totp_secret
+    else:
+        users[username].pop("totp", None)
     _save_users(users)
 
 
@@ -191,18 +197,34 @@ def register_user_failure(username: str):
 
 
 # ---------- login ----------
-def check_login(username: str, password: str, code: str) -> bool:
+def has_totp(username: str) -> bool:
+    return bool((get_users().get(username) or {}).get("totp"))
+
+
+def needs_2fa_setup(username: str) -> bool:
+    """Administratorii au 2FA obligatoriu: un administrator fără 2FA poate doar să și-l configureze."""
+    u = get_users().get(username) or {}
+    return u.get("role") == "admin" and not u.get("totp")
+
+
+def check_login(username: str, password: str, code: str) -> str:
+    """„ok”, „need_code” (parola e bună, lipsește codul 2FA) sau „” (date greșite).
+    2FA e cerut celor care îl au: obligatoriu pentru administratori, opțional pentru utilizatori."""
     u = get_users().get(username)
     # calculăm hash-ul și pentru conturi inexistente, ca timpul de răspuns să nu le trădeze
-    stored = u["password"] if u else hash_password("x")
+    stored = u["password"] if u else _DUMMY_HASH
     if not verify_password(password, stored) or not u:
-        return False
-    return verify_code(username, code)
+        return ""
+    if not u.get("totp"):
+        return "ok"
+    if not (code or "").strip():
+        return "need_code"
+    return "ok" if verify_code(username, code) else ""
 
 
 def verify_code(username: str, code: str) -> bool:
     u = get_users().get(username)
-    if not u:
+    if not u or not u.get("totp"):
         return False
     code = (code or "").strip().replace(" ", "")
     now = time.time()
@@ -233,9 +255,9 @@ def change_password(username: str, current: str, new: str, code: str):
     check_new_password(new)
     if new == current:
         raise ValueError("Parola nouă trebuie să fie diferită de cea actuală.")
-    if not verify_code(username, code):
+    if u.get("totp") and not verify_code(username, code):
         raise ValueError("Cod 2FA greșit.")
-    set_user(username, new, u["totp"], u.get("role", "utilizator"), u.get("name", ""))
+    set_user(username, new, u.get("totp") or "", u.get("role", "utilizator"), u.get("name", ""))
 
 
 def record_login(username: str, ip: str) -> dict | None:
@@ -301,7 +323,13 @@ def require_user(request: Request) -> dict:
         raise HTTPException(status_code=403, detail="Cerere respinsă (CSRF)")
     s["ip_now"] = client_ip(request)
     s["role"] = role_of(s["user"])
+    s["needs_2fa_setup"] = needs_2fa_setup(s["user"])
+    if s["needs_2fa_setup"] and request.url.path not in SETUP_PATHS:
+        raise HTTPException(status_code=403, detail="Configurează întâi autentificarea în doi pași (obligatorie pentru administratori).")
     return s
+
+
+SETUP_PATHS = {"/api/me", "/api/logout", "/api/me/2fa/begin", "/api/me/2fa/confirm", "/api/me/password"}
 
 
 def require_admin(request: Request) -> dict:

@@ -4,6 +4,10 @@ Rulează pe serverul BLADE, alături de Server Manager, și folosește modelele 
 locală a biroului, cu conturi proprii (parolă + 2FA), separate de conturile de administrare a serverului.
 """
 
+import ipaddress
+import time
+
+import pyotp
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
@@ -19,9 +23,28 @@ _MB = 1024 * 1024
 BODY_LIMIT = 16 * _MB
 
 
+def lan_ok(ip: str) -> bool:
+    """Doar rețelele locale (a doua barieră, după firewall). Adresa e cea a conexiunii: antetele de proxy nu contează."""
+    try:
+        a = ipaddress.ip_address(ip)
+    except ValueError:
+        return False
+    if a.version == 6 and a.ipv4_mapped:
+        a = a.ipv4_mapped
+    nets = []
+    for n in CONFIG.get("allowed_networks") or []:
+        try:
+            nets.append(ipaddress.ip_network(n, strict=False))
+        except ValueError:
+            pass
+    return any(a in n for n in nets)
+
+
 @app.middleware("http")
 async def security_headers(request: Request, call_next):
     cl = request.headers.get("content-length")
+    if not lan_ok(client_ip(request)):
+        return JSONResponse({"detail": "eSurvey AI Hub e accesibil doar din rețeaua locală a biroului."}, status_code=403)
     if request.method not in ("GET", "HEAD", "OPTIONS") and cl and cl.isdigit() and int(cl) > BODY_LIMIT:
         resp = JSONResponse({"detail": "Cererea depășește limita de 16 MB."}, status_code=413)
     else:
@@ -47,7 +70,7 @@ async def security_headers(request: Request, call_next):
 
 # Singurele rute care răspund fără autentificare; testul tests/test_securitate.py pică dacă apare una nouă.
 PUBLIC_ROUTES = {("GET", "/"), ("GET", "/login"), ("GET", "/favicon.ico"), ("POST", "/api/login"),
-                 ("GET", "/api/health")}
+                 ("GET", "/api/health"), ("GET", "/ca.crt")}
 
 
 def route_audit() -> dict:
@@ -106,6 +129,16 @@ def api_health():
     return {"app": "eSurvey AI Hub", "version": VERSION}
 
 
+@app.get("/ca.crt")
+def ca_cert():
+    """Certificatul public al autorității interne a firmei (fără cheia privată), de instalat o dată pe fiecare
+    calculator din birou; după aceea browserele acceptă Hub-ul fără avertisment."""
+    from . import tlscert
+    if not tlscert.CA_CRT.exists():
+        _err(ValueError("Hub-ul nu folosește certificatul intern al firmei."), 404)
+    return FileResponse(tlscert.CA_CRT, media_type="application/x-x509-ca-cert", filename="eSurvey-CA.crt")
+
+
 @app.post("/api/login")
 async def api_login(request: Request):
     d = await _body(request)
@@ -117,8 +150,10 @@ async def api_login(request: Request):
     if auth.account_locked(username):
         audit(username, "login", "cont blocat temporar", ip, ok=False)
         _err(ValueError("Contul e blocat temporar după prea multe încercări greșite."), 429)
-    ok = await run_in_threadpool(auth.check_login, username, str(d.get("password", "")), str(d.get("code", "")))
-    if not ok:
+    res = await run_in_threadpool(auth.check_login, username, str(d.get("password", "")), str(d.get("code", "")))
+    if res == "need_code":
+        return {"need_code": True}
+    if res != "ok":
         auth.register_failure(ip)
         if username in auth.get_users():
             auth.register_user_failure(username)
@@ -147,7 +182,53 @@ def api_logout(s=Depends(require_user)):
 @app.get("/api/me")
 def api_me(s=Depends(require_user)):
     u = auth.get_users().get(s["user"], {})
-    return {"user": s["user"], "name": u.get("name", ""), "role": s["role"], "version": VERSION}
+    return {"user": s["user"], "name": u.get("name", ""), "role": s["role"], "version": VERSION,
+            "totp": bool(u.get("totp")), "needs_2fa_setup": s["needs_2fa_setup"]}
+
+
+_pending_2fa: dict = {}
+
+
+@app.post("/api/me/2fa/begin")
+async def api_me_2fa_begin(request: Request, s=Depends(require_user)):
+    """Activare sau mutare pe alt telefon. La mutare: parola și codul de pe telefonul actual."""
+    d = await _body(request)
+    u = auth.get_users().get(s["user"], {})
+    if u.get("totp"):
+        ok = await run_in_threadpool(auth.verify_password, str(d.get("password", "")), u.get("password", ""))
+        if not ok or not auth.verify_code(s["user"], str(d.get("code", ""))):
+            audit(s["user"], "2FA", "parolă sau cod greșit la mutare", s["ip_now"], ok=False)
+            _err(ValueError("Parola sau codul 2FA e greșit."), 403)
+    secret, uri = auth.new_totp(s["user"])
+    _pending_2fa[s["token"]] = (secret, time.time())
+    return {"secret": secret, "qr": auth.qr_svg(uri)}
+
+
+@app.post("/api/me/2fa/confirm")
+async def api_me_2fa_confirm(request: Request, s=Depends(require_user)):
+    d = await _body(request)
+    secret, t0 = _pending_2fa.get(s["token"], (None, 0))
+    if not secret or time.time() - t0 > 600:
+        _err(ValueError("Configurarea a expirat. Începe din nou."))
+    if not pyotp.TOTP(secret).verify(str(d.get("code", "")).replace(" ", ""), valid_window=1):
+        _err(ValueError("Codul nu se potrivește. Verifică ora telefonului și încearcă din nou."), 403)
+    auth.set_totp(s["user"], secret)
+    _pending_2fa.pop(s["token"], None)
+    auth.revoke_sessions(s["user"], keep_token=s["token"])
+    audit(s["user"], "2FA", "activat", s["ip_now"])
+    return {"ok": True}
+
+
+@app.post("/api/me/2fa/disable")
+async def api_me_2fa_disable(request: Request, s=Depends(require_user)):
+    d = await _body(request)
+    if s["role"] == "admin":
+        _err(ValueError("Pentru administratori, 2FA e obligatoriu."), 403)
+    if not auth.verify_code(s["user"], str(d.get("code", ""))):
+        _err(ValueError("Cod 2FA greșit."), 403)
+    auth.set_totp(s["user"], None)
+    audit(s["user"], "2FA", "dezactivat", s["ip_now"])
+    return {"ok": True}
 
 
 @app.post("/api/me/password")
@@ -246,6 +327,7 @@ def _need_code(s: dict, d: dict, what: str):
 def api_users(s=Depends(require_admin)):
     last = auth.read_json(auth.LAST_LOGIN_FILE, {})
     return [{"user": u, "name": v.get("name", ""), "role": v.get("role", "utilizator"), "created": v.get("created", ""),
+             "totp": bool(v.get("totp")),
              "last_login": (last.get(u) or {}).get("time", "")} for u, v in sorted(auth.get_users().items())]
 
 
@@ -269,10 +351,11 @@ async def api_users_action(request: Request, s=Depends(require_admin)):
         except ValueError as e:
             _err(e)
         _need_code(s, d, "cont nou")
-        secret, uri = auth.new_totp(username)
+        # administratorii primesc 2FA de la început (obligatoriu); utilizatorii și-l pot activa singuri din „Cont”
+        secret, uri = auth.new_totp(username) if role == "admin" else ("", "")
         await run_in_threadpool(auth.set_user, username, str(d["password"]), secret, role, str(d.get("name", "")))
         audit(s["user"], "cont nou", f"{username} ({role})", s["ip_now"])
-        return {"ok": True, "secret": secret, "qr": auth.qr_svg(uri)}
+        return {"ok": True, **({"secret": secret, "qr": auth.qr_svg(uri)} if secret else {})}
     if username not in users:
         _err(ValueError("Contul nu există."), 404)
     if action == "delete":
@@ -284,9 +367,13 @@ async def api_users_action(request: Request, s=Depends(require_admin)):
         return {"ok": True}
     if action == "reset2fa":
         _need_code(s, d, "2FA nou")
+        auth.revoke_sessions(username)
+        if users[username].get("role") != "admin":     # utilizator: 2FA se scoate; și-l reactivează singur dacă vrea
+            auth.set_totp(username, None)
+            audit(s["user"], "2FA resetat", username, s["ip_now"])
+            return {"ok": True}
         secret, uri = auth.new_totp(username)
         auth.set_totp(username, secret)
-        auth.revoke_sessions(username)
         audit(s["user"], "2FA nou", username, s["ip_now"])
         return {"ok": True, "secret": secret, "qr": auth.qr_svg(uri)}
     if action == "role":
@@ -300,6 +387,8 @@ async def api_users_action(request: Request, s=Depends(require_admin)):
         u["role"] = role
         auth._save_users(users)
         audit(s["user"], "schimbare rol", f"{username} → {role}", s["ip_now"])
+        # un administrator nou fără 2FA își va configura 2FA la următoarea intrare (până atunci nu poate face altceva)
+        auth.revoke_sessions(username)
         return {"ok": True}
     _err(ValueError("Acțiune necunoscută."))
 
@@ -357,9 +446,8 @@ def run():
     kwargs = {"host": CONFIG["host"], "port": CONFIG["port"], "log_level": "warning", "proxy_headers": False,
               "timeout_graceful_shutdown": 3}
     if CONFIG["tls"]:
-        cert, key = resolve_path(CONFIG["cert_file"]), resolve_path(CONFIG["key_file"])
-        if not (cert.exists() and key.exists()):
-            raise SystemExit("Lipsește certificatul TLS. Rulează: python configurare.py --cert")
+        from . import tlscert
+        cert, key = tlscert.ensure()     # CA-ul firmei + certificatul serverului (reînnoit singur)
         kwargs.update(ssl_certfile=str(cert), ssl_keyfile=str(key))
     print(f"eSurvey AI Hub {VERSION} pornit pe {'https' if CONFIG['tls'] else 'http'}://{CONFIG['host']}:{CONFIG['port']}")
     uvicorn.run(app, **kwargs)

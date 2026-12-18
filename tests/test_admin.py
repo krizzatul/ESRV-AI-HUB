@@ -12,15 +12,25 @@ def _next(secret):
     return pyotp.TOTP(secret).at(time.time() + 30)
 
 
-def test_cont_nou_cu_qr(admin, anon):
+def test_utilizator_nou_fara_2fa(admin, anon):
     r = admin.post("/api/admin/users", json={"action": "create", "user": "mihai", "name": "Mihai",
                                               "password": "Alta-Parola-123", "role": "utilizator", "code": admin.code()})
+    assert r.status_code == 200 and "qr" not in r.json()
+    assert anon.post("/api/login", json={"username": "mihai", "password": "Alta-Parola-123"}).status_code == 200
+    assert auth.role_of("mihai") == "utilizator"
+
+
+def test_admin_nou_primeste_qr_si_2fa_obligatoriu(admin, anon):
+    import time
+    r = admin.post("/api/admin/users", json={"action": "create", "user": "dan", "name": "Dan",
+                                              "password": "Alta-Parola-123", "role": "admin",
+                                              "code": pyotp.TOTP(ADMIN_SECRET).at(time.time() + 30)})
     assert r.status_code == 200
     d = r.json()
-    assert d["qr"].lstrip().startswith("<?xml") or "<svg" in d["qr"]
+    assert "<svg" in d["qr"]
+    assert anon.post("/api/login", json={"username": "dan", "password": "Alta-Parola-123"}).json() == {"need_code": True}
     code = pyotp.TOTP(d["secret"]).now()
-    assert anon.post("/api/login", json={"username": "mihai", "password": "Alta-Parola-123", "code": code}).status_code == 200
-    assert auth.role_of("mihai") == "utilizator"
+    assert anon.post("/api/login", json={"username": "dan", "password": "Alta-Parola-123", "code": code}).status_code == 200
 
 
 def test_cont_nou_cere_cod_2fa_corect(admin):

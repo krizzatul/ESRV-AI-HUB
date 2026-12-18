@@ -30,6 +30,14 @@ Write-Host "✔ Python: $py"
 # 2. Mediu virtual + pachete
 if (-not (Test-Path ".venv")) { cmd /c "$py -m venv .venv" }
 $vpy = Join-Path $dir ".venv\Scripts\python.exe"
+# Hub-ul rulează sub LOCAL SERVICE: Python-ul de bază trebuie să fie instalat pentru toți utilizatorii
+$pyHome = ((Get-Content ".venv\pyvenv.cfg") | Where-Object { $_ -like "home*" }) -replace "^home\s*=\s*", ""
+if ($pyHome -like "C:\Users\*") {
+    Write-Host "Python e instalat doar pentru contul tău ($pyHome); serviciul Hub-ului nu-l poate folosi." -ForegroundColor Red
+    Write-Host "Instalează-l pentru toți utilizatorii: winget install -e --id Python.Python.3.12 --scope machine" -ForegroundColor Yellow
+    Write-Host "apoi șterge dosarul .venv și rulează din nou scriptul." -ForegroundColor Yellow
+    exit 1
+}
 & $vpy -m pip install --upgrade pip -q
 # versiuni fixe, verificate după hash (requirements.lock)
 & $vpy -m pip install --require-hashes --only-binary ":all:" -r requirements.lock -q
@@ -45,9 +53,16 @@ $cfg = Get-Content $cfgPath -Raw | ConvertFrom-Json
 $cfg.port = $Port
 $cfg | ConvertTo-Json -Depth 5 | Set-Content $cfgPath -Encoding UTF8
 
-# 5. Dosarul de date (parole, 2FA, conversații): doar SYSTEM și Administratori
-icacls (Join-Path $dir "data") /inheritance:r /grant:r "*S-1-5-18:(OI)(CI)F" "*S-1-5-32-544:(OI)(CI)F" | Out-Null
-Write-Host "✔ Drepturi restrânse pe dosarul data"
+# 5. Drepturi Windows
+#    Codul: doar Administratorii și SYSTEM îl pot modifica; serviciul (LOCAL SERVICE) doar îl citește.
+#    Fără asta, dosarul moștenește din C:\ dreptul „Modify” pentru orice cont Windows de pe server.
+#    Datele (parole, 2FA, conversații, cheia CA-ului): serviciul le modifică; în rest doar SYSTEM și Administratorii.
+$data = Join-Path $dir "data"
+icacls $dir /inheritance:r /grant:r "*S-1-5-18:(OI)(CI)F" "*S-1-5-32-544:(OI)(CI)F" "*S-1-5-19:(OI)(CI)RX" /C /Q | Out-Null
+icacls "$dir\*" /reset /T /C /Q | Out-Null
+icacls $data /inheritance:r /grant:r "*S-1-5-18:(OI)(CI)F" "*S-1-5-32-544:(OI)(CI)F" "*S-1-5-19:(OI)(CI)M" /C /Q | Out-Null
+icacls "$data\*" /reset /T /C /Q 2>$null | Out-Null
+Write-Host "✔ Drepturi: codul doar citibil de serviciu, datele doar pentru serviciu și Administratori"
 
 # 6. Firewall: doar rețeaua locală
 Remove-NetFirewallRule -Name "eSurveyAIHub" -ErrorAction SilentlyContinue
@@ -55,11 +70,11 @@ New-NetFirewallRule -Name "eSurveyAIHub" -DisplayName "eSurvey AI Hub" -Directio
     -Protocol TCP -LocalPort $Port -RemoteAddress ($PermiteDeLa -split ",") -Profile Any | Out-Null
 Write-Host "✔ Firewall: portul $Port deschis pentru: $PermiteDeLa"
 
-# 7. Pornire automată la boot (ca SYSTEM), cu repornire dacă se oprește
+# 7. Pornire automată la boot, sub contul LOCAL SERVICE (drepturi reduse, nu SYSTEM), cu repornire dacă se oprește
 $action = New-ScheduledTaskAction -Execute $vpy -Argument "-m app.main" -WorkingDirectory $dir
 $trigger = New-ScheduledTaskTrigger -AtStartup
 $trigger.Delay = "PT60S"     # după Ollama și Server Manager
-$principal = New-ScheduledTaskPrincipal -UserId "SYSTEM" -LogonType ServiceAccount -RunLevel Highest
+$principal = New-ScheduledTaskPrincipal -UserId "NT AUTHORITY\LOCAL SERVICE" -LogonType ServiceAccount -RunLevel Limited
 $settings = New-ScheduledTaskSettingsSet -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1) `
     -ExecutionTimeLimit ([TimeSpan]::Zero) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable
 Register-ScheduledTask -TaskName "eSurveyAIHub" -Action $action -Trigger $trigger -Principal $principal -Settings $settings -Force | Out-Null
@@ -67,7 +82,10 @@ Stop-ScheduledTask -TaskName "eSurveyAIHub" -ErrorAction SilentlyContinue
 Start-ScheduledTask -TaskName "eSurveyAIHub"
 Write-Host "✔ Hub-ul pornește automat la boot și a fost pornit acum"
 
-$ip = (Get-NetIPAddress -AddressFamily IPv4 | Where-Object { $_.IPAddress -notlike "127.*" -and $_.IPAddress -notlike "169.254.*" } | Select-Object -First 1).IPAddress
+$ip = (Get-NetIPAddress -AddressFamily IPv4 | Where-Object { $_.IPAddress -like "192.168.*" -or $_.IPAddress -like "10.*" } | Select-Object -First 1).IPAddress
+$name = (Get-Content $cfgPath -Raw | ConvertFrom-Json).name
 Write-Host ""
-Write-Host "Gata! Deschide în browser:  https://${ip}:$Port" -ForegroundColor Green
-Write-Host "(Browserul va avertiza că certificatul e autosemnat — e normal în rețeaua locală.)"
+Write-Host "Gata! Deschide în browser:  https://${name}:$Port   (sau https://${ip}:$Port)" -ForegroundColor Green
+Write-Host "Pentru numele ${name}: în ClouDNS, înregistrare A  '$($name.Split('.')[0])'  ->  $ip"
+Write-Host "Pe fiecare calculator din birou instalează o dată certificatul firmei: https://${ip}:$Port/ca.crt"
+Write-Host "  (deschizi fișierul -> Install Certificate -> Local Machine -> Trusted Root Certification Authorities)"

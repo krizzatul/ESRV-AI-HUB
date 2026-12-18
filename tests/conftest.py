@@ -42,7 +42,7 @@ def users():
 
 def _client(user: str, secret: str):
     token = auth.create_session(user, "127.0.0.1", "pytest")
-    c = TestClient(main.app, base_url="https://127.0.0.1", raise_server_exceptions=False,
+    c = TestClient(main.app, base_url="https://127.0.0.1", client=("192.168.50.20", 50000), raise_server_exceptions=False,
                    headers={"X-Hub-Request": "1"}, cookies={auth.SESSION_COOKIE: token})
     c.token = token
     c.code = lambda: pyotp.TOTP(secret).now()
@@ -61,7 +61,7 @@ def user(users):
 
 @pytest.fixture
 def anon():
-    return TestClient(main.app, base_url="https://127.0.0.1", raise_server_exceptions=False)
+    return TestClient(main.app, base_url="https://127.0.0.1", client=("192.168.50.20", 50000), raise_server_exceptions=False)
 
 
 class _FakeOllama(BaseHTTPRequestHandler):

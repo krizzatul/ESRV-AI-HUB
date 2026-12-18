@@ -13,9 +13,8 @@ serverul BLADE, alături de Server Manager, și folosește modelele AI locale di
 - **Chat** cu modelele din Ollama, cu răspuns în timp real, raționamentul modelelor care „gândesc” într-un bloc separat,
   tabele și cod formatate, oprirea generării.
 - **Conversații salvate** pe server, separat pentru fiecare utilizator.
-- **Conturi proprii**, separate de cele ale Server Manager: parolă (minim 12 caractere) + cod 2FA obligatoriu, roluri
-  *administrator* și *utilizator*. Administratorul creează conturile din Hub → Administrare și primește codul QR pentru
-  telefonul angajatului.
+- **Conturi proprii**, separate de cele ale Server Manager: parolă (minim 12 caractere), roluri *administrator* și
+  *utilizator*. **2FA obligatoriu pentru administratori**, opțional pentru utilizatori (îl activează singuri din „Cont”).
 - **Setări** (doar administratori): modelul implicit, memoria de lucru (contextul) și instrucțiunile pentru model.
 - **Jurnal** cu autentificările și acțiunile din Hub.
 
@@ -35,17 +34,25 @@ Ollama trebuie să fie deja instalat și pornit din **Server Manager → AI**, c
    Scriptul instalează pachetele Python (versiuni fixe, verificate după hash), îți creează **contul de administrator**
    cu cod QR pentru 2FA, face certificatul HTTPS, deschide portul 8444 **doar pentru rețeaua locală** și setează pornirea
    automată la boot (sarcina Windows `eSurveyAIHub`).
-3. Deschide `https://IP-SERVER:8444` sau pictograma **eSurvey AI Hub** din Server Manager → Aplicații (de la 1.33.0).
+3. **Numele `hub.esurvey.ro`**: în ClouDNS adaugi o înregistrare `A`: `hub` → IP-ul local al serverului (192.168.50.101).
+   E o adresă privată: din afara biroului nu duce nicăieri.
+4. **Certificatul firmei**, o singură dată pe fiecare calculator din birou: linkul „certificatul firmei” de pe pagina de
+   autentificare → deschizi fișierul → *Install Certificate* → *Local Machine* → *Trusted Root Certification Authorities*.
+   Apoi `https://hub.esurvey.ro:8444` se deschide fără avertisment.
+5. Sau din pictograma **eSurvey AI Hub** din Server Manager → Aplicații.
 
 Nu redirecționa portul 8444 din router: Hub-ul e gândit doar pentru birou.
 
 ## Securitate
 
-- Parolă scrypt + cod TOTP, un cod nu poate fi folosit de două ori; blocare IP după 5 încercări greșite și blocare de
+- Acces doar din rețeaua locală: firewall `LocalSubnet` **și** verificarea adresei în aplicație, la fiecare cerere.
+- Rulează sub contul **LOCAL SERVICE** (nu SYSTEM); codul e modificabil doar de Administratori.
+- HTTPS cu certificat emis de CA-ul intern al firmei (restrâns la esurvey.ro și adrese private).
+- Parolă scrypt + cod TOTP (obligatoriu pentru administratori), un cod nu poate fi folosit de două ori; blocare IP după 5 încercări greșite și blocare de
   cont după 10.
 - Acțiunile asupra conturilor (cont nou, ștergere, 2FA nou, schimbare de rol) cer **codul 2FA al administratorului**.
 - Cookie HttpOnly / Secure / SameSite=Strict, protecție CSRF, antete de securitate stricte (CSP fără scripturi externe).
-- Secretele 2FA sunt criptate pe disc cu DPAPI; dosarul `data` e accesibil doar pentru SYSTEM și Administratori.
+- Secretele 2FA sunt criptate pe disc cu DPAPI; dosarul `data` e accesibil doar pentru serviciu, SYSTEM și Administratori.
 - Hub-ul vorbește doar cu Ollama de pe același server (127.0.0.1); altă adresă e refuzată.
 - Testul `tests/test_securitate.py` pică dacă apare o rută nouă fără autentificare.
 

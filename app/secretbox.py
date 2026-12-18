@@ -99,11 +99,11 @@ def config_from_disk(cfg: dict) -> dict:
 
 
 def users_for_disk(users: dict) -> dict:
-    return {u: {**v, "totp": protect(v.get("totp"))} if isinstance(v, dict) else v for u, v in users.items()}
+    return {u: {**v, "totp": protect(v["totp"])} if isinstance(v, dict) and v.get("totp") else v for u, v in users.items()}
 
 
 def users_from_disk(users: dict) -> dict:
-    return {u: {**v, "totp": reveal(v.get("totp"))} if isinstance(v, dict) else v for u, v in users.items()}
+    return {u: {**v, "totp": reveal(v["totp"])} if isinstance(v, dict) and v.get("totp") else v for u, v in users.items()}
 
 
 def migrate():

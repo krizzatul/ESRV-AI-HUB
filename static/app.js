@@ -23,12 +23,14 @@ function toast(text, bad = false) {
   setTimeout(() => t.remove(), bad ? 6000 : 3000);
 }
 
-function modal(title, body, buttons, cls = "") {
+function modal(title, body, buttons, cls = "", sticky = false) {
   const bg = document.createElement("div");
   bg.className = "modal-bg";
   bg.innerHTML = `<div class="modal ${cls}" role="dialog" aria-modal="true"><h3>${esc(title)}</h3><div class="mb">${body}</div><div class="buttons">${buttons}</div></div>`;
-  bg.addEventListener("mousedown", (e) => { if (e.target === bg) bg.remove(); });
-  bg.addEventListener("keydown", (e) => { if (e.key === "Escape") bg.remove(); });
+  if (!sticky) {
+    bg.addEventListener("mousedown", (e) => { if (e.target === bg) bg.remove(); });
+    bg.addEventListener("keydown", (e) => { if (e.key === "Escape") bg.remove(); });
+  }
   document.body.appendChild(bg);
   return bg;
 }
@@ -59,6 +61,7 @@ async function start() {
   $("#role").textContent = S.me.role === "admin" ? "administrator" : "utilizator";
   $("#ver").textContent = "versiunea " + S.me.version;
   $("#adminBtn").hidden = S.me.role !== "admin";
+  if (S.me.needs_2fa_setup) return setup2fa(true);
   showPrevious();
   await Promise.all([loadModels(), loadChats()]);
   renderChat();
@@ -305,22 +308,68 @@ async function save() {
   } catch (e) { toast("Conversația nu a putut fi salvată: " + e.message, true); }
 }
 
+// ------------------------------------------------------------ autentificarea în doi pași (2FA) pentru contul meu
+// forced=true: administrator fără 2FA — nu poate face nimic altceva până nu îl configurează
+async function setup2fa(forced, creds = {}) {
+  let r;
+  try { r = await post("/api/me/2fa/begin", creds); } catch (e) { toast(e.message, true); return; }
+  const m = modal(forced ? "Activează autentificarea în doi pași" : "Autentificare în doi pași", `
+    ${forced ? '<div class="notice">Pentru administratori, 2FA e obligatoriu. Configurează-l ca să poți folosi Hub-ul.</div>' : ""}
+    <p style="margin-top:0">Scanează codul cu Google Authenticator, Microsoft Authenticator sau altă aplicație de autentificare, apoi scrie codul de 6 cifre afișat.</p>
+    <div class="qr">${r.qr}<br><code>${esc(r.secret)}</code></div>
+    <div class="form-row"><label>Cod din aplicație</label><input id="c2" inputmode="numeric" maxlength="7" autocomplete="one-time-code"></div>`,
+    `${forced ? '<button data-x="out" class="danger" style="margin-right:auto">Ieșire din cont</button>' : '<button data-x="no">Anulează</button>'}<button class="primary" data-x="ok">Activează</button>`,
+    "", forced);    // obligatoriu: fără închidere la clic în afară sau Escape
+  const mm = m;
+  $("#c2", mm).focus();
+  mm.addEventListener("click", async (e) => {
+    const x = e.target.dataset.x;
+    if (x === "no") mm.remove();
+    if (x === "out") { try { await post("/api/logout", {}); } finally { location.href = "/login"; } }
+    if (x === "ok") {
+      try { await post("/api/me/2fa/confirm", { code: $("#c2", mm).value }); mm.remove(); toast("Autentificarea în doi pași e activă."); if (forced) location.reload(); else S.me.totp = true; }
+      catch (err) { toast(err.message, true); }
+    }
+  });
+}
+
 // ------------------------------------------------------------ contul meu
 $("#acctBtn").addEventListener("click", () => {
+  const admin = S.me.role === "admin";
   const m = modal("Contul meu", `
-    <p class="muted" style="margin-top:0">Conectat ca <b>${esc(S.me.user)}</b> (${S.me.role === "admin" ? "administrator" : "utilizator"}).</p>
+    <p class="muted" style="margin-top:0">Conectat ca <b>${esc(S.me.user)}</b> (${admin ? "administrator" : "utilizator"}).</p>
     <h4 style="margin:14px 0 8px">Schimbă parola</h4>
     <div class="form-row"><label>Parola actuală</label><input type="password" id="pc" autocomplete="current-password"></div>
     <div class="form-row"><label>Parola nouă (minim 12 caractere)</label><input type="password" id="pn" autocomplete="new-password"></div>
-    <div class="form-row"><label>Cod 2FA</label><input id="pk" inputmode="numeric" maxlength="7" autocomplete="one-time-code"></div>`,
+    ${S.me.totp ? '<div class="form-row"><label>Cod 2FA</label><input id="pk" inputmode="numeric" maxlength="7" autocomplete="one-time-code"></div>' : ""}
+    <h4 style="margin:18px 0 8px">Autentificare în doi pași (2FA)</h4>
+    <p class="muted" style="margin:0 0 8px">${S.me.totp ? "Activă: la autentificare îți cere și codul de pe telefon." : "Inactivă. Opțională pentru utilizatori: la autentificare îți va cere și codul de pe telefon."}${admin ? " Obligatorie pentru administratori." : ""}</p>
+    <button data-x="2fa">${S.me.totp ? "Mută pe alt telefon" : "Activează 2FA"}</button>${S.me.totp && !admin ? ' <button data-x="2off" class="danger">Dezactivează</button>' : ""}`,
   `<button data-x="out" class="danger" style="margin-right:auto">Ieșire din cont</button><button data-x="no">Închide</button><button class="primary" data-x="pw">Schimbă parola</button>`);
   m.addEventListener("click", async (e) => {
     const x = e.target.dataset.x;
     if (x === "no") m.remove();
+    if (x === "2fa") {
+      let creds = {};
+      if (S.me.totp) {
+        creds = await new Promise((res) => {
+          const q = modal("Mută 2FA pe alt telefon", `<div class="form-row"><label>Parola ta</label><input type="password" id="qp"></div><div class="form-row"><label>Codul de pe telefonul actual</label><input id="qc" inputmode="numeric" maxlength="7"></div>`,
+            `<button data-x="no">Anulează</button><button class="primary" data-x="ok">Continuă</button>`);
+          q.addEventListener("click", (ev) => { const y = ev.target.dataset.x; if (!y) return; const v = { password: $("#qp", q).value, code: $("#qc", q).value }; q.remove(); res(y === "ok" ? v : null); });
+        });
+        if (!creds) return;
+      }
+      m.remove(); setup2fa(false, creds);
+    }
+    if (x === "2off") {
+      const code = await askCode("Dezactivezi autentificarea în doi pași pentru contul tău.");
+      if (code === null) return;
+      try { await post("/api/me/2fa/disable", { code }); S.me.totp = false; m.remove(); toast("2FA dezactivat."); } catch (err) { toast(err.message, true); }
+    }
     if (x === "out") { try { await post("/api/logout", {}); } finally { location.href = "/login"; } }
     if (x === "pw") {
       try {
-        await post("/api/me/password", { current: $("#pc", m).value, new: $("#pn", m).value, code: $("#pk", m).value });
+        await post("/api/me/password", { current: $("#pc", m).value, new: $("#pn", m).value, code: $("#pk", m)?.value || "" });
         m.remove();
         toast("Parola a fost schimbată. Celelalte sesiuni au fost închise.");
       } catch (err) { toast(err.message, true); }
@@ -369,12 +418,13 @@ async function admUsers(el) {
   el.innerHTML = `<p class="muted">Se încarcă…</p>`;
   let users;
   try { users = await api("/api/admin/users"); } catch (e) { el.innerHTML = `<div class="notice">${esc(e.message)}</div>`; return; }
-  el.innerHTML = `<table class="list"><thead><tr><th>Utilizator</th><th>Nume</th><th>Rol</th><th>Ultima conectare</th><th></th></tr></thead><tbody>
+  el.innerHTML = `<table class="list"><thead><tr><th>Utilizator</th><th>Nume</th><th>Rol</th><th>2FA</th><th>Ultima conectare</th><th></th></tr></thead><tbody>
     ${users.map((u) => `<tr><td><b>${esc(u.user)}</b></td><td>${esc(u.name)}</td>
       <td><span class="pill ${u.role === "admin" ? "admin" : ""}">${u.role === "admin" ? "administrator" : "utilizator"}</span></td>
+      <td>${u.totp ? "da" : '<span class="muted">nu</span>'}</td>
       <td>${u.last_login ? esc(new Date(u.last_login).toLocaleString("ro-RO")) : "—"}</td>
       <td class="act">${u.user === S.me.user ? "" : `<button data-role="${esc(u.user)}" data-v="${u.role === "admin" ? "utilizator" : "admin"}">${u.role === "admin" ? "Fă utilizator" : "Fă admin"}</button>
-        <button data-2fa="${esc(u.user)}">2FA nou</button> <button class="danger" data-del="${esc(u.user)}">Șterge</button>`}</td></tr>`).join("")}
+        <button data-2fa="${esc(u.user)}" data-admin="${u.role === "admin" ? 1 : ""}" ${u.role !== "admin" && !u.totp ? "disabled" : ""}>${u.role === "admin" ? "2FA nou" : "Resetează 2FA"}</button> <button class="danger" data-del="${esc(u.user)}">Șterge</button>`}</td></tr>`).join("")}
     </tbody></table>
     <h4 style="margin:20px 0 8px">Cont nou</h4>
     <div class="grid2">
@@ -390,7 +440,7 @@ async function admUsers(el) {
     if (code === null) return;
     try {
       const r = await post("/api/admin/users", { action: "create", user, name: $("#nn", el).value, password: $("#np", el).value, role: $("#nr", el).value, code });
-      showQr(user, r);
+      if (r.qr) showQr(user, r); else toast(`Contul ${user} a fost creat. Comunică-i parola inițială; 2FA și-l poate activa singur din „Cont”.`);
       admUsers(el);
     } catch (e) { toast(e.message, true); }
   });
@@ -399,14 +449,14 @@ async function admUsers(el) {
     if (!b) return;
     let action, user, text, extra = {};
     if (b.dataset.del) { action = "delete"; user = b.dataset.del; text = `Ștergi contul <b>${esc(user)}</b>. Conversațiile lui rămân pe server.`; }
-    else if (b.dataset["2fa"]) { action = "reset2fa"; user = b.dataset["2fa"]; text = `Generezi un cod 2FA nou pentru <b>${esc(user)}</b> (telefon nou sau pierdut). Sesiunile lui se închid.`; }
-    else if (b.dataset.role) { action = "role"; user = b.dataset.role; extra.role = b.dataset.v; text = `<b>${esc(user)}</b> devine ${b.dataset.v === "admin" ? "administrator" : "utilizator"}.`; }
+    else if (b.dataset["2fa"]) { action = "reset2fa"; user = b.dataset["2fa"]; text = b.dataset.admin ? `Generezi un cod 2FA nou pentru <b>${esc(user)}</b> (telefon nou sau pierdut). Sesiunile lui se închid.` : `Scoți 2FA pentru <b>${esc(user)}</b> (telefon pierdut). Și-l poate activa din nou din „Cont”. Sesiunile lui se închid.`; }
+    else if (b.dataset.role) { action = "role"; user = b.dataset.role; extra.role = b.dataset.v; text = `<b>${esc(user)}</b> devine ${b.dataset.v === "admin" ? "administrator (dacă nu are 2FA, i se va cere să-l configureze la următoarea intrare)" : "utilizator"}.`; }
     else return;
     const code = await askCode(text);
     if (code === null) return;
     try {
       const r = await post("/api/admin/users", { action, user, code, ...extra });
-      if (action === "reset2fa") showQr(user, r); else toast("Gata.");
+      if (r.qr) showQr(user, r); else toast("Gata.");
       admUsers(el);
     } catch (err) { toast(err.message, true); }
   });

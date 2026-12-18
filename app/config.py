@@ -30,6 +30,9 @@ DEFAULT_CONFIG = {
     # Hub-ul e gândit pentru rețeaua locală: firewall-ul (regula eSurveyAIHub) îl deschide doar pentru LocalSubnet.
     "host": "0.0.0.0",
     "port": 8444,
+    # a doua barieră după firewall: orice altă adresă primește 403 înainte de orice altceva
+    "allowed_networks": ["127.0.0.0/8", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "::1/128", "fe80::/10"],
+    "name": "hub.esurvey.ro",      # numele din rețeaua locală (înregistrare A în ClouDNS → IP-ul serverului)
     "tls": True,
     "cert_file": "data/cert.pem",
     "key_file": "data/key.pem",
@@ -106,4 +109,8 @@ CONFIG = load_config()
 
 def resolve_path(p: str) -> Path:
     path = Path(p)
-    return path if path.is_absolute() else BASE_DIR / path
+    if path.is_absolute():
+        return path
+    if path.parts and path.parts[0] == "data":      # „data/...” = dosarul de date (care poate fi mutat)
+        return DATA_DIR.joinpath(*path.parts[1:])
+    return BASE_DIR / path
