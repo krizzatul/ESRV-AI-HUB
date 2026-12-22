@@ -13,6 +13,7 @@ function showView(v) {
   $("#docsView").hidden = v !== "docs";
   $("#newChat").hidden = $("#chatList").hidden = v !== "chat";
   $("#docNav").hidden = v !== "docs";
+  $("#calcView").hidden = v !== "calc";
   document.querySelectorAll("[data-view]").forEach((b) => b.classList.toggle("on", b.dataset.view === v));
   clearTimeout(D.timer);
   if (v === "docs") refreshDocs();

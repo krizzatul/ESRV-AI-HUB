@@ -1,5 +1,11 @@
 # Noutăți eSurvey AI Hub
 
+## 0.7.0 — calcule topografice și șabloane
+- **Calcule** (meniul din stânga): suprafață, perimetru, distanțe și orientări în grade centezimale, din coordonate lipite sau din fișier. Rezultatul se descarcă pentru Excel sau ca DXF. Trecerea Stereo 70 ↔ GPS e orientativă (1,5–3 m).
+- **În chat:** când întrebarea conține o listă de coordonate, programul calculează exact și pune rezultatul înaintea răspunsului; modelul nu mai face el calculele.
+- **Șabloane de întrebări:** 8 gata scrise, comune pentru toți sau personale, cu locuri de completat în [paranteze]. Se deschid din conversația nouă sau din butonul ＋; Tab trece la următorul loc.
+- **Setări:** modelele se aleg din listă, buton pentru textul implicit al instrucțiunilor (cu avertizare când e gol) și probă de viteză a modelului.
+
 ## 0.6.3 — conversații în paralel
 - Poți trece la altă conversație, la Documente sau la una nouă cât timp modelul răspunde. Răspunsul continuă în conversația lui.
 - În listă, un punct albastru arată unde se scrie un răspuns, iar unul verde unde e un răspuns nou, necitit.

@@ -11,13 +11,13 @@ import time
 
 import pyotp
 from fastapi import Depends, FastAPI, Request
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, StreamingResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 
-from . import attach, auth, chats, docindex, docroutes, docs, docsearch, ollama
+from . import attach, auth, chats, docindex, docroutes, docs, docsearch, ollama, sabloane, topo
 from .auth import (SESSION_COOKIE, audit, client_ip, external, get_session, require_admin, require_user)
-from .config import CONFIG, STATIC_DIR, VERSION, load_config, resolve_path, save_config
+from .config import CONFIG, DEFAULT_SYSTEM_PROMPT, STATIC_DIR, VERSION, load_config, resolve_path, save_config
 from .web import _body, _err
 
 app = FastAPI(title="eSurvey AI Hub", docs_url=None, redoc_url=None, openapi_url=None)
@@ -315,6 +315,14 @@ def _chat_with_files(files: list, body: dict, first: dict, reserve: int):
     yield from ollama.chat_stream(body, first)
 
 
+def _with_calc(stream, calc):
+    """Calculul exact apare primul în răspuns, scris de program, înainte de textul modelului."""
+    for i, line in enumerate(stream):
+        yield line
+        if i == 0 and calc:
+            yield json.dumps({"type": "delta", "content": calc[0]}, ensure_ascii=False) + "\n"
+
+
 @app.post("/api/chat")
 async def api_chat(request: Request, s=Depends(require_user)):
     d = await _body(request)
@@ -333,6 +341,7 @@ async def api_chat(request: Request, s=Depends(require_user)):
         num_ctx = max(num_ctx, int(CONFIG.get("attach_context") or 16384))
     reserve = 6000 if d.get("think") else 3000
     first = {"model": model}
+    calc = await run_in_threadpool(topo.for_chat, msgs[-1]["content"])
     if isinstance(d.get("collections"), list) and d["collections"]:
         reserve = min(reserve, num_ctx // 2)
         room = int((num_ctx - reserve) * 2.4) - len(system) - len(docsearch.RULES) - len(msgs[-1]["content"])
@@ -347,6 +356,9 @@ async def api_chat(request: Request, s=Depends(require_user)):
         first.update(sources=src, note=note)
     if files:
         system = (system + "\n\n" + attach.RULES).strip()
+    if calc:
+        system = (system + "\n\n" + topo.RULES).strip()
+        msgs[-1]["content"] += "\n\n" + calc[1]
     if system:
         msgs = [{"role": "system", "content": system}] + msgs
     body = {"model": model, "messages": msgs, "stream": True, "keep_alive": CONFIG.get("keep_alive", "30m"),
@@ -355,13 +367,13 @@ async def api_chat(request: Request, s=Depends(require_user)):
         body["think"] = bool(d["think"])
     if files:
         audit(s["user"], "chat cu fișiere", f"{model}: " + ", ".join(f["name"] for f in files), s["ip_now"])
-        return StreamingResponse(_chat_with_files(files, body, first, reserve), media_type="application/x-ndjson",
+        return StreamingResponse(_with_calc(_chat_with_files(files, body, first, reserve), calc), media_type="application/x-ndjson",
                                  headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
     body["messages"], dropped = ollama.fit_history(msgs, num_ctx, reserve=reserve)
     audit(s["user"], "chat pe documente" if "sources" in first else "chat", model, s["ip_now"])
     if dropped:
         first["trimmed"] = dropped
-    return StreamingResponse(ollama.chat_stream(body, first), media_type="application/x-ndjson",
+    return StreamingResponse(_with_calc(ollama.chat_stream(body, first), calc), media_type="application/x-ndjson",
                              headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
 
 
@@ -448,6 +460,7 @@ async def api_users_action(request: Request, s=Depends(require_admin)):
         _need_code(s, d, "ștergere cont")
         auth.delete_user(username)
         docs.user_deleted(username, s["user"])
+        sabloane.user_deleted(username)
         audit(s["user"], "ștergere cont", username, s["ip_now"])
         return {"ok": True}
     if action == "reset2fa":
@@ -478,11 +491,85 @@ async def api_users_action(request: Request, s=Depends(require_admin)):
     _err(ValueError("Acțiune necunoscută."))
 
 
+def _all_models() -> list:
+    """Toate modelele descărcate, cu ce știu să facă, pentru listele din Setări."""
+    try:
+        names = [m.get("name") or m.get("model") for m in ollama.api("/api/tags", timeout=10).get("models") or []]
+        return [{"name": n, "caps": ollama.caps(n)} for n in sorted(x for x in names if x)]
+    except ollama.OllamaError:
+        return []
+
+
+@app.post("/api/admin/test-model")
+async def api_test_model(request: Request, s=Depends(require_admin)):
+    d = await _body(request)
+    try:
+        r = await run_in_threadpool(ollama.speed, str(d.get("model", "")), int(CONFIG.get("context") or 8192))
+    except ollama.OllamaError as e:
+        _err(e)
+    audit(s["user"], "probă model", f"{r['model']}: {r['tokens_s']} tokeni/s", s["ip_now"])
+    return r
+
+
+# ============================ CALCULE ȘI ȘABLOANE ============================
+def _calc(d: dict) -> dict:
+    text = str(d.get("text") or "")
+    if len(text) > 400_000:
+        raise topo.TopoError("Textul e prea lung.")
+    r = topo.compute(text)
+    if not r["points"]:
+        raise topo.TopoError("Nu am găsit coordonate. Scrie câte un punct pe rând: număr, X, Y.")
+    return r
+
+
+@app.post("/api/calc")
+async def api_calc(request: Request, s=Depends(require_user)):
+    try:
+        return await run_in_threadpool(_calc, await _body(request))
+    except topo.TopoError as e:
+        _err(e)
+
+
+@app.post("/api/calc/dxf")
+async def api_calc_dxf(request: Request, s=Depends(require_user)):
+    d = await _body(request)
+    try:
+        b = await run_in_threadpool(lambda: topo.dxf(_calc(d)))
+    except topo.TopoError as e:
+        _err(e)
+    return Response(b, media_type="application/octet-stream", headers={"Content-Disposition": 'attachment; filename="contur.dxf"'})
+
+
+@app.get("/api/templates")
+def api_templates(s=Depends(require_user)):
+    return sabloane.listing(s["user"])
+
+
+@app.post("/api/templates")
+async def api_template_save(request: Request, s=Depends(require_user)):
+    d = await _body(request)
+    try:
+        sid = await run_in_threadpool(sabloane.save, s["user"], d)
+    except ValueError as e:
+        _err(e)
+    audit(s["user"], "șablon salvat", str(d.get("title", ""))[:80] + (" (comun)" if d.get("shared") is True else ""), s["ip_now"])
+    return {"id": sid}
+
+
+@app.delete("/api/templates/{sid}")
+def api_template_delete(sid: str, s=Depends(require_user)):
+    try:
+        audit(s["user"], "șablon șters", sabloane.delete(s["user"], sid), s["ip_now"])
+    except ValueError as e:
+        _err(e)
+    return {"ok": True}
+
+
 @app.get("/api/admin/settings")
 def api_settings(s=Depends(require_admin)):
     from .cad import oda_exe
     return {**{k: CONFIG.get(k) for k in ("default_model", "context", "keep_alive", "system_prompt", "port", "embed_model", "ocr_model")},
-            "oda": bool(oda_exe())}
+            "oda": bool(oda_exe()), "default_prompt": DEFAULT_SYSTEM_PROMPT, "models": _all_models()}
 
 
 @app.post("/api/admin/settings")

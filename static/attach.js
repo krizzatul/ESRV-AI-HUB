@@ -107,6 +107,7 @@ const ATT_TYPES = [
 ];
 const attBtn = $("#attach"), attMenu = $("#attMenu");
 attMenu.innerHTML = ATT_TYPES.map((x, i) => `<button type="button" role="menuitem" tabindex="-1" data-i="${i}">${x.i}<span><b>${x.t}</b> <small>${x.d}</small></span></button>`).join("")
+  + `<button type="button" role="menuitem" tabindex="-1" data-tpl="all" class="sep">${svg('<path d="M4 5.5h16v10.5H11l-4.2 3.6V16H4z" fill="#fff3d6" stroke="#c98a12"/><path d="M8 9.2h8M8 12.3h5" stroke="#c98a12"/>')}<span><b>Șabloane de întrebări</b> <small>Întrebări gata scrise, de completat</small></span></button>`
   + '<div class="foot">Poți și să tragi fișierele peste conversație sau să lipești o captură cu Ctrl+V.</div>';
 function attToggle(open, focus) {
   attMenu.hidden = !open;

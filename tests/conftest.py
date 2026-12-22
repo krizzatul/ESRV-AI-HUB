@@ -100,6 +100,8 @@ class _FakeOllama(BaseHTTPRequestHandler):
                 {"name": "bge-m3:latest", "size": 1_200_000_000, "details": {}},
                 {"name": "llama3.1:8b", "size": 4_900_000_000, "details": {"parameter_size": "8.0B"}},
                 *({"name": n, "size": 1, "details": {}} for n, _ in _FakeOllama.extra)]})
+        if self.path == "/api/ps":
+            return self._json({"models": [{"name": "qwen3:8b", "size": 8_000_000_000, "size_vram": 6_000_000_000}]})
         self._json({"error": "not found"}, 404)
 
     def do_POST(self):
@@ -118,6 +120,8 @@ class _FakeOllama(BaseHTTPRequestHandler):
                     v[zlib.crc32(w.encode()) % 64] += 1.0
                 out.append(v)
             return self._json({"embeddings": out})
+        if self.path == "/api/generate":
+            return self._json({"eval_count": 100, "eval_duration": 2_500_000_000, "load_duration": 1_000_000_000, "done": True})
         if self.path == "/api/chat" and body.get("stream") is False:       # citirea unei scanări
             _FakeOllama.reads += 1
             return self._json({"message": {"content": _FakeOllama.page_text}, "done": True})

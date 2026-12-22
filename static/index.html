@@ -16,7 +16,7 @@
       <img src="/static/icon-192.png" alt="">
       <div><b>eSurvey AI Hub</b><span id="ver"></span></div>
     </div>
-    <div class="views"><button data-view="chat" class="on">Conversații</button><button data-view="docs">Documente</button></div>
+    <div class="views"><button data-view="chat" class="on">Conversații</button><button data-view="docs">Documente</button><button data-view="calc">Calcule</button></div>
     <button class="new" id="newChat">＋ Conversație nouă</button>
     <nav class="list" id="chatList" aria-label="Conversații"></nav>
     <nav class="list" id="docNav" aria-label="Colecții" hidden></nav>
@@ -57,10 +57,23 @@
     <div class="banner" id="docBanner" hidden></div>
     <div class="msgs"><div class="docs" id="docs"></div></div>
   </main>
+  <main class="main" id="calcView" hidden>
+    <div class="top"><button class="menu-btn" data-menu aria-label="Meniu">☰</button><b>Calcule topografice</b></div>
+    <div class="msgs"><div class="calc">
+      <section>
+        <label for="calcIn">Coordonate, câte un punct pe rând</label>
+        <textarea id="calcIn" rows="14" spellcheck="false" placeholder="1  305123,456  789456,123&#10;2  305143,456  789456,123&#10;3  305143,456  789486,123&#10;4  305123,456  789486,123"></textarea>
+        <div class="acts"><button class="primary" id="calcGo">Calculează</button><button id="calcPick">Din fișier (TXT, CSV)</button><input type="file" id="calcFile" accept=".txt,.csv,.asc,.pts,.xyz" hidden></div>
+        <p class="muted">Merg copiate din Excel, din AutoCAD sau dintr-un inventar: număr, X, Y și opțional Z. Merg și coordonate GPS (44.1413, 28.6233 sau 44°08'28.9" 28°37'24.1"). Calculele le face programul, nu modelul AI.</p>
+      </section>
+      <section id="calcOut" aria-live="polite"></section>
+    </div></div>
+  </main>
 </div>
 <script src="/static/markdown.js"></script>
 <script src="/static/app.js"></script>
 <script src="/static/docs.js"></script>
 <script src="/static/attach.js"></script>
+<script src="/static/tools.js"></script>
 </body>
 </html>

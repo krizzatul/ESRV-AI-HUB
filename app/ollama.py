@@ -109,6 +109,20 @@ def chat_models() -> list[dict]:
     return out
 
 
+def speed(name: str, num_ctx: int) -> dict:
+    """Probă de viteză, cu contextul folosit în chat: tokeni pe secundă și cât din model stă în placa video."""
+    full = installed(check_name(name))
+    if not full:
+        raise OllamaError(f"Modelul {name} nu e descărcat.")
+    r = api("/api/generate", {"model": full, "stream": False, "keep_alive": CONFIG.get("keep_alive", "30m"), "options": {"num_ctx": num_ctx, "num_predict": 128},
+                              "prompt": "Descrie în câteva fraze ce conține un plan de amplasament și delimitare a imobilului."}, timeout=600)
+    sec = (r.get("eval_duration") or 0) / 1e9
+    run = next((m for m in api("/api/ps", timeout=10).get("models") or [] if full in (m.get("name"), m.get("model"))), {})
+    size = run.get("size") or 0
+    return {"model": full, "tokens_s": round((r.get("eval_count") or 0) / sec, 1) if sec else 0, "load_s": round((r.get("load_duration") or 0) / 1e9, 1),
+            "gpu": round(100 * (run.get("size_vram") or 0) / size) if size else None, "gb": round(size / 1e9, 1), "context": num_ctx}
+
+
 def default_model(models: list[dict]) -> str:
     want = CONFIG.get("default_model") or ""
     names = [m["name"] for m in models]

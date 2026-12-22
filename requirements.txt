@@ -8,6 +8,7 @@ pypdfium2>=5.0
 pillow>=12.0
 ezdxf>=1.4
 shapely>=2.1
+pyproj>=3.7
 laspy>=2.6
 lazrs>=0.6
 pye57>=0.4.16

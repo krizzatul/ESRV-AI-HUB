@@ -50,13 +50,6 @@ Object.defineProperty(S, "busy", { get: () => !!S.chat.run });
 const liveChat = (id) => [...S.live].find((c) => c.id === id);
 window.addEventListener("beforeunload", (e) => { if (S.live.size) e.preventDefault(); });      // închiderea paginii oprește răspunsul
 
-const IDEAS = [
-  "Ce acte sunt necesare pentru dezmembrarea unui teren în extravilan?",
-  "Explică diferența dintre intravilan și extravilan și cum se schimbă încadrarea.",
-  "Ce conține de obicei un proces verbal de trasare?",
-  "Cum se calculează suprafața unei parcele din coordonate Stereo 70?",
-];
-
 // ------------------------------------------------------------ pornire
 async function start() {
   try {
@@ -68,7 +61,7 @@ async function start() {
   $("#adminBtn").hidden = S.me.role !== "admin";
   if (S.me.needs_2fa_setup) return setup2fa(true);
   showPrevious();
-  await Promise.all([loadModels(), loadChats(), loadCollections()]);
+  await Promise.all([loadModels(), loadChats(), loadCollections(), loadTemplates()]);
   renderChat();
   $("#input").focus();
 }
@@ -200,7 +193,8 @@ function renderChat() {
   if (!S.chat.messages.length) {
     inner.innerHTML = `<div class="empty"><img src="/static/icon-192.png" alt=""><h2>Cu ce te pot ajuta?</h2>
       <p class="muted">Asistentul AI al eSurvey GeoControl, rulat local pe serverul firmei. Conversațiile rămân pe server.</p>
-      <div class="ideas">${IDEAS.map((t) => `<button data-idea="${esc(t)}">${esc(t)}</button>`).join("")}</div></div>`;
+      <div class="ideas">${S.tpl.slice(0, 6).map((t) => `<button data-tpl="${t.id}">${esc(t.title)}</button>`).join("")}</div>
+      <p><button class="link" data-tpl="all">Toate șabloanele de întrebări</button></p></div>`;
     return;
   }
   inner.innerHTML = S.chat.messages.map(msgHtml).join("");
@@ -223,8 +217,6 @@ function scrollDown(force = false) {
 }
 
 $("#inner").addEventListener("click", (e) => {
-  const idea = e.target.closest("[data-idea]");
-  if (idea) { $("#input").value = idea.dataset.idea; autosize(); $("#input").focus(); return; }
   const src = e.target.closest("[data-src]");
   if (src) { const [mi, n] = src.dataset.src.split("-").map(Number); return showSource(S.chat.messages[mi].sources.find((x) => x.n === n)); }
   const cp = e.target.closest("[data-copy]");
@@ -516,6 +508,11 @@ async function admSettings(el) {
   el.innerHTML = `<p class="muted">Se încarcă…</p>`;
   let s;
   try { s = await api("/api/admin/settings"); } catch (e) { el.innerHTML = `<div class="notice">${esc(e.message)}</div>`; return; }
+  // doar modelele descărcate care pot face treaba; cel ales rămâne în listă și dacă nu mai e pe server
+  const pickModel = (cap, now) => {
+    const l = s.models.filter((m) => m.caps.includes(cap)).map((m) => m.name.replace(/:latest$/, "")), have = (now || "").replace(/:latest$/, "");
+    return (have && !l.includes(have) ? `<option value="${esc(now)}" selected>${esc(now)} (nu e descărcat)</option>` : "") + l.map((n) => `<option value="${esc(n)}" ${n === have ? "selected" : ""}>${esc(n)}</option>`).join("");
+  };
   el.innerHTML = `
     <div class="notice">Modelele se descarcă și se administrează din Server Manager → AI. Aici alegi doar ce folosește Hub-ul.</div>
     <div class="grid2">
@@ -523,13 +520,30 @@ async function admSettings(el) {
       <div class="form-row"><label>Memoria de lucru a modelului (context, tokeni)</label><input id="sc" type="number" min="2048" max="131072" step="1024" value="${s.context}"></div>
     </div>
     <div class="grid2">
-      <div class="form-row"><label>Model pentru căutarea în documente (embedding)</label><input id="se" value="${esc(s.embed_model || "")}" placeholder="bge-m3"></div>
-      <div class="form-row"><label>Model care citește scanările (gol = nu le citește)</label><input id="so" value="${esc(s.ocr_model || "")}" placeholder="qwen3-vl:8b"></div>
+      <div class="form-row"><label>Model pentru căutarea în documente (embedding)</label><select id="se">${pickModel("embedding", s.embed_model)}</select></div>
+      <div class="form-row"><label>Model care citește scanările</label><select id="so"><option value="">(nu citi scanările)</option>${pickModel("vision", s.ocr_model)}</select></div>
     </div>
+    <div class="testm"><button id="stest">Probează viteza modelului implicit</button><span id="stres" class="muted">Durează până la un minut, cu încărcarea în placa video.</span></div>
     <p style="margin-top:0">Planuri DWG în chat: ${s.oda ? '<span class="pill ok">ODA File Converter găsit</span>' : '<span class="pill warn">ODA File Converter nu e instalat</span> <span class="muted">Se instalează pe server de la opendesign.com; Hub-ul îl găsește singur. DXF merge și fără el.</span>'}</p>
     <p class="muted" style="margin-top:0">Dacă schimbi modelul de căutare, documentele se pregătesc din nou, automat. Pentru răspunsuri pe documente, un context de 16384 lasă loc pentru mai multe fragmente.</p>
     <div class="form-row"><label>Instrucțiuni pentru model (prompt de sistem, trimis la fiecare conversație)</label><textarea id="sp" rows="7">${esc(s.system_prompt || "")}</textarea></div>
+    <p class="testm"><button id="spdef">Pune textul implicit</button><span class="muted" id="spwarn"></span></p>
     <button class="primary" id="ssave">Salvează</button>`;
+  const warn = () => { $("#spwarn", el).textContent = $("#sp", el).value.trim() ? "" : "Gol: modelul nu știe că lucrează pentru o firmă de cadastru și nici că nu are voie să inventeze articole de lege."; };
+  warn();
+  $("#sp", el).addEventListener("input", warn);
+  $("#spdef", el).addEventListener("click", () => { $("#sp", el).value = s.default_prompt; warn(); toast("Apasă Salvează ca să rămână."); });
+  $("#stest", el).addEventListener("click", async (e) => {
+    const model = $("#sm", el).value || S.models[0]?.name, out = $("#stres", el);
+    if (!model) return toast("Nu e niciun model descărcat.", true);
+    e.target.disabled = true; out.textContent = `Se probează ${model}…`;
+    try {
+      const r = await post("/api/admin/test-model", { model });
+      const how = r.tokens_s >= 25 ? "rapid" : r.tokens_s >= 10 ? "bun pentru chat" : "lent";
+      out.innerHTML = `<b>${esc(r.model)}: ${String(r.tokens_s).replace(".", ",")} tokeni/s</b> (${how}) · ${String(r.gb).replace(".", ",")} GB la context ${r.context}${r.gpu === null ? "" : r.gpu >= 99 ? " · tot în placa video" : r.gpu < 1 ? " · <b>rulează doar pe procesor</b>" : ` · <b>${r.gpu}% în placa video</b>, restul în RAM (un context mai mic ajută)`}`;
+    } catch (err) { out.textContent = err.message; }
+    e.target.disabled = false;
+  });
   $("#ssave", el).addEventListener("click", async () => {
     try {
       await post("/api/admin/settings", { default_model: $("#sm", el).value, context: +$("#sc", el).value, embed_model: $("#se", el).value, ocr_model: $("#so", el).value, system_prompt: $("#sp", el).value });

@@ -303,3 +303,29 @@ figcaption { font-size: 13px; color: var(--muted); margin-top: 4px; }
 .chat i.new-ans { background: #46c07a; }
 @keyframes live { from { opacity: .25; } to { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .chat i.live { animation: none; } }
+
+/* calcule și șabloane */
+.side .views button { padding-left: 4px; padding-right: 4px; font-size: 13.5px; }
+.calc { max-width: 1180px; margin: 0 auto; padding: 20px; display: grid; grid-template-columns: minmax(300px, 420px) 1fr; gap: 26px; align-items: start; }
+.calc label { display: block; margin-bottom: 6px; font-weight: 600; }
+.calc textarea { font: 13.5px/1.55 ui-monospace, Consolas, monospace; resize: vertical; }
+.calc .acts { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
+.calc h3 { font-size: 15px; margin: 20px 0 6px; }
+.calc .big { display: flex; flex-wrap: wrap; gap: 14px; margin-bottom: 12px; }
+.calc .big > div { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 12px 18px; display: grid; gap: 2px; }
+.calc .big b { font-size: 24px; font-variant-numeric: tabular-nums; }
+.calc .big small { color: var(--muted); }
+.calc .scroll { overflow-x: auto; }
+table.num td { font-variant-numeric: tabular-nums; white-space: nowrap; }
+table.num td:not(:first-child), table.num th:not(:first-child) { text-align: right; }
+.att-menu .sep { border-top: 1px solid var(--line); border-radius: 0 0 9px 9px; margin-top: 4px; padding-top: 10px; }
+.tpl { display: flex; align-items: center; gap: 10px; border-bottom: 1px solid var(--line); padding: 6px 0; }
+.tpl [data-use] { flex: 1; min-width: 0; border: 0; background: none; text-align: left; display: grid; gap: 2px; padding: 6px 8px; }
+.tpl [data-use]:hover { background: #f0f3f7; }
+.tpl small { color: var(--muted); font-weight: 400; }
+button.link { border: 0; background: none; color: var(--brand); padding: 4px; }
+.testm { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 0 0 14px; }
+@media (max-width: 900px) { .calc { grid-template-columns: 1fr; padding: 14px; } }
+.side .views { grid-template-columns: 1.25fr 1.15fr 1fr; }
+.side .views button { font-size: 13px; }
+.side > .foot { margin-top: auto; }
