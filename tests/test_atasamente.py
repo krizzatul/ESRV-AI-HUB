@@ -1,9 +1,11 @@
 """Fișiere atașate în chat: citire, drepturi, ce primește modelul, curățare."""
+import re
 import base64
 import io
 import json
 import struct
 
+import numpy as np
 import pytest
 
 from app import attach, cad, chats, cloud, docs, docsearch
@@ -141,10 +143,10 @@ def test_nor_de_puncte(user, ollama):
     t = a["text"]
     assert a["kind"] == "nor" and "400.001 puncte" in t and "Coordonatele sunt locale" in t
     assert "0.00 m, ~2" in t and "2.60 m (de la 0.00 la 2.60)" in t and "0.20 m (între 2.60 și 2.80)" in t
-    assert len(a["images"]) == 3 and "Secțiune orizontală" in a["images"][0]
+    assert len(a["images"]) == 4 and "Secțiune orizontală" in a["images"][0]
     assert a["original"] is False and not list((docs.FILES_DIR / "_primire").glob("nor_*"))      # originalul nu se păstrează
     ask(user, "Ce înălțime are parterul?", a)
-    assert len(ollama.last_chat["messages"][-1]["images"]) == 3
+    assert len(ollama.last_chat["messages"][-1]["images"]) == 4
 
 
 @pytest.mark.parametrize("ext", [".xyz", ".pts", ".ply"])
@@ -285,3 +287,32 @@ def test_limita_mare_doar_la_atasare(user):
     assert CONFIG["attach_context"] == 16384
     r = user.post("/api/chats", content=b"{}", headers={"Content-Length": str(17 * 1024 * 1024)})
     assert r.status_code == 413
+
+
+def test_garaj_rotit_cu_acoperis_inclinat(tmp_path):
+    """Caz real: clădire rotită în nor, acoperiș în pantă, pardoseală aproape nevăzută. Secțiunea trebuie să taie pereții, nu acoperișul."""
+    from app import cloud
+    rng = np.random.default_rng(3)
+    n = 60_000
+    u, v, h = rng.uniform(0, 5.4, n), rng.uniform(0, 4.6, n), rng.uniform(0, 1, n)
+
+    def top(b):
+        return 3.1 - 0.14 * b
+    parts = [np.column_stack([np.full(n, a), v, h * top(v)]) for a in (0, 5.4)]
+    parts += [np.column_stack([u, np.full(n, b), h * top(b)]) for b in (0, 4.6)]
+    parts += [np.column_stack([np.full(n, -0.25), v, h * top(v)]), np.column_stack([u, v, top(v)])]
+    parts.append(np.column_stack([rng.uniform(1, 2, 3000), rng.uniform(1, 1.8, 3000), np.zeros(3000)]))
+    p = np.vstack(parts) + rng.normal(0, 0.004, (6 * n + 3000, 3))
+    t = np.radians(-42)
+    p[:, :2] = p[:, :2] @ np.array([[np.cos(t), np.sin(t)], [-np.sin(t), np.cos(t)]])
+    np.savetxt(tmp_path / "garaj.xyz", p, fmt="%.4f")
+    (tmp_path / "o").mkdir()
+    r = cloud.analyse(tmp_path / "garaj.xyz", tmp_path / "o", lambda *a: None)
+    x = r["text"]
+    assert "rotiți cu -42.0°" in x or "rotiți cu -41.9°" in x or "rotiți cu -42.1°" in x
+    assert "ÎNCLINATĂ" in x and "de 8.0°" in x and "Posibile grosimi de planșeu" not in x
+    floor = float(re.search(r"Pardoseala: cota Z (-?[\d.]+)", x)[1])
+    assert abs(floor) < 0.06
+    wide = [float(d) for d in re.findall(r"([\d.]+) m \(de la", x)]
+    assert any(abs(d - 5.4) < 0.04 for d in wide) and any(abs(d - 4.6) < 0.04 for d in wide) and any(abs(d - 0.25) < 0.04 for d in wide)
+    assert "peste pardoseală): se văd pereții" in r["images"][0]["title"]

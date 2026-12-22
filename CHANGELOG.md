@@ -1,5 +1,12 @@
 # Noutăți eSurvey AI Hub
 
+## 0.4.1 — nori de puncte citiți corect
+- Clădirile rotite în nor sunt aliniate pe direcția pereților înainte de măsurare și de imagini.
+- Pardoseala e găsită și când e aproape acoperită de obiecte; secțiunea orizontală se taie la 1,2 m peste ea, nu prin acoperiș.
+- Acoperișurile înclinate sunt recunoscute (pantă, cote jos și sus) și nu mai apar drept planșee.
+- Modelul primește grosimile pereților și distanțele libere dintre ei, măsurate din puncte, și a doua secțiune verticală.
+- Întinderea norului e marcată clar ca nefiind dimensiunea clădirii.
+
 ## 0.4.0 — fișiere în chat
 - Butonul ＋ de lângă întrebare atașează poze, PDF, Word și text, planuri DWG/DXF și nori de puncte (E57, LAS, LAZ, PLY, PTS, XYZ). Merge și trăgând fișierele peste conversație sau lipind o captură cu Ctrl+V.
 - **Planuri:** straturi, texte, blocuri cu atribute, cote și suprafețele contururilor închise, calculate din geometrie, plus o imagine a planului. DWG are nevoie de ODA File Converter instalat pe server; Hub-ul îl găsește singur.

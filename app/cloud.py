@@ -237,6 +237,126 @@ def levels(p) -> list:
     return sorted(res)
 
 
+def wall_cells(p, cell=0.04):
+    """(centre xy, înălțime acoperită m) pentru celulele în care punctele urcă pe verticală: pereți, stâlpi, uși."""
+    import numpy as np
+    lo = p.min(0)
+    ij = np.floor((p[:, :2] - lo[:2]) / cell).astype(np.int64)
+    zb = np.floor((p[:, 2] - lo[2]) / 0.1).astype(np.int64)
+    ny, nz = int(ij[:, 1].max()) + 1, int(zb.max()) + 1
+    u = np.unique((ij[:, 0] * ny + ij[:, 1]) * nz + zb)
+    c, n = np.unique(u // nz, return_counts=True)
+    ok = n >= 8                                                 # cel puțin 0,8 m pe verticală
+    return np.column_stack([c[ok] // ny, c[ok] % ny]) * cell + lo[:2] + cell / 2, n[ok] * 0.1
+
+
+def heading(w) -> float:
+    """Unghiul (grade, −45…45) cu care pereții sunt rotiți față de axa X; 0 dacă nu iese o direcție clară."""
+    import numpy as np
+    if len(w) < 100:
+        return 0.0
+    c = w - w.mean(0)
+
+    def score(deg):
+        t = np.radians(deg)
+        s = 0.0
+        for v in (c[:, 0] * np.cos(t) + c[:, 1] * np.sin(t), -c[:, 0] * np.sin(t) + c[:, 1] * np.cos(t)):
+            h = np.bincount(np.floor((v - v.min()) / 0.05).astype(np.int64)).astype(float)
+            s += float((h * h).sum())
+        return s
+    coarse = [(score(d), d) for d in np.arange(-45, 45, 1.0)]
+    best = max(coarse)
+    if best[0] < 1.3 * float(np.median([x[0] for x in coarse])):
+        return 0.0
+    return round(float(max((score(d), d) for d in np.arange(best[1] - 1, best[1] + 1.01, 0.1))[1]), 1)
+
+
+def ground(p, lv) -> tuple:
+    """(cota pardoselii, sigură?). O pardoseală acoperită de obiecte nu ajunge o „suprafață mare”, dar rămâne un vârf jos, sub pereți."""
+    import numpy as np
+    z0, z1 = float(p[:, 2].min()), float(p[:, 2].max())
+    if lv and lv[0][0] < z0 + 0.35 * (z1 - z0):
+        return lv[0][0], True
+    xy = np.floor((p[:, :2] - p[:, :2].min(0)) / 0.1).astype(np.int64)
+    zb = np.floor((p[:, 2] - z0) / 0.03).astype(np.int64)
+    nz = int(zb.max()) + 1
+    cells = np.unique((xy[:, 0] * (int(xy[:, 1].max()) + 1) + xy[:, 1]) * nz + zb)
+    band = np.convolve(np.bincount(cells % nz, minlength=nz).astype(float), np.ones(3), "same")
+    low = band[:max(4, int(nz * 0.35))]
+    i = int(np.argmax(low))
+    after = band[i + 5:i + 20]
+    if len(after) and low[i] > 1.15 * np.median(after):
+        c = z0 + (i + 0.5) * 0.03
+        return round(float(np.median(p[np.abs(p[:, 2] - c) < 0.045, 2])), 2), True
+    return round(z0 + (int(np.argmax(band > 0.5 * np.median(band[band > 0]))) + 0.5) * 0.03, 2), False
+
+
+def slope(p, floor: float):
+    """Suprafața înclinată de deasupra (acoperiș, tavan mansardat): {unghi, sus, jos, plan, rest} sau None."""
+    import numpy as np
+    q = p[p[:, 2] > floor + 1.5]
+    if len(q) < 1000:
+        return None
+    lo = q.min(0)
+    ij = np.floor((q[:, :2] - lo[:2]) / 0.2).astype(np.int64)
+    key = ij[:, 0] * (int(ij[:, 1].max()) + 1) + ij[:, 1]
+    top = np.full(int(key.max()) + 1, -np.inf)
+    np.maximum.at(top, key, q[:, 2])
+    k = np.flatnonzero(np.isfinite(top))
+    ny = int(ij[:, 1].max()) + 1
+    c = np.column_stack([(k // ny + 0.5) * 0.2 + lo[0], (k % ny + 0.5) * 0.2 + lo[1], np.ones(len(k))])
+    z = top[k]
+    if len(k) < 50:
+        return None
+    rng, best = np.random.default_rng(1), None
+    for _ in range(400):
+        t = rng.choice(len(k), 3, replace=False)
+        try:
+            pl = np.linalg.solve(c[t], z[t])
+        except np.linalg.LinAlgError:
+            continue
+        ok = np.abs(c @ pl - z) < 0.06
+        if best is None or ok.sum() > best.sum():
+            best = ok
+    if best is None or best.mean() < 0.35:
+        return None
+    pl = np.linalg.lstsq(c[best], z[best], rcond=None)[0]
+    deg = float(np.degrees(np.arctan(np.hypot(pl[0], pl[1]))))
+    if not 1.5 <= deg <= 70:
+        return None
+    zz = np.percentile(c[best] @ pl, [1, 99])
+    return {"deg": deg, "lo": float(zz[0]), "hi": float(zz[1]), "part": float(best.mean())}
+
+
+def faces(w, h, k: int) -> list:
+    """[(poziția, lungimea acoperită m, celulele acoperite)] pentru fețele de perete perpendiculare pe axa k, în sistemul rotit."""
+    import numpy as np
+    i = np.floor((w[:, k] - w[:, k].min()) / 0.04).astype(np.int64)
+    j = np.floor((w[:, 1 - k] - w[:, 1 - k].min()) / 0.08).astype(np.int64)
+    nj = int(j.max()) + 1
+    n = np.bincount(np.unique(i * nj + j) // nj, minlength=int(i.max()) + 1) * 0.08
+    out = []
+    for a in np.argsort(-n):
+        if n[a] < max(1.2, 0.25 * n.max()) or len(out) >= 14:
+            break
+        if all(abs(a - b) > 2 for b, _, _ in out):
+            m = np.abs(i - a) <= 1
+            out.append((int(a), float(np.average(w[m, k], weights=h[m])), frozenset(j[m].tolist())))
+    return sorted(((round(c, 2), round(len(x) * 0.08, 1), x) for _, c, x in out), key=lambda f: f[0])
+
+
+def facing(f: list) -> list:
+    """[(de la, până la)] între fețele care se văd una pe alta pe cel puțin 1 m, fără alt perete între ele."""
+    out = []
+    for i, a in enumerate(f):
+        seen = a[2]
+        for b in f[i + 1:]:
+            if len(seen & b[2]) * 0.08 >= 1.0:
+                out.append((a[0], b[0]))
+            seen = seen - b[2]
+    return [(c, d) for c, d in out if not any((c, d) != (x, y) and c <= x and y <= d and (d - c) - (y - x) <= 0.6 < y - x for x, y in out)]     # fața dinspre încăpere, nu cea din spate
+
+
 def analyse(src: Path, out: Path, step) -> dict:
     import numpy as np
     step("Deschid norul de puncte")
@@ -279,15 +399,34 @@ def analyse(src: Path, out: Path, step) -> dict:
     lo2, hi2 = a - org, b - org
     dim = b - a
     lv = levels(q)
+    inside = dim[2] > 1.6 and max(dim[:2]) < 400                # clădire sau încăpere, nu teren
     txt = [f"Nor de puncte: {seen:,} puncte".replace(",", ".") + (f" (calculele folosesc 1 din {every})" if every > 1 else "") + ". Unitățile sunt considerate metri.",
-           f"Întindere fără puncte rătăcite: {dim[0]:.2f} × {dim[1]:.2f} m, înălțime {dim[2]:.2f} m.",
+           f"Întinderea norului pe axele fișierului: {dim[0]:.2f} × {dim[1]:.2f} m, pe înălțime {dim[2]:.2f} m. Cuprinde tot ce a văzut scanerul (streșini, obiecte, exterior): NU sunt dimensiunile clădirii.",
            f"X {a[0]:.2f} … {b[0]:.2f}, Y {a[1]:.2f} … {b[1]:.2f}, Z {a[2]:.2f} … {b[2]:.2f}."]
-    if org.any():
-        txt.append(f"În imagini coordonatele sunt micșorate cu X {org[0]:.0f}, Y {org[1]:.0f}.")
     if 100_000 < a[0] < 900_000 and 200_000 < a[1] < 800_000:
         txt.append("Coordonatele sunt în intervalul Stereo 70.")
     elif np.abs(a[:2]).max() < 10_000:
         txt.append("Coordonatele sunt locale (norul nu e georeferențiat).")
+    w, wh = wall_cells(q) if inside else (np.empty((0, 2)), np.empty(0))
+    ang = heading(w)
+    t = np.radians(ang)
+    turn = np.array([[np.cos(t), -np.sin(t)], [np.sin(t), np.cos(t)]])
+    if ang:                                                     # imaginile și cotele se fac pe direcția pereților
+        q[:, :2] = q[:, :2] @ turn
+        w = w @ turn
+        lo2[:2], hi2[:2] = q[:, :2].min(0), q[:, :2].max(0)
+        txt.append(f"Pereții sunt rotiți cu {ang:.1f}° față de axa X a fișierului. Imaginile și cotele de mai jos sunt rotite pe direcția pereților (axele u și v).")
+    if org.any():
+        txt.append(f"În imagini și în cotele u, v coordonatele sunt micșorate cu X {org[0]:.0f}, Y {org[1]:.0f}" + (" înainte de rotire." if ang else "."))
+    floor, sure = ground(q, lv) if inside else (lv[0][0] if lv else float(lo2[2]), bool(lv))
+    roof = slope(q, floor) if inside else None
+    if roof:                                                    # fâșiile unui acoperiș înclinat nu sunt planșee
+        lv = [x for x in lv if not roof["lo"] - 0.1 <= x[0] <= roof["hi"] + 0.1]
+    if inside:
+        txt.append(f"Pardoseala: cota Z {floor:.2f} m" + ("." if sure else ", ESTIMATĂ de unde încep pereții (se vede prea puțin din ea)."))
+    if roof:
+        txt.append(f"Deasupra e o suprafață ÎNCLINATĂ (acoperiș sau tavan în pantă) de {roof['deg']:.1f}°, între cotele {roof['lo']:.2f} și {roof['hi']:.2f} m, adică "
+                   f"{roof['lo'] - floor:.2f} … {roof['hi'] - floor:.2f} m peste pardoseală, cu tot cu streașină. Nu există o singură înălțime liberă.")
     if lv:
         txt.append("Suprafețe orizontale mari găsite (cota Z, suprafața aproximativă): " + "; ".join(f"{z:.2f} m, ~{s:.0f} m²" for z, s in lv) + ".")
         pairs = [(z1, z2) for (z1, _), (z2, _) in zip(lv, lv[1:]) if 2.0 <= z2 - z1 <= 6]
@@ -296,25 +435,37 @@ def analyse(src: Path, out: Path, step) -> dict:
         slabs = [(z1, z2) for (z1, _), (z2, _) in zip(lv, lv[1:]) if z2 - z1 < 0.6]
         if slabs:
             txt.append("Posibile grosimi de planșeu: " + "; ".join(f"{z2 - z1:.2f} m (între {z1:.2f} și {z2:.2f})" for z1, z2 in slabs) + ".")
+    if inside:                                                  # doar între 0,3 și 2 m: fără grinzi, streșini și praguri
+        w, wh = wall_cells(q[(q[:, 2] > floor + 0.3) & (q[:, 2] < floor + 2.0)])
+    if len(w) >= 100:
+        for k, nm in ((0, "u"), (1, "v")):
+            if len(f := faces(w, wh, k)) > 1:
+                txt.append(f"Fețe de perete perpendiculare pe {nm}, la {nm} = " + "; ".join(f"{c:.2f} (văzută pe {x:.1f} m)" for c, x, _ in f)
+                           + ".")
+                gaps = facing(f)
+                for what, some in (("Grosimi probabile de perete", [g for g in gaps if g[1] - g[0] <= 0.6]), ("Distanțe libere între pereți", [g for g in gaps if g[1] - g[0] > 0.6])):
+                    if some:
+                        txt.append(f"{what} pe direcția {nm}: " + "; ".join(f"{d - c:.2f} m (de la {c:.2f} la {d:.2f})" for c, d in some) + ".")
+        txt.append("Cotele au precizie de ±2–3 cm și se confirmă pe secțiunea orizontală: o față poate fi și un dulap, iar pereții paraleli pot fi din încăperi diferite.")
+        txt.append("Din aceste date se pot da măsurători și descrieri; planul releveu în DXF nu se poate desena din chat. Nu inventa coordonate de pereți, uși sau ferestre.")
     images = []
-    r, cell, mean = _raster(q[:, 0], q[:, 1], lo2, hi2, q[:, 2])
-    _canvas(r, cell, lo2[0], lo2[1], out / "1.jpg", (mean - lo2[2]) / max(dim[2], 1e-6))
-    images.append({"file": "1.jpg", "title": f"Vedere de sus, colorată după înălțimea medie (violet = {a[2]:.1f} m, galben = {b[2]:.1f} m)"})
-    if dim[2] > 1.6 and max(dim[:2]) < 400:
-        floor = lv[0][0] if lv else lo2[2]
-        cut = min(floor + 1.2, lo2[2] + dim[2] * 0.75)
+    if inside:
+        cut = floor + 1.2
         s = q[np.abs(q[:, 2] - cut) < 0.06]
         if len(s) > 200:
             r, cell, _ = _raster(s[:, 0], s[:, 1], lo2, hi2)
-            _canvas(r, cell, lo2[0], lo2[1], out / "2.jpg")
-            images.append({"file": "2.jpg", "title": f"Secțiune orizontală la cota {cut:.2f} m ({cut - floor:.2f} m peste suprafața de jos): se văd pereții"})
-        k = int(dim[1] > dim[0])                               # secțiune verticală pe direcția lungă, prin mijloc
-        mid = np.median(q[:, 1 - k])
-        s = q[np.abs(q[:, 1 - k] - mid) < 0.25]
-        if len(s) > 200:
-            r, cell, _ = _raster(s[:, k], s[:, 2], (lo2[k], lo2[2]), (hi2[k], hi2[2]))
-            _canvas(r, cell, lo2[k], lo2[2], out / "3.jpg")
-            images.append({"file": "3.jpg", "title": f"Secțiune verticală pe direcția {'XY'[k]}, la {'YX'[k]} = {mid:.2f} m (grosime 0,5 m)"})
-    images = images[1:] + images[:1]                            # secțiunile spun cel mai mult; vederea de sus, la urmă
+            _canvas(r, cell, lo2[0], lo2[1], out / "1.jpg")
+            images.append({"file": "1.jpg", "title": f"Secțiune orizontală la cota {cut:.2f} m (1.20 m peste pardoseală): se văd pereții"})
+        ax = "uv" if ang else "XY"
+        for k in sorted((0, 1), key=lambda i: lo2[i] - hi2[i]):  # întâi pe direcția lungă
+            mid = np.median(w[:, 1 - k]) if len(w) else np.median(q[:, 1 - k])
+            s = q[np.abs(q[:, 1 - k] - mid) < 0.25]
+            if len(s) > 200:
+                r, cell, _ = _raster(s[:, k], s[:, 2], (lo2[k], lo2[2]), (hi2[k], hi2[2]))
+                _canvas(r, cell, lo2[k], lo2[2], out / f"{k + 2}.jpg")
+                images.append({"file": f"{k + 2}.jpg", "title": f"Secțiune verticală pe direcția {ax[k]}, la {ax[1 - k]} = {mid:.2f} m (grosime 0,5 m)"})
+    r, cell, mean = _raster(q[:, 0], q[:, 1], lo2, hi2, q[:, 2])
+    _canvas(r, cell, lo2[0], lo2[1], out / "4.jpg", (mean - lo2[2]) / max(dim[2], 1e-6))
+    images.append({"file": "4.jpg", "title": f"Vedere de sus, colorată după înălțimea medie (violet = {a[2]:.1f} m, galben = {b[2]:.1f} m)"})
     txt.append("Imagini: " + "; ".join(f"{i + 1}) {x['title']}" for i, x in enumerate(images)) + ".")
     return {"text": "\n".join(txt), "images": images, "note": ""}
