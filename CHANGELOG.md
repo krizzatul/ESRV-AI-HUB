@@ -1,5 +1,9 @@
 # Noutăți eSurvey AI Hub
 
+## 0.10.1 — releveu mai stabil
+- Un dulap sau un raft până aproape de tavan nu mai taie colțul încăperii.
+- Încăperile se stabilesc doar după pereții văzuți sub tavan, așa că planul nu mai depinde de orientarea sau de densitatea norului.
+
 ## 0.10.0 — releveul caselor mobilate
 - Încăperile se citesc de sub tavan, unde mobila, draperiile și ușile deschise nu ascund pereții. Pereții despărțitori de 10–12 cm sunt găsiți corect.
 - Ușile și ferestrele se citesc din grosimea peretelui, după glafuri și buiandrug, deci și când au draperii în față. Ce e ascuns de un dulap nu mai e luat drept gol.

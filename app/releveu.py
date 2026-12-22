@@ -550,8 +550,9 @@ def plan(p, floor: float, sure: bool = True):
     notes: list = []
     ceil = incaperi.Ceiling(p)
     high = incaperi.high_faces(p, ceil, _faces)
-    if not sure and high and (first := incaperi.rooms(p, ceil, high, [], floor)):
-        floor = incaperi.floor_of(p, first, floor)
+    under = incaperi.rooms(p, ceil, high, floor) if high else []
+    if under and not sure:
+        floor = incaperi.floor_of(p, under, floor)
     q = p[(p[:, 2] > floor + 0.3) & (p[:, 2] < floor + 2.6)]
     if len(q) < 2000:
         return None
@@ -559,7 +560,6 @@ def plan(p, floor: float, sure: bool = True):
     faces = _faces(q, 0, floor, roof) + _faces(q, 1, floor, roof)
     up = p[p[:, 2] > floor + 0.3]
     walls, used = _garage(up, faces, floor)
-    under = incaperi.rooms(p, ceil, high, faces, floor)
     if under:
         _around(up, ceil.band(p), under, high + faces, walls)
         inner = unary_union(under).buffer(-0.05, join_style=2)      # ce stă în încăpere e mobilă; ce e în grosimea pereților e deja desenat

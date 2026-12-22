@@ -92,15 +92,16 @@ def _evidence(p, c: Ceiling, k: int, at: float, a0: float, a1: float) -> float:
     return float(best.mean())
 
 
-def _lines(v, tol=0.035) -> list:
-    out: list = []
-    for c in sorted(v):
-        if not out or c - out[-1] > tol:
-            out.append(float(c))
-    return out
+def _lines(faces: list, ends: tuple, tol=0.06) -> list:
+    """Pozițiile fețelor, cele mai lungi primele; una la sub 6 cm de alta mai lungă e o draperie sau o țeavă, nu alt perete."""
+    out = [float(c) for c in ends]
+    for f in sorted(faces, key=lambda f: f.s - f.e):
+        if all(abs(f.c - c) > tol for c in out):
+            out.append(float(f.c))
+    return sorted(out)
 
 
-def rooms(p, ceil: Ceiling, high: list, low: list, floor: float) -> list:
+def rooms(p, ceil: Ceiling, high: list, floor: float) -> list:
     """Poligoanele încăperilor cu tavan, din dreptunghiurile formate de liniile fețelor. Două dreptunghiuri vecine se unesc dacă
     între ele nu e perete sub tavan. Streșinile din afară cad: nu sunt închise de pereți."""
     from shapely.geometry import box
@@ -108,9 +109,7 @@ def rooms(p, ceil: Ceiling, high: list, low: list, floor: float) -> list:
     end = p[:, :2].max(0)
     grid = []
     for k in (0, 1):
-        first = [f.c for f in high if f.k == k]
-        first += [f.c for f in low if f.k == k and all(abs(f.c - c) > 0.035 for c in first)]
-        grid.append(_lines([ceil.lo[k], *first, end[k]]))
+        grid.append(_lines([f for f in high if f.k == k], (ceil.lo[k], end[k])))
     nu, nv = len(grid[0]) - 1, len(grid[1]) - 1
     cs = np.pad((ceil.top > floor + 1.6).cumsum(0).cumsum(1), ((1, 0), (1, 0)))
     ix = [np.clip(np.round((np.array(grid[k]) - ceil.lo[k]) / CELL).astype(int), 0, ceil.top.shape[k]) for k in (0, 1)]
@@ -167,8 +166,32 @@ def rooms(p, ceil: Ceiling, high: list, low: list, floor: float) -> list:
                     strip.add((i, j))
     for x in strip:
         del par[x]
+    found = joined()
+
+    def height(i, j):
+        return ceil.top[ix[0][i]:ix[0][i + 1], ix[1][j]:ix[1][j + 1]]
+    taken = set().union(*(g for g, _ in found))
+    again = True
+    while again:                                                # un dulap până în tavan desparte un colț, dar tavanul trece neîntrerupt pe deasupra lui
+        again = False
+        for x in [x for x in par if x not in taken]:
+            for k, n in ((0, (x[0] + 1, x[1])), (0, (x[0] - 1, x[1])), (1, (x[0], x[1] + 1)), (1, (x[0], x[1] - 1))):
+                if n not in taken or min(grid[a][x[a] + 1] - grid[a][x[a]] for a in (0, 1)) < 0.25:
+                    continue
+                here, there = height(*x), height(*n)
+                here, there = (here[-3:], there[:3]) if n[k] > x[k] and k == 0 else (here[:3], there[-3:]) if k == 0 else \
+                    (here[:, -3:], there[:, :3]) if n[k] > x[k] else (here[:, :3], there[:, -3:])
+                a, b = here[np.isfinite(here)], there[np.isfinite(there)]
+                if len(a) > 5 and len(b) > 5 and abs(np.median(a) - np.median(b)) < 0.12:
+                    g = next(g for g, _ in found if n in g)
+                    g.add(x)
+                    taken.add(x)
+                    again = True
+                    break
     out = []
-    for g, shape in joined():
+    for g, _ in found:
+        shape = unary_union([box(grid[0][i], grid[1][j], grid[0][i + 1], grid[1][j + 1]) for i, j in g])
+        shape = shape.buffer(-0.12, join_style=2).buffer(0.12, join_style=2)
         length = closed = 0.0
         for i, j in g:
             for k, n, q in ((0, (i + 1, j), (i, j)), (0, (i - 1, j), (i - 1, j)), (1, (i, j + 1), (i, j)), (1, (i, j - 1), (i, j - 1))):

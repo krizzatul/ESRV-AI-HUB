@@ -86,3 +86,10 @@ def test_usa_lata_are_doua_foi():
     w = releveu.Wall(1, 0, 0.3, 0, 5)
     releveu._symbol(lambda a, b: lines.append((a, b)), lambda *a: arcs.append(a), w, {"s": 1, "e": 2.5, "kind": "usa", "hinge": 1, "dir": 1, "side": 1})
     assert len(arcs) == 2 and arcs[0][1] == 0.75
+
+
+def test_dulap_pana_aproape_de_tavan():
+    """Un dulap înalt în colțul băii nu taie colțul din plan."""
+    x = [sheet(0, 5.5, (3.2, 4), (0.1, 2.56)), sheet(1, 3.2, (5.12, 5.5), (0.1, 2.56))]
+    r = releveu.plan(np.vstack([house(), *x]), 0.0)
+    assert sorted(round(a.area) for a in r["rooms"]) == [6, 20]
