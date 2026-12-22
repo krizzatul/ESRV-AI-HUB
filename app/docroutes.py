@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, Request
 from fastapi.responses import FileResponse
 from starlette.concurrency import run_in_threadpool
 
-from . import auth, docindex, docs, docsearch
+from . import attach, auth, docindex, docs, docsearch
 from .auth import audit, require_user
 from .web import _body, _err
 
@@ -30,6 +30,13 @@ def _do(fn, *a):
 
 def _state() -> dict:
     return {"doc": dict(docindex.progress), "waiting": docindex.waiting["why"]}
+
+
+def _old_parts(folder):
+    """Fișierele rămase de la încărcări întrerupte (nu și norii de puncte în lucru)."""
+    for old in folder.iterdir():
+        if old.is_file() and not old.name.startswith("nor_") and time.time() - old.stat().st_mtime > 6 * 3600:
+            old.unlink(missing_ok=True)
 
 
 @router.get("/api/docs/collections")
@@ -83,9 +90,7 @@ async def api_upload(request: Request, cid: str, name: str, folder: str = "", s=
     folder, name, ext = await run_in_threadpool(_do, docs.check_upload, s["user"], cid, folder, name)
     tmp_dir = docs.FILES_DIR / "_primire"
     tmp_dir.mkdir(parents=True, exist_ok=True)
-    for old in tmp_dir.iterdir():                                      # rămase de la încărcări întrerupte
-        if time.time() - old.stat().st_mtime > 3600:
-            old.unlink(missing_ok=True)
+    _old_parts(tmp_dir)
     tmp, h, size = tmp_dir / secrets.token_hex(8), hashlib.sha256(), 0
     try:
         with open(tmp, "wb") as f:
@@ -135,3 +140,51 @@ async def api_search(request: Request, s=Depends(require_user)):
     d = await _body(request)
     cids = d.get("collections") if isinstance(d.get("collections"), list) else []
     return await run_in_threadpool(_do, docsearch.search, s["user"], cids, str(d.get("q", ""))[:2000], 15)
+
+
+# ============================================================ fișiere atașate în chat
+ATTACH_PATH = "/api/attach"
+
+
+@router.post(ATTACH_PATH)
+async def api_attach(request: Request, name: str, s=Depends(require_user)):
+    cl = request.headers.get("content-length", "")
+    name, ext, limit = await run_in_threadpool(_do, attach.check, name, int(cl) if cl.isdigit() else 0)
+    tmp_dir = docs.FILES_DIR / "_primire"
+    tmp_dir.mkdir(parents=True, exist_ok=True)
+    _old_parts(tmp_dir)
+    tmp, size = tmp_dir / secrets.token_hex(8), 0
+    try:
+        with open(tmp, "wb") as f:
+            async for part in request.stream():
+                size += len(part)
+                if size > limit:
+                    _err(ValueError(f"„{name}” e prea mare."), 413)
+                await run_in_threadpool(f.write, part)
+        r = await run_in_threadpool(_do, attach.add, s["user"], name, ext, tmp)
+    finally:
+        tmp.unlink(missing_ok=True)
+    audit(s["user"], "fișier atașat în chat", name, s["ip_now"])
+    return r
+
+
+@router.get("/api/attach/{aid}")
+def api_attach_state(aid: str, full: int = 0, s=Depends(require_user)):
+    return _do(attach.view, s["user"], aid, bool(full))
+
+
+@router.get("/api/attach/{aid}/image/{n}")
+def api_attach_image(aid: str, n: int, s=Depends(require_user)):
+    return FileResponse(_do(attach.image, s["user"], aid, n), media_type="image/jpeg")
+
+
+@router.get("/api/attach/{aid}/file")
+def api_attach_file(aid: str, s=Depends(require_user)):
+    p, name = _do(attach.original, s["user"], aid)
+    return FileResponse(p, media_type="application/octet-stream", filename=name, content_disposition_type="attachment")
+
+
+@router.delete("/api/attach/{aid}")
+def api_attach_delete(aid: str, s=Depends(require_user)):
+    _do(attach.delete, s["user"], aid)
+    return {"ok": True}

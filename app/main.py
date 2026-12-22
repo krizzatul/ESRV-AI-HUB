@@ -5,6 +5,7 @@ locală a biroului, cu conturi proprii (parolă + 2FA), separate de conturile de
 """
 
 import ipaddress
+import json
 import time
 
 import pyotp
@@ -13,7 +14,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Redirect
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 
-from . import auth, chats, docindex, docroutes, docs, docsearch, ollama
+from . import attach, auth, chats, docindex, docroutes, docs, docsearch, ollama
 from .auth import (SESSION_COOKIE, audit, client_ip, get_session, require_admin, require_user)
 from .config import CONFIG, STATIC_DIR, VERSION, load_config, resolve_path, save_config
 from .web import _body, _err
@@ -46,7 +47,7 @@ async def security_headers(request: Request, call_next):
     cl = request.headers.get("content-length")
     if not lan_ok(client_ip(request)):
         return JSONResponse({"detail": "eSurvey AI Hub e accesibil doar din rețeaua locală a biroului."}, status_code=403)
-    limit = docs.MAX_FILE if request.url.path == docroutes.UPLOAD_PATH else BODY_LIMIT
+    limit = {docroutes.UPLOAD_PATH: docs.MAX_FILE, docroutes.ATTACH_PATH: attach.MAX_LIMIT}.get(request.url.path, BODY_LIMIT)
     if request.method not in ("GET", "HEAD", "OPTIONS") and cl and cl.isdigit() and int(cl) > limit:
         resp = JSONResponse({"detail": f"Cererea depășește limita de {limit // _MB} MB."}, status_code=413)
     else:
@@ -250,6 +251,40 @@ async def api_models(s=Depends(require_user)):
     return {"running": True, "version": st.get("version", ""), "models": models, "default": ollama.default_model(models)}
 
 
+def _attached(user: str, raw: list) -> list:
+    try:
+        return attach.collect(user, raw)
+    except docs.NotFound as e:
+        _err(e, 404)
+    except docs.DocError as e:
+        _err(e)
+
+
+def _chat_with_files(files: list, body: dict, first: dict, reserve: int):
+    """Pregătirea fișierelor poate dura (citirea scanărilor, căutarea într-un document lung), deci pașii se trimit pe parcurs."""
+    msgs, num_ctx = body["messages"], body["options"]["num_ctx"]
+    prep = attach.build(files, msgs[-1]["content"][-4000:], body["model"], num_ctx, reserve, sum(len(m["content"]) for m in (msgs[0], msgs[-1])))
+    try:
+        while True:
+            try:
+                yield json.dumps({"type": "status", "text": next(prep)}, ensure_ascii=False) + "\n"
+            except StopIteration as e:
+                text, images, tokens, note = e.value
+                break
+    except Exception as e:  # noqa: BLE001 — răspunsul a început deja: eroarea se trimite în flux
+        import traceback
+        traceback.print_exc()
+        yield json.dumps({"type": "error", "message": f"Fișierele nu au putut fi pregătite: {str(e)[:200]}"}, ensure_ascii=False) + "\n"
+        return
+    msgs[-1] = {"role": "user", "content": text + msgs[-1]["content"], **({"images": images} if images else {})}
+    body["messages"], dropped = ollama.fit_history(msgs, num_ctx, reserve=reserve + tokens)
+    first["note"] = "; ".join(x for x in (first.get("note"), note) if x)
+    if dropped:
+        first["trimmed"] = dropped
+    yield json.dumps({"type": "status", "text": "Modelul citește fișierele"}, ensure_ascii=False) + "\n"
+    yield from ollama.chat_stream(body, first)
+
+
 @app.post("/api/chat")
 async def api_chat(request: Request, s=Depends(require_user)):
     d = await _body(request)
@@ -263,13 +298,16 @@ async def api_chat(request: Request, s=Depends(require_user)):
         _err(ValueError("Scrie un mesaj."))
     system = (CONFIG.get("system_prompt") or "").strip()
     num_ctx = int(CONFIG.get("context") or 8192)
+    files = await run_in_threadpool(_attached, s["user"], raw)
+    if files:
+        num_ctx = max(num_ctx, int(CONFIG.get("attach_context") or 16384))
     reserve = 6000 if d.get("think") else 3000
     first = {"model": model}
     if isinstance(d.get("collections"), list) and d["collections"]:
         reserve = min(reserve, num_ctx // 2)
         room = int((num_ctx - reserve) * 2.4) - len(system) - len(docsearch.RULES) - len(msgs[-1]["content"])
         try:
-            src, asked, note = await run_in_threadpool(docsearch.context, s["user"], d["collections"], msgs, max(2500, min(room, 24_000)))
+            src, asked, note = await run_in_threadpool(docsearch.context, s["user"], d["collections"], msgs, max(2500, min(room // (2 if files else 1), 24_000)))
         except docs.NotFound as e:
             _err(e, 404)
         except docs.DocError as e:
@@ -277,13 +315,19 @@ async def api_chat(request: Request, s=Depends(require_user)):
         msgs[-1] = {"role": "user", "content": asked}
         system = (system + "\n\n" + docsearch.RULES).strip()
         first.update(sources=src, note=note)
+    if files:
+        system = (system + "\n\n" + attach.RULES).strip()
     if system:
         msgs = [{"role": "system", "content": system}] + msgs
-    msgs, dropped = ollama.fit_history(msgs, num_ctx, reserve=reserve)
     body = {"model": model, "messages": msgs, "stream": True, "keep_alive": CONFIG.get("keep_alive", "30m"),
             "options": {"num_ctx": num_ctx}}
     if d.get("think") is not None:
         body["think"] = bool(d["think"])
+    if files:
+        audit(s["user"], "chat cu fișiere", f"{model}: " + ", ".join(f["name"] for f in files), s["ip_now"])
+        return StreamingResponse(_chat_with_files(files, body, first, reserve), media_type="application/x-ndjson",
+                                 headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
+    body["messages"], dropped = ollama.fit_history(msgs, num_ctx, reserve=reserve)
     audit(s["user"], "chat pe documente" if "sources" in first else "chat", model, s["ip_now"])
     if dropped:
         first["trimmed"] = dropped
@@ -315,10 +359,13 @@ async def api_chat_save(request: Request, s=Depends(require_user)):
 
 @app.delete("/api/chats/{cid}")
 def api_chat_delete(cid: str, s=Depends(require_user)):
+    ids = chats.attachment_ids(s["user"], cid)
     try:
         chats.delete_chat(s["user"], cid)
     except ValueError as e:
         _err(e)
+    if ids:
+        attach.cleanup(s["user"], ids)
     return {"ok": True}
 
 
@@ -403,7 +450,9 @@ async def api_users_action(request: Request, s=Depends(require_admin)):
 
 @app.get("/api/admin/settings")
 def api_settings(s=Depends(require_admin)):
-    return {k: CONFIG.get(k) for k in ("default_model", "context", "keep_alive", "system_prompt", "port", "embed_model", "ocr_model")}
+    from .cad import oda_exe
+    return {**{k: CONFIG.get(k) for k in ("default_model", "context", "keep_alive", "system_prompt", "port", "embed_model", "ocr_model")},
+            "oda": bool(oda_exe())}
 
 
 @app.post("/api/admin/settings")
@@ -528,6 +577,7 @@ def _serve():
     except Exception as e:  # noqa: BLE001
         print("Criptarea secretelor a eșuat:", e)
     docindex.start()
+    attach.start()
     kwargs = {"host": CONFIG["host"], "port": CONFIG["port"], "log_level": "warning", "proxy_headers": False,
               "timeout_graceful_shutdown": 3}
     if CONFIG["tls"]:

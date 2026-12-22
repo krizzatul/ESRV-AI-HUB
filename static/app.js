@@ -169,11 +169,11 @@ document.querySelectorAll("#menuBtn, [data-menu]").forEach((b) => b.addEventList
 
 // ------------------------------------------------------------ afișarea mesajelor
 function msgHtml(m, i) {
-  if (m.role === "user") return `<div class="msg user"><div class="bubble">${esc(m.content)}</div></div>`;
+  if (m.role === "user") return `<div class="msg user">${sentAttHtml(m)}<div class="bubble">${esc(m.content)}</div></div>`;
   const think = m.thinking ? `<details class="thinking"><summary>Raționament</summary><div>${esc(m.thinking)}</div></details>` : "";
   const err = m.error ? `<div class="err">${esc(m.error)}</div>` : "";
   const meta = [m.model ? esc(m.model) : "", m.stats || ""].filter(Boolean).join(" · ");
-  return `<div class="msg assistant" data-i="${i}">${think}<div class="bubble ${m.pending ? "typing" : ""}">${citeLinks(window.renderMarkdown(m.content), m.sources, i)}</div>${err}${m.pending ? "" : sourcesHtml(m, i)}` +
+  return `<div class="msg assistant" data-i="${i}">${think}${m.step ? `<div class="step">${esc(m.step)}…</div>` : ""}<div class="bubble ${m.pending ? "typing" : ""}">${citeLinks(window.renderMarkdown(m.content), m.sources, i)}</div>${err}${m.pending ? "" : sourcesHtml(m, i)}` +
     `<div class="meta">${meta ? `<span>${meta}</span>` : ""}${m.content && !m.pending ? `<button data-copy="${i}">Copiază răspunsul</button>` : ""}</div></div>`;
 }
 
@@ -240,17 +240,19 @@ async function send() {
   const model = $("#model").value;
   if (!text || S.busy) return;
   if (!model) return toast("Nu e niciun model disponibil.", true);
+  if (!attachReady()) return;
+  const files = takeAttachments();
   input.value = "";
   autosize();
-  const history = S.chat.messages.filter((m) => !m.error || m.content).map((m) => ({ role: m.role, content: m.content }));
-  S.chat.messages.push({ role: "user", content: text });
+  const history = S.chat.messages.filter((m) => !m.error || m.content).map((m) => ({ role: m.role, content: m.content, attachments: m.attachments }));
+  S.chat.messages.push({ role: "user", content: text, ...(files.length ? { attachments: files } : {}) });
   const ans = { role: "assistant", content: "", thinking: "", model, pending: true };
   S.chat.messages.push(ans);
   renderChat();
   setBusy(true);
   const ctrl = new AbortController();
   S.abort = ctrl;
-  const body = { model, messages: [...history, { role: "user", content: text }] };
+  const body = { model, messages: [...history, { role: "user", content: text, attachments: files }] };
   if (S.chat.collections.length) body.collections = S.chat.collections;
   if (!$("#thinkWrap").hidden) body.think = $("#think").checked;
   let frame = 0;
@@ -277,8 +279,10 @@ async function send() {
         if (!line) continue;
         let ev;
         try { ev = JSON.parse(line); } catch { continue; }
+        if (ev.type !== "status") ans.step = "";
         if (ev.type === "delta") ans.content += ev.content;
         else if (ev.type === "thinking") ans.thinking += ev.content;
+        else if (ev.type === "status") ans.step = ev.text;
         else if (ev.type === "error") ans.error = ev.message;
         else if (ev.type === "meta") {
           if (ev.sources) ans.sources = ev.sources;
@@ -296,6 +300,7 @@ async function send() {
   } finally {
     if (frame) cancelAnimationFrame(frame);
     ans.pending = false;
+    ans.step = "";
     if (ans.note) ans.stats = [ans.stats, ans.note].filter(Boolean).join(" · ");
     if (!ans.content && !ans.error) ans.error = "Modelul nu a trimis niciun răspuns.";
     setBusy(false);
@@ -308,7 +313,7 @@ async function send() {
 
 async function save() {
   try {
-    const msgs = S.chat.messages.map((m) => ({ role: m.role, content: m.content, thinking: m.thinking || undefined, model: m.model, sources: m.sources }));
+    const msgs = S.chat.messages.map((m) => ({ role: m.role, content: m.content, thinking: m.thinking || undefined, model: m.model, sources: m.sources, attachments: m.attachments }));
     const r = await post("/api/chats", { id: S.chat.id, title: S.chat.title, model: $("#model").value, messages: msgs, collections: S.chat.collections });
     const isNew = !S.chat.id;
     S.chat.id = r.id;
@@ -491,6 +496,7 @@ async function admSettings(el) {
       <div class="form-row"><label>Model pentru căutarea în documente (embedding)</label><input id="se" value="${esc(s.embed_model || "")}" placeholder="bge-m3"></div>
       <div class="form-row"><label>Model care citește scanările (gol = nu le citește)</label><input id="so" value="${esc(s.ocr_model || "")}" placeholder="qwen3-vl:8b"></div>
     </div>
+    <p style="margin-top:0">Planuri DWG în chat: ${s.oda ? '<span class="pill ok">ODA File Converter găsit</span>' : '<span class="pill warn">ODA File Converter nu e instalat</span> <span class="muted">Se instalează pe server de la opendesign.com; Hub-ul îl găsește singur. DXF merge și fără el.</span>'}</p>
     <p class="muted" style="margin-top:0">Dacă schimbi modelul de căutare, documentele se pregătesc din nou, automat. Pentru răspunsuri pe documente, un context de 16384 lasă loc pentru mai multe fragmente.</p>
     <div class="form-row"><label>Instrucțiuni pentru model (prompt de sistem, trimis la fiecare conversație)</label><textarea id="sp" rows="7">${esc(s.system_prompt || "")}</textarea></div>
     <button class="primary" id="ssave">Salvează</button>`;

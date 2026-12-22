@@ -95,7 +95,7 @@ class Picture:
         from PIL import Image
         Image.MAX_IMAGE_PIXELS = 200_000_000                         # planșe mari, dar nu „bombe” de pixeli
         try:
-            self.im = Image.open(path, formats=("JPEG", "PNG", "TIFF"))
+            self.im = Image.open(path, formats=("JPEG", "PNG", "TIFF", "WEBP", "BMP"))
             self.pages = min(getattr(self.im, "n_frames", 1), MAX_PAGES)
         except Exception:  # noqa: BLE001 — Pillow are multe tipuri de erori pentru fișiere stricate
             raise TextError("Imaginea nu poate fi deschisă.") from None
@@ -115,9 +115,9 @@ class Picture:
         self.im.close()
 
 
-def _jpeg(img) -> bytes:
+def _jpeg(img, px: int = OCR_PX) -> bytes:
     from PIL import Image
-    k = min(1.0, OCR_PX / max(img.size))
+    k = min(1.0, px / max(img.size))
     if k < 1:
         img = img.resize((max(1, int(img.size[0] * k)), max(1, int(img.size[1] * k))))
     if img.mode in ("RGBA", "LA", "P", "PA"):

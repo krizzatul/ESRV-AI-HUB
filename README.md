@@ -49,6 +49,12 @@ Nu redirecționa portul 8600 din router: Hub-ul e gândit doar pentru birou.
 - În Server Manager → AI → Modele trebuie descărcate **bge-m3** (căutare) și **qwen3-vl:8b** (citirea scanărilor).
 - Un singur fir procesează documentele, în ordinea încărcării; starea se vede lângă fiecare document.
 
+## Fișiere atașate în chat
+
+- Se citesc în procesul separat `app.attwork`. Stau în dosarul documentelor, la `_atasamente`, și sunt vizibile doar celui care le-a încărcat.
+- **DWG:** instalează pe server [ODA File Converter](https://www.opendesign.com/guestfiles/oda_file_converter) (verifică dacă licența lui acoperă folosirea în firmă). Hub-ul îl caută în `Program Files\ODA`. DXF nu are nevoie de el.
+- Norii de puncte dau dimensiuni, niveluri și secțiuni; nu generează planul releveu.
+
 ## Securitate
 
 - Acces doar din rețeaua locală: firewall `LocalSubnet` **și** verificarea adresei în aplicație, la fiecare cerere.

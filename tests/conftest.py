@@ -118,7 +118,7 @@ class _FakeOllama(BaseHTTPRequestHandler):
                     v[zlib.crc32(w.encode()) % 64] += 1.0
                 out.append(v)
             return self._json({"embeddings": out})
-        if self.path == "/api/chat" and body.get("messages", [{}])[-1].get("images"):
+        if self.path == "/api/chat" and body.get("stream") is False:       # citirea unei scanări
             _FakeOllama.reads += 1
             return self._json({"message": {"content": _FakeOllama.page_text}, "done": True})
         if self.path == "/api/chat":

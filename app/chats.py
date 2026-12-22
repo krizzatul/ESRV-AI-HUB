@@ -25,11 +25,28 @@ def _clean_messages(msgs) -> list[dict]:
             item["thinking"] = str(m["thinking"])[:MAX_CONTENT]
         if m.get("model"):
             item["model"] = str(m["model"])[:200]
+        att = _clean_attachments(m.get("attachments"))
+        if att and m["role"] == "user":
+            item["attachments"] = att
         src = _clean_sources(m.get("sources"))
         if src:
             item["sources"] = src
         out.append(item)
     return out
+
+
+def _clean_attachments(v) -> list[dict]:
+    """Fișierele atașate unui mesaj: doar referința și numele; conținutul e în attach."""
+    out = []
+    for a in (v if isinstance(v, list) else [])[:10]:
+        if isinstance(a, dict) and _ID_RE.match(str(a.get("id", ""))):
+            out.append({"id": a["id"], "name": str(a.get("name") or "")[:160], "kind": str(a.get("kind") or "")[:20]})
+    return out
+
+
+def attachment_ids(user: str, cid: str = "") -> set:
+    data = read_json(_file(user), {})
+    return {a["id"] for k, c in data.items() if not cid or k == cid for m in c.get("messages", []) for a in m.get("attachments", [])}
 
 
 def _clean_sources(src) -> list[dict]:

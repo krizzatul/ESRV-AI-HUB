@@ -1,5 +1,13 @@
 # Noutăți eSurvey AI Hub
 
+## 0.4.0 — fișiere în chat
+- Butonul ＋ de lângă întrebare atașează poze, PDF, Word și text, planuri DWG/DXF și nori de puncte (E57, LAS, LAZ, PLY, PTS, XYZ). Merge și trăgând fișierele peste conversație sau lipind o captură cu Ctrl+V.
+- **Planuri:** straturi, texte, blocuri cu atribute, cote și suprafețele contururilor închise, calculate din geometrie, plus o imagine a planului. DWG are nevoie de ODA File Converter instalat pe server; Hub-ul îl găsește singur.
+- **Nori de puncte** (până la 30 GB): dimensiuni, cotele pardoselilor și tavanelor, înălțimi libere, secțiune orizontală la 1,2 m, secțiune verticală și vedere de sus. Originalul nu se păstrează după citire.
+- **PDF și poze:** modelele care înțeleg imagini le văd direct; pentru celelalte, textul e citit cu modelul de scanări. Dintr-un document lung se folosesc părțile apropiate de întrebare.
+- Un clic pe fișier arată exact ce a citit programul din el. Fișierele sunt vizibile doar celui care le-a atașat și se șterg odată cu conversația.
+- Fiecare fișier e citit într-un proces separat, ca unul stricat să nu poată opri Hub-ul.
+
 ## 0.3.1
 - Documentele pot sta în alt dosar sau pe alt disc, ales din Server Manager → AI → Stocare (de la 1.45.0), care le și mută.
 - Dacă discul documentelor lipsește, Hub-ul pornește și merge în continuare fără documente; ele reapar singure când discul revine.
