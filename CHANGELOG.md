@@ -1,5 +1,13 @@
 # Noutăți eSurvey AI Hub
 
+## 0.10.0 — releveul caselor mobilate
+- Încăperile se citesc de sub tavan, unde mobila, draperiile și ușile deschise nu ascund pereții. Pereții despărțitori de 10–12 cm sunt găsiți corect.
+- Ușile și ferestrele se citesc din grosimea peretelui, după glafuri și buiandrug, deci și când au draperii în față. Ce e ascuns de un dulap nu mai e luat drept gol.
+- Grosimea pereților exteriori se ia din fața văzută de afară, când există; altfel e presupusă după ceilalți pereți.
+- Pardoseala acoperită de lucruri se caută în încăperi, nu de unde încep pereții din afară.
+- Grinzile de sub tavan nu mai împart încăperea, iar streășina scanată din afară e ignorată.
+- Ușile mai late de 1,25 m se desenează cu două foi egale, de verificat.
+
 ## 0.9.0 — răspunsul continuă pe server
 - Răspunsul se scrie și se salvează pe server chiar dacă închizi pagina, se blochează telefonul sau pică netul. La revenire se deschide conversația cu răspunsul așteptat.
 - Dacă legătura se întrerupe, pagina se reconectează singură și continuă de unde a rămas.

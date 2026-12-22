@@ -6,8 +6,11 @@ iar golurile se citesc din fațada fiecărui perete (lungime × înălțime). Ce
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from . import incaperi
+
 STEP, ALONG, DZ = 0.01, 0.05, 0.10        # rezoluția pe grosime, în lungul peretelui și pe înălțime
 THIN, THICK = 0.07, 0.60                  # grosimi de perete acceptate
+DOUBLE = 1.25                             # o ușă mai lată are două foi
 JOIN = 0.35                               # cât se prelungește un perete ca să închidă colțul
 
 
@@ -48,7 +51,7 @@ def _roof(p, floor):
     return at
 
 
-def _faces(p, k: int, floor: float, roof) -> list:
+def _faces(p, k: int, floor: float, roof, off: int = 8, need: int = 4) -> list:
     import numpy as np
     lo = p[:, :2].min(0)
     pos = np.floor((p[:, k] - lo[k]) / STEP).astype(np.int64)
@@ -60,9 +63,9 @@ def _faces(p, k: int, floor: float, roof) -> list:
     keys = [np.unique(((pos + d) * na + al) * nz + zb) for d in (0, 1, 2, 3)]      # fereastră de 4 cm: zgomotul scanerului mobil
     n = np.bincount(np.unique(np.concatenate(keys)) // nz, minlength=np_ * na).reshape(np_, na).astype(np.int16)
     side = np.zeros_like(n)
-    side[8:] = n[:-8]
-    side[:-8] = np.maximum(side[:-8], n[8:])
-    ok = (n >= 4) & (n - side >= 4)                                                # foaie subțire, de cel puțin 40 cm pe verticală: la 8 cm în față și în spate e gol
+    side[off:] = n[:-off]
+    side[:-off] = np.maximum(side[:-off], n[off:])
+    ok = (n >= need) & (n - side >= need)                                                # foaie subțire, de cel puțin 40 cm pe verticală: la 8 cm în față și în spate e gol
     del side
     out = []
     score = ok.sum(1)
@@ -105,8 +108,8 @@ def _side(p, f: Face) -> int:
     return 1 if ((d > 0.05) & (d < 1)).sum() < ((d < -0.05) & (d > -1)).sum() else -1
 
 
-def _walls(p, faces: list, floor: float, notes: list) -> list:
-    """Leagă fețele două câte două; o față văzută mai departe decât perechea ei prelungește peretele cu aceeași grosime."""
+def _garage(p, faces: list, floor: float) -> tuple:
+    """(pereții cu ușă de garaj, fețele care țin de ei)"""
     import numpy as np
     walls, used = [], set()
     # ușa de garaj: un panou lung sub 2,6 m, cu peretele la 4–16 cm în spatele lui, văzut deasupra
@@ -162,6 +165,42 @@ def _walls(p, faces: list, floor: float, notes: list) -> list:
         same = [f, *(q for q in faces if q.k == f.k and abs(q.c - back) < 0.06 and q.s < f.e and q.e > f.s)]        # montanții lați: peretele ține până la colțuri
         walls.append(Wall(f.k, min(back, back + side), max(back, back + side), min(q.s for q in same), max(q.e for q in same), False, leaf))
         used |= {j for j, g in enumerate(faces) if g.k == f.k and abs(g.c - f.c) < 0.17 and g.s < f.e and g.e > f.s}
+    return walls, used
+
+
+def _around(p, band, rooms: list, faces: list, walls: list) -> None:
+    """Pereții din jurul încăperilor citite de sub tavan. Grosimea vine din încăperea vecină sau din fața văzută din afară."""
+    sides = [(i, *x) for i, r in enumerate(rooms) for x in incaperi.edges(r)]
+    done = []
+    for n, (i, k, c, s, e, side) in enumerate(sides):
+        if e - s < 0.3 or any(w.leaf and w.k == k and min(abs(c - w.lo), abs(c - w.hi), abs(c - w.leaf.c)) < 0.12 and w.s < e and w.e > s for w in walls):
+            continue
+        c = incaperi.settle(band, k, c, s, e)
+        parts = [(s, e)]
+        for m, (j, k2, c2, s2, e2, side2) in enumerate(sides):            # peretele comun a două încăperi se scrie o singură dată
+            a, b = max(s, s2), min(e, e2)
+            c2 = incaperi.settle(band, k2, c2, s2, e2) if j != i and k2 == k and abs(c2 - c) < THICK + 0.1 else c2
+            if j != i and k2 == k and side2 == -side and THIN <= side * (c2 - c) <= THICK and b - a > 0.3:
+                if n < m:
+                    walls.append(Wall(k, min(c, c2), max(c, c2), a, b))
+                parts = [q for x, y in parts for q in ((x, min(y, a)), (max(x, b), y)) if q[1] - q[0] > 0.3]
+        for a, b in parts:
+            back = [(min(b, g.e) - max(a, g.s), g.c) for g in faces
+                    if g.k == k and THIN <= side * (g.c - c) <= THICK and min(b, g.e) - max(a, g.s) > max(0.4, 0.2 * (b - a)) and incaperi.behind(p, k, c, g.c, a, b)]
+            done.append((k, c, a, b, side, max(back)[1] if back else None))
+    seen = sorted(((b - a, abs(g - c)) for _, c, a, b, _, g in done if g is not None), reverse=True)
+    outer: list = []
+    for k, c, a, b, side, g in sorted(done, key=lambda x: x[2] - x[3]):
+        far = g if g is not None else c + side * (seen[0][1] if seen else 0.25)
+        if g is None:                                           # fațada presupusă e dreaptă, chiar dacă încăperile din spatele ei nu sunt aliniate
+            far = next((f for k2, s2, f in outer if k2 == k and s2 == side and abs(f - far) < 0.06), far)
+            outer.append((k, side, far))
+        walls.append(Wall(k, min(c, far), max(c, far), a, b, g is not None))
+
+
+def _walls(p, faces: list, floor: float, notes: list, walls: list, used: set) -> list:
+    """Leagă fețele două câte două; o față văzută mai departe decât perechea ei prelungește peretele cu aceeași grosime."""
+    import numpy as np
     good = [f for i, f in enumerate(faces) if i not in used and (f.gap < 0.45 or f.top > 2.4)]
     pairs = []
     for i, a in enumerate(good):
@@ -205,6 +244,23 @@ def _walls(p, faces: list, floor: float, notes: list) -> list:
     return walls
 
 
+def _flush(walls: list) -> list:
+    """Fețele aflate la sub 1,2 cm una în prelungirea celeilalte devin o singură linie, ca fațada să nu aibă trepte false."""
+    for k in (0, 1):
+        got = sorted(((w.lo, w, "lo") for w in walls if w.k == k), key=lambda x: x[0]) + sorted(((w.hi, w, "hi") for w in walls if w.k == k), key=lambda x: x[0])
+        for side in ("lo", "hi"):
+            group: list = []
+            for c, w, _ in [*(x for x in got if x[2] == side), (1e9, None, "")]:
+                if group and c - group[0][0] > 0.012:
+                    size = sum(q.e - q.s for _, q in group)
+                    mid = sum(x * (q.e - q.s) for x, q in group) / size
+                    for _, q in group:
+                        setattr(q, side, float(mid))
+                    group = []
+                group.append((c, w))
+    return walls
+
+
 def _join(walls: list) -> list:
     """Închide colțurile și scoate ce nu se leagă de niciun alt perete (dulapuri, panouri)."""
     for _ in range(2):
@@ -226,7 +282,98 @@ def _join(walls: list) -> list:
         walls = keep
 
 
-def _openings(p, w: Wall, floor: float, notes: list) -> None:
+def _reveals(p, w: Wall, walls: list, floor: float, between: bool) -> None:
+    """Golurile citite din grosimea peretelui, unde se văd doar glafurile și buiandrugul lor. Merge și cu draperii sau mobilă în față."""
+    import numpy as np
+    d, dz = 0.02, 0.04
+    a, z = p[:, 1 - w.k], p[:, 2] - floor
+    pad = min(0.04, (w.hi - w.lo) * 0.32)
+    near = (a > w.s) & (a < w.e) & (z > 0.1) & (z < 2.6)
+    for q in walls:                                             # fără colțuri: acolo se văd fețele celuilalt perete
+        if q.k != w.k and q.s < w.hi and q.e > w.lo:
+            near &= (a < q.lo - 0.02) | (a > q.hi + 0.02)
+    na, nz = int((w.e - w.s) / d) + 1, int(2.6 / dz) + 1
+
+    def grid(m):
+        g = np.zeros((na, nz), np.int32)
+        np.add.at(g, (((a[m] - w.s) / d).astype(int), (z[m] / dz).astype(int)), 1)
+        return g
+    deep = near & (p[:, w.k] > w.lo + pad) & (p[:, w.k] < w.hi - pad)
+    raw = grid(deep)
+    g = raw >= 4
+    pair = raw.copy()                                            # două rânduri alăturate: buiandrugul poate cădea între ele
+    pair[:, 1:] += raw[:, :-1]
+    face = [grid(near & (np.abs(p[:, w.k] - c) < 0.03)) >= 1 for c in (w.lo, w.hi)]
+
+    def open_between(x, y, j):
+        """Între două bucăți de buiandrug nu e stâlp: fie lipsesc fețele, fie se văd puncte în grosimea peretelui (draperie, montant)."""
+        r = slice(j - 18, j - 3)
+        pier = np.maximum(face[0][x:y, r].mean(1), face[1][x:y, r].mean(1)) > 0.6
+        pier &= (raw[x:y, r] >= 2).mean(1) < 0.2
+        return pier.sum() * d < 0.12
+    taken, found = np.zeros(na, bool), []
+    for j in range(nz - 4, int(1.5 / dz), -1):                  # buiandrugul: primul rând plin de sus în jos, pe o lățime de gol
+        runs: list = []
+        for i in np.flatnonzero((pair[:, j] >= 5) & ~taken):
+            if runs and i - runs[-1][-1] <= 4:
+                runs[-1].append(int(i))
+            else:
+                runs.append([int(i)])
+        for r in runs:
+            a0, a1 = r[0], r[-1]
+            c = slice(a0 + 1, a1)
+            if (a1 - a0 + 1) * d < 0.2 or len(r) < 0.75 * (a1 - a0 + 1) or g[c, j + 3:j + 7].mean() > 0.25:
+                continue
+            if max(f[c, j + 2:j + 6].mean() for f in face) < 0.3:       # deasupra unui gol e perete; deasupra unui raft, nu
+                continue
+            if pair[c, j].mean() < 6 * (raw[c, j + 3:j + 7].mean() + 0.5):      # raze rătăcite prin perete, nu buiandrug
+                continue
+            taken[max(0, a0 - 2):a1 + 3] = True
+            found.append([a0, a1, j])
+    found.sort()
+    both: list = []
+    for a0, a1, j in found:
+        q = both[-1] if both else None
+        if q and (a0 - q[1]) * d <= 0.9 and abs(j - q[2]) <= 3 and open_between(q[1] + 1, a0, min(j, q[2])):
+            q[1], q[2] = a1, max(j, q[2])
+        else:
+            both.append([a0, a1, j])
+    for a0, a1, j in both:
+        ends = []
+        for i, way, stop in ((a0, 1, -1), (a1, -1, na)):        # buiandrugul prins slab se prelungește cât nu începe zidul
+            n = 0
+            while i - way != stop and n < 10 and (raw[i - way, j - 3:j + 1] >= 2).sum() >= 2 and max(f[i - way, j - 18:j - 4].mean() for f in face) < 0.5:
+                i, n = i - way, n + 1
+            x = w.s + (i + 0.5 - way * 2) * d                   # glaful e planul vertical de la marginea buiandrugului
+            t = (a - x) * way
+            m = deep & (t > 0) & (t < 0.16) & (z < j * dz - 0.05) & (z > j * dz - 0.9)
+            h = np.bincount((t[m] / 0.02).astype(int), minlength=9)
+            k = next((n for n in range(8) if h[n] >= 0.6 * h[:8].max() and h[n] >= h[n + 1] and h[n] > 20), 2)
+            x = float(x + way * (k + 0.5) * 0.02)
+            for f in face:                                      # glaf teșit sau acoperit de draperie: marginea e unde începe zidul pe față
+                y = int((x - w.s) / d) - way
+                n = 0
+                while 0 <= y < na and n < 9 and f[y, j - 18:j - 4].mean() < 0.6:
+                    y, n = y - way, n + 1
+                if 1 <= n < 9 and 0 <= y - 3 * way < na and min(f[y - m * way, j - 18:j - 4].mean() for m in range(4)) > 0.6:
+                    x = min(x, w.s + (y + 1) * d) if way > 0 else max(x, w.s + y * d)
+            ends.append(float(x))
+        c = slice(a0 + 2, a1 - 1)
+        if ends[1] - ends[0] < 0.4 or (face[0][c, j - 25:j - 3] & face[1][c, j - 25:j - 3]).mean() > 0.6:
+            continue
+        if between and max(f[c, j - 25:j - 3].mean() for f in face) > 0.85:       # între încăperi nu e geam: o față plină înseamnă perete
+            continue
+        rows = [n for n in range(5, j - 6) if g[c, n].mean() > 0.6 and g[c, n - 4:n - 1].mean() < 0.15 and max(f[c, n - 4:n - 1].mean() for f in face) > 0.25]
+        full = np.maximum(face[0][c].mean(0), face[1][c].mean(0))
+        down = rows[:1] or [n for n in range(5, int(1.6 / dz)) if full[n - 4:n].mean() > 0.5][-1:]
+        sill = float(down[0]) * dz if down else 0.0
+        if j * dz - sill < 0.35:
+            continue
+        kind = "fereastra" if sill > 0.3 else "usa" if ends[1] - ends[0] <= 2.6 else "gol"
+        w.openings.append({"s": ends[0], "e": ends[1], "kind": kind, "sill": round(sill, 2) if kind == "fereastra" else 0.0, "top": round(j * dz, 2)})
+
+
+def _openings(p, w: Wall, floor: float, notes: list, out: int | None = 0) -> None:
     import numpy as np
     if w.leaf:
         w.openings.append({"s": w.leaf.s, "e": w.leaf.e, "kind": "garaj", "sill": 0.0, "top": round(w.leaf.top, 2)})
@@ -267,7 +414,20 @@ def _openings(p, w: Wall, floor: float, notes: list) -> None:
             if 0 <= t < na and m[t] >= 0.5 and (t - best) * way > 0:
                 best = t
         return best
+    past = np.ones(na, bool)
+    if out is None:                                              # între două încăperi: un gol adevărat lasă puncte în grosimea peretelui
+        m = (p[:, w.k] > w.lo + 0.04) & (p[:, w.k] < w.hi - 0.04) & (p[:, 1 - w.k] > w.s) & (p[:, 1 - w.k] < w.e) & (p[:, 2] > floor + 0.5) & (p[:, 2] < floor + 1.9)
+        past = np.bincount(((p[m, 1 - w.k] - w.s) / d).astype(int), minlength=na)[:na] > 1
+    elif out:                                                      # perete exterior: printr-un gol se vede ceva dincolo de fața dinspre încăpere
+        x = (p[:, w.k] - (w.lo if out > 0 else w.hi)) * out
+        m = (x > 0.05) & (x < (w.hi - w.lo - 0.04 if w.known else w.hi - w.lo + 1)) & (p[:, 1 - w.k] > w.s) & (p[:, 1 - w.k] < w.e) & (p[:, 2] > floor + 0.5) & (p[:, 2] < floor + 1.9)
+        past = np.bincount(((p[m, 1 - w.k] - w.s) / d).astype(int), minlength=na)[:na] > 1
     for i, j, z0, z1 in sorted(found):
+        if any(o["s"] < w.s + j * d and o["e"] > w.s + i * d for o in w.openings):
+            continue
+        jamb = [m[rows(0.8, 1.8), max(0, c):max(0, c) + 12].any(1).mean() for m in (g1, g2) for c in (i - 11, j)]
+        if past[i:j].mean() < 0.3 and min(jamb) < 0.8:          # ascuns de un dulap sau de un televizor, nu gol
+            continue
         s, e = edge(i, -1, z0, z1) + 1, edge(j, 1, z0, z1)
         inner = g[:, i + 1:j].mean(1)
         full = np.maximum(g1[:, i + 1:j].mean(1), g2[:, i + 1:j].mean(1))
@@ -281,6 +441,8 @@ def _openings(p, w: Wall, floor: float, notes: list) -> None:
             continue
         down = [r for r in range(7, int(z0 / d)) if full[r] > 0.4 and full[r - 7:r].mean() > 0.6]      # parapet, nu un obiect din ușă
         top, sill = z1 + float(up[0]) * d, float(down[-1] + 1) * d if len(down) else 0.0
+        if out != 0 and sill <= 0.3 and top < 1.75:                          # prea scund pentru o ușă: un loc nescanat
+            continue
         near = g[rows(0.1, 0.6), max(0, s - 8):s].any(1).mean(), g[rows(0.1, 0.6), e:e + 8].any(1).mean()
         kind = "fereastra" if sill > 0.3 else "usa"
         if kind == "usa" and (e - s) * d > 2.6:
@@ -304,7 +466,10 @@ def _frames(p, w: Wall, walls: list, floor: float, notes: list) -> None:
     if m.sum() < 50:
         return
     a, z = ((p[m, 1 - w.k] - w.s) / 0.02).astype(int), p[m, 2] - floor
-    key = np.unique(a * 100 + np.clip((z / 0.05).astype(int), 0, 99))
+    key, n = np.unique(a * 100 + np.clip((z / 0.05).astype(int), 0, 99), return_counts=True)
+    key = key[n >= 2]                                            # raze rătăcite prin perete, nu toc
+    if not len(key):
+        return
     n = np.bincount(key // 100, minlength=int(a.max()) + 1)
     x = np.flatnonzero(n >= 8)
     if not len(x):
@@ -313,7 +478,12 @@ def _frames(p, w: Wall, walls: list, floor: float, notes: list) -> None:
         s, e = w.s + r[0] * 0.02, w.s + (r[-1] + 1) * 0.02
         if e - s < 0.4 or e - s > 3 or len(r) < 0.6 * (r[-1] - r[0] + 1) or any(o["s"] < e + 0.1 and o["e"] > s - 0.1 for o in w.openings):
             continue
-        zz = z[(a >= r[0]) & (a <= r[-1])]
+        inside = (a >= r[0]) & (a <= r[-1])
+        rest = np.count_nonzero(~inside & ~np.any([(p[m, 1 - w.k] > o["s"] - 0.1) & (p[m, 1 - w.k] < o["e"] + 0.1) for o in w.openings] or [np.zeros(len(a), bool)], axis=0))
+        free = w.e - w.s - (e - s) - sum(o["e"] - o["s"] for o in w.openings)
+        if inside.sum() / (e - s) < 4 * rest / max(free, 0.5):    # raze rătăcite pe tot peretele, nu un toc
+            continue
+        zz = z[inside]
         sill, top = (float(v) for v in np.percentile(zz, [2, 98]))
         if top - sill < 0.25:
             continue
@@ -322,27 +492,41 @@ def _frames(p, w: Wall, walls: list, floor: float, notes: list) -> None:
         notes.append(f"{'Fereastra' if kind == 'fereastra' else 'Ușa'} de {e - s:.2f} m e găsită după tocul din grosimea peretelui; verific-o.")
 
 
+def _merge(ops: list) -> list:
+    """Bucățile aceluiași gol, găsite separat și suprapuse, devin unul singur."""
+    out: list = []
+    for o in sorted(ops, key=lambda o: o["s"]):
+        q = out[-1] if out else None
+        if q and o["s"] < q["e"] - 0.02:
+            low = min(q, o, key=lambda x: x["sill"])
+            out[-1] = {"s": q["s"], "e": max(q["e"], o["e"]), "kind": low["kind"], "sill": low["sill"], "top": max(q["top"], o["top"])}
+        else:
+            out.append(o)
+    return out
+
+
 def _swing(p, w: Wall, walls: list, o: dict, floor: float, inside) -> None:
     """Balamaua și partea în care se deschide: din foaia de ușă, dacă a fost scanată deschisă; altfel spre încăpere."""
     import numpy as np
     r = o["e"] - o["s"]
-    z = p[(p[:, 2] > floor + 0.9) & (p[:, 2] < floor + 1.6)]
+    z = p[(p[:, 2] > floor + 1.2) & (p[:, 2] < floor + min(1.9, o["top"] - 0.05))]      # peste mobilier; foaia urcă până sus
     for q in walls:                                              # un perete de lângă gol seamănă cu o foaie deschisă
         z = z[~((z[:, q.k] > q.lo - 0.05) & (z[:, q.k] < q.hi + 0.05) & (z[:, 1 - q.k] > q.s) & (z[:, 1 - q.k] < q.e))]
-    best, home = (0.0, None), inside(w, o)
+    best, home, tall = (0.0, None), inside(w, o), max(1, round((min(1.9, o["top"] - 0.05) - 1.2) / 0.1))
     for h, sg in ((o["s"], 1), (o["e"], -1)):
         for face, side in ((w.lo, -1), (w.hi, 1)):
             x, y = (z[:, 1 - w.k] - h) * sg, (z[:, w.k] - face) * side
             m = (y > 0.08) & (y < r + 0.05) & (np.abs(x) < r + 0.05)
             if m.sum() < 100:
                 continue
-            x, y = x[m], y[m]
+            x, y, hz = x[m], y[m], z[m, 2]
             for off in (0, 0.05, 0.1):                              # foaia stă lângă marginea golului, după toc
                 for t in range(20, 176, 5):
                     co, si = np.cos(np.radians(t)), np.sin(np.radians(t))
                     along = (x - off) * co + y * si
                     k = (np.abs((x - off) * si - y * co) < 0.035) & (along > 0.1) & (along < r - off)
-                    cover = len(np.unique((along[k] / 0.05).astype(int))) / max((r - off - 0.1) / 0.05, 1)
+                    u = np.unique((along[k] / 0.05).astype(int) * 100 + ((hz[k] - floor) / 0.1).astype(int)) // 100
+                    cover = (np.unique(u, return_counts=True)[1] >= 0.5 * tall).sum() / max((r - off - 0.1) / 0.05, 1)
                     cover = min(cover, 1) + (0.25 if side == home else 0) if cover >= 0.6 else 0     # în fața casei se poate afla orice obiect
                     if cover > best[0]:
                         best = (cover, (h, sg, side))
@@ -358,17 +542,30 @@ def _box(w: Wall, s: float, e: float, lo=None, hi=None):
     return box(lo, s, hi, e) if w.k == 0 else box(s, lo, e, hi)
 
 
-def plan(p, floor: float):
-    """p: puncte pe direcția pereților (u, v, z). Întoarce {solid, rooms, walls, notes} sau None când nu iese un plan închis."""
-    from shapely.geometry import Point, Polygon
+def plan(p, floor: float, sure: bool = True):
+    """p: puncte pe direcția pereților (u, v, z); sure=False: pardoseala e estimată și se caută din nou, în încăperi.
+    Întoarce {solid, rooms, walls, notes, floor} sau None când nu iese un plan închis."""
+    from shapely.geometry import LineString, Point, Polygon
     from shapely.ops import unary_union
     notes: list = []
+    ceil = incaperi.Ceiling(p)
+    high = incaperi.high_faces(p, ceil, _faces)
+    if not sure and high and (first := incaperi.rooms(p, ceil, high, [], floor)):
+        floor = incaperi.floor_of(p, first, floor)
     q = p[(p[:, 2] > floor + 0.3) & (p[:, 2] < floor + 2.6)]
     if len(q) < 2000:
         return None
     roof = _roof(p[p[:, 2] > floor], floor)
     faces = _faces(q, 0, floor, roof) + _faces(q, 1, floor, roof)
-    walls = _join(_walls(p[p[:, 2] > floor + 0.3], faces, floor, notes))
+    up = p[p[:, 2] > floor + 0.3]
+    walls, used = _garage(up, faces, floor)
+    under = incaperi.rooms(p, ceil, high, faces, floor)
+    if under:
+        _around(up, ceil.band(p), under, high + faces, walls)
+        inner = unary_union(under).buffer(-0.05, join_style=2)      # ce stă în încăpere e mobilă; ce e în grosimea pereților e deja desenat
+        taken = unary_union([inner, *(_box(w, w.s - 0.1, w.e + 0.1, w.lo - 0.05, w.hi + 0.05) for w in walls)])
+        used |= {i for i, f in enumerate(faces) if taken.intersection(LineString([(f.c, f.s), (f.c, f.e)] if f.k == 0 else [(f.s, f.c), (f.e, f.c)])).length > 0.5 * (f.e - f.s)}
+    walls = _join(_flush(_walls(up, faces, floor, notes, walls, used)))
     if len(walls) < 4:
         return None
     full = unary_union([_box(w, w.s, w.e) for w in walls]).buffer(0.004, join_style=2).buffer(-0.004, join_style=2)
@@ -379,8 +576,12 @@ def plan(p, floor: float):
     low = p[(p[:, 2] < floor + 2.6)]
     cuts = []
     for w in walls:
-        _openings(low, w, floor, notes)
+        c = [any(r.buffer(0.05).contains(Point(*((x, (w.s + w.e) / 2) if w.k == 0 else ((w.s + w.e) / 2, x)))) for r in rooms) for x in (w.lo - 0.15, w.hi + 0.15)]
+        if under and not w.leaf:
+            _reveals(low, w, walls, floor, c[0] and c[1])
+        _openings(low, w, floor, notes, 0 if not under else None if c[0] == c[1] else 1 if c[0] else -1)
         _frames(low, w, walls, floor, notes)
+        w.openings = _merge(w.openings)
         for o in w.openings:
             cuts.append(_box(w, o["s"], o["e"], w.lo - 0.01, w.hi + 0.01))
 
@@ -394,10 +595,12 @@ def plan(p, floor: float):
         for o in w.openings:
             if o["kind"] == "usa":
                 _swing(low, w, walls, o, floor, inside)
-                if not o["seen"]:
+                if o["e"] - o["s"] > DOUBLE:
+                    notes.append(f"Ușa de {o['e'] - o['s']:.2f} m e desenată cu două foi egale; verifică foile, montantul și sensul.")
+                elif not o["seen"]:
                     notes.append(f"Ușa de {o['e'] - o['s']:.2f} m: sensul de deschidere e presupus.")
     solid = full.difference(unary_union(cuts)) if cuts else full
-    return {"solid": solid, "rooms": rooms, "walls": walls, "notes": list(dict.fromkeys(notes))}
+    return {"solid": solid, "rooms": rooms, "walls": walls, "notes": list(dict.fromkeys(notes)), "floor": floor}
 
 
 # ============================================================ desenul
@@ -408,10 +611,11 @@ def _symbol(line, arc, w: Wall, o: dict) -> None:
         for a, b in (((s, lo), (e, lo)), ((e, lo), (e, hi)), ((e, hi), (s, hi)), ((s, hi), (s, lo)), ((s, mid), (e, mid))):
             line(a, b)
     elif o["kind"] == "usa":                                      # foaia, din axul peretelui, și arcul
-        h, r = o["hinge"], e - s
-        tip = (h, mid + o["side"] * r)
-        line((h, mid), tip)
-        arc((h, mid), r, (h + o["dir"] * r, mid), tip)
+        leaves = [(s, 1, (e - s) / 2), (e, -1, (e - s) / 2)] if e - s > DOUBLE else [(o["hinge"], o["dir"], e - s)]
+        for h, way, r in leaves:
+            tip = (h, mid + o["side"] * r)
+            line((h, mid), tip)
+            arc((h, mid), r, (h + way * r, mid), tip)
     elif o["kind"] == "garaj":                                    # panourile ridicate sub tavan și săgeata de deschidere
         way, c = (-1 if w.leaf.c < mid else 1), (s + e) / 2
         for i in range(7):
@@ -481,7 +685,7 @@ def dxf(res: dict, points, back, path: Path) -> None:
     doc.saveas(path)
 
 
-def make(p, floors: list, back, out: Path, step) -> tuple:
+def make(p, floors: list, back, out: Path, step, sure: bool = True) -> tuple:
     """Câte un DXF pentru fiecare nivel. Întoarce (fișiere, imagini, text pentru model)."""
     import numpy as np
 
@@ -489,13 +693,16 @@ def make(p, floors: list, back, out: Path, step) -> tuple:
     files, images, txt = [], [], []
     for i, f in enumerate(floors[:6]):
         end = floors[i + 1] - 0.05 if i + 1 < len(floors) else np.inf
-        q = p[(p[:, 2] > f - 0.1) & (p[:, 2] < end)]
+        q = p[(p[:, 2] > f - (0.1 if sure or i else 0.8)) & (p[:, 2] < end)]
         step("Desenez releveul" + (f", nivelul {i + 1} din {len(floors)}" if len(floors) > 1 else ""), i, len(floors))
-        res = plan(q, f) if len(q) > 2000 else None
+        res = plan(q, f, sure or i > 0) if len(q) > 2000 else None
         name = f"nivelul {i + 1}" if len(floors) > 1 else ""
         if not res:
             txt.append(f"Releveu{' ' + name if name else ''}: din puncte nu a ieșit un contur închis de pereți, deci nu există DXF.")
             continue
+        if abs(res["floor"] - f) > 0.02:
+            f = res["floor"]
+            txt.append(f"Pardoseala recalculată din punctele cele mai joase din încăperi: cota Z {f:.2f} m. Pentru înălțimi folosește această cotă.")
         cut = q[np.abs(q[:, 2] - f - 1.2) < 0.06, :2]
         cut = np.unique(np.round(cut, 2), axis=0)
         cut = cut[::max(1, -(-len(cut) // 60_000))]
