@@ -83,7 +83,7 @@ def _join(ws: list) -> str:
     out = ""
     for _, ln in lines:
         t = " ".join(re.sub(r"\s+", " ", w[4]) for w in sorted(ln, key=lambda w: w[1]))
-        out += t if not out or re.search(r"[0-9A-Z]-$|\d/$", out) else " " + t       # „201343-” + „C1-U11”
+        out += t if not out or re.search(r"[0-9A-Z]-$|\d/$", out) else " " + t       # „900001-” + „C1-U2”
     return re.sub(r"\s+([;,.])", r"\1", out).strip()
 
 
