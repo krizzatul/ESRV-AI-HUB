@@ -151,7 +151,7 @@ def _walls(p, faces: list, floor: float, notes: list) -> list:
         clean = []
         for way in (-1, 1):                                        # din mijloc spre margini, până unde încep șina și montantul
             c = int(np.median(np.flatnonzero(core)))
-            while 0 <= c + 2 * way < n and (flat[c + way] or flat[c + 2 * way]):
+            while 0 <= c + way < n and (flat[c + way] or (0 <= c + 2 * way < n and flat[c + 2 * way])):
                 c += way
             clean.append(c if flat[c] else c - way)
         s0, e0 = f.s + float(clean[0]) * 0.05, f.s + float(clean[-1] + 1) * 0.05
@@ -159,7 +159,8 @@ def _walls(p, faces: list, floor: float, notes: list) -> list:
         if len(near) >= 2:                                         # lângă ușă se vede chiar fața peretelui
             back = f.c + side * float(np.median(near))
         leaf = Face(f.k, f.c, s0, e0, top, f.gap)
-        walls.append(Wall(f.k, min(back, back + side), max(back, back + side), f.s, f.e, False, leaf))
+        same = [f, *(q for q in faces if q.k == f.k and abs(q.c - back) < 0.06 and q.s < f.e and q.e > f.s)]        # montanții lați: peretele ține până la colțuri
+        walls.append(Wall(f.k, min(back, back + side), max(back, back + side), min(q.s for q in same), max(q.e for q in same), False, leaf))
         used |= {j for j, g in enumerate(faces) if g.k == f.k and abs(g.c - f.c) < 0.17 and g.s < f.e and g.e > f.s}
     good = [f for i, f in enumerate(faces) if i not in used and (f.gap < 0.45 or f.top > 2.4)]
     pairs = []
