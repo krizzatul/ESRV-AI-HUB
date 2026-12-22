@@ -1,5 +1,9 @@
 # Noutăți eSurvey AI Hub
 
+## 0.3.1
+- Documentele pot sta în alt dosar sau pe alt disc, ales din Server Manager → AI → Stocare (de la 1.45.0), care le și mută.
+- Dacă discul documentelor lipsește, Hub-ul pornește și merge în continuare fără documente; ele reapar singure când discul revine.
+
 ## 0.3.0 — documente
 - **Documente:** colecții cu dosare, cu acces pentru toți colegii sau doar pentru cei aleși (citire ori și adăugare). Se încarcă PDF, Word (.docx), text, RTF, HTML și imagini, câte un fișier, mai multe sau un dosar întreg. Un fișier cu același nume devine versiune nouă, iar cel vechi rămâne marcat și nu mai apare la căutare.
 - **Procesare:** textul se extrage singur după încărcare. Paginile scanate sunt citite cu modelul de imagini din Ollama (qwen3-vl:8b). Legile se împart pe articole și anexe. Dacă Ollama sau Hub-ul se oprește, procesarea continuă de unde a rămas.

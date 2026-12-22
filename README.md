@@ -45,7 +45,7 @@ Nu redirecționa portul 8600 din router: Hub-ul e gândit doar pentru birou.
 
 ## Documente
 
-- Fișierele stau în `data\documente`, iar textul, fragmentele și drepturile în `data\documente.db` (SQLite). Nu e nevoie de alt server de baze de date.
+- Implicit, fișierele stau în `data\documente` (alt dosar sau disc: Server Manager → AI → Stocare), iar textul, fragmentele și drepturile în `data\documente.db` (SQLite). Nu e nevoie de alt server de baze de date.
 - În Server Manager → AI → Modele trebuie descărcate **bge-m3** (căutare) și **qwen3-vl:8b** (citirea scanărilor).
 - Un singur fir procesează documentele, în ordinea încărcării; starea se vede lângă fiecare document.
 

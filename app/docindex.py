@@ -206,12 +206,29 @@ def _fail(d, note: str):
         pass
 
 
-_last = {"requeue": 0.0}
+_last = {"requeue": 0.0, "ready": False}
+
+
+def _prepare() -> bool:
+    """Dosarul documentelor e bun? O singură dată: ce era în lucru la oprire se pune din nou la rând."""
+    if _last["ready"]:
+        return True
+    waiting["why"] = docs.check()
+    if waiting["why"]:
+        return False
+    with db() as con:             # „attempts” ține minte încercarea întreruptă
+        con.execute("UPDATE documente SET status = 'asteptare' WHERE status = 'procesare'")
+    _last["ready"] = True
+    return True
 
 
 def _loop():
     while True:
         try:
+            if not _prepare():
+                _wake.wait(60)
+                _wake.clear()
+                continue
             if time.time() - _last["requeue"] > 600:
                 _last["requeue"] = time.time()
                 _requeue()
@@ -227,8 +244,7 @@ def start():
     global _thread
     with _started:
         if _thread is None:
-            with db() as con:     # ce era în lucru la oprire se reia; „attempts” ține minte încercarea
-                con.execute("UPDATE documente SET status = 'asteptare' WHERE status = 'procesare'")
+            _prepare()
             _thread = threading.Thread(target=_loop, daemon=True, name="documente")
             _thread.start()
 

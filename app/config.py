@@ -55,6 +55,8 @@ DEFAULT_CONFIG = {
     # documente: modelul care transformă textul în vectori (căutarea după sens) și cel care citește scanările („” = oprit)
     "embed_model": "bge-m3",
     "ocr_model": "qwen3-vl:8b",
+    # unde stau documentele și baza lor; „” = data\. Se schimbă din Server Manager → AI → Stocare, care le și mută.
+    "docs_dir": "",
     "system_prompt": DEFAULT_SYSTEM_PROMPT,
 }
 

@@ -1,4 +1,4 @@
-"""Documentele firmei: colecții, dosare, fișiere și drepturi (baza data/documente.db, fișierele în data/documente).
+"""Documentele firmei: colecții, dosare, fișiere și drepturi (baza documente.db și dosarul documente, în data sau docs_dir).
 
 Drepturi pe colecție: proprietarul și administratorii o gestionează; ceilalți primesc „citire” sau „scriere” (pot adăuga
 documente), individual sau pentru toți („*”). Orice funcție care primește un utilizator verifică dreptul aici, nu în rute.
@@ -15,10 +15,13 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from . import auth
-from .config import DATA_DIR
+from .config import CONFIG, DATA_DIR, write_json
 
-DB_FILE = DATA_DIR / "documente.db"
-FILES_DIR = DATA_DIR / "documente"
+ROOT = Path(CONFIG.get("docs_dir") or DATA_DIR)
+DB_FILE = ROOT / "documente.db"
+FILES_DIR = ROOT / "documente"
+STATE_FILE = DATA_DIR / "stare_documente.json"      # pentru Server Manager: se poate lucra în dosarul ales?
+problem = ""                                        # de ce nu sunt disponibile documentele (ex. discul lipsește)
 MAX_FILE = 200 * 1024 * 1024
 MIN_FREE = 2 * 1024 ** 3
 IMG_EXT = {".jpg", ".jpeg", ".png", ".tif", ".tiff"}
@@ -70,6 +73,8 @@ class Forbidden(DocError):
 @contextmanager
 def db():
     """O conexiune pe operație; confirmă la ieșire, anulează la eroare."""
+    if problem:
+        raise DocError(problem)
     path = str(DB_FILE)
     con = sqlite3.connect(path, timeout=30)
     try:
@@ -84,6 +89,29 @@ def db():
             yield con
     finally:
         con.close()
+
+
+def check() -> str:
+    """Verifică dosarul documentelor (există, se poate scrie, baza se deschide). Nu îl creează: dacă lipsește discul,
+    Hub-ul nu trebuie să o ia de la zero cu o bază goală. Restul Hub-ului merge și fără documente."""
+    global problem
+    problem = ""
+    try:
+        if not ROOT.is_dir():
+            raise OSError("dosarul nu există sau discul lipsește")
+        FILES_DIR.mkdir(exist_ok=True)
+        probe = FILES_DIR / ("_" + secrets.token_hex(4))
+        probe.write_bytes(b"x")
+        probe.unlink()
+        with db() as con:
+            con.execute("SELECT count(*) FROM documente").fetchone()
+    except (OSError, sqlite3.Error) as e:
+        problem = f"Documentele nu sunt disponibile acum ({ROOT}): {e}"
+    try:
+        write_json(STATE_FILE, {"dir": str(ROOT), "ok": not problem, "error": problem, "time": time.time()})
+    except OSError:
+        pass
+    return problem
 
 
 def _new_id() -> str:
@@ -279,7 +307,7 @@ def check_upload(user: str, cid: str, folder: str, name: str) -> tuple:
         raise DocError(f"„{name}”: tip neacceptat. Se pot încărca PDF, Word (.docx), text, RTF, HTML și imagini (JPG, PNG, TIF).")
     with db() as con:
         _need(con, cid, user, 2)
-    if shutil.disk_usage(DATA_DIR).free < MIN_FREE:
+    if shutil.disk_usage(ROOT).free < MIN_FREE:
         raise DocError("Pe discul serverului sunt mai puțin de 2 GB liberi; nu mai primesc fișiere.")
     return folder, name, ext
 
