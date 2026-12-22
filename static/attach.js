@@ -1,6 +1,5 @@
 // eSurvey AI Hub — fișiere atașate în chat: poze, PDF, Word/text, planuri DWG/DXF, nori de puncte
 const A = { items: [], timer: 0 };      // {key, name, size, st: "up"|"work"|"ok"|"bad", pct, id, kind, note, step, done, total, xhr}
-const ACCEPT = ".jpg,.jpeg,.png,.webp,.bmp,.tif,.tiff,.pdf,.docx,.txt,.md,.csv,.rtf,.html,.htm,.dwg,.dxf,.e57,.las,.laz,.ply,.pts,.xyz";
 const KIND = { imagine: "imagine", plan: "plan", nor: "nor de puncte", document: "document" };
 
 function attachReady() {
@@ -92,11 +91,46 @@ async function showAttachment(id) {
   m.addEventListener("click", (e) => { if (e.target.dataset.x === "no") m.remove(); });
 }
 
-$("#attach").addEventListener("click", () => {
+// meniul butonului ＋: câte un rând pentru fiecare fel de fișier; fereastra de alegere arată doar tipurile lui
+const svg = (body) => `<svg viewBox="0 0 24 24" fill="none" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
+const ATT_TYPES = [
+  { t: "Poze", d: "JPG, PNG, TIF, WEBP", ext: ".jpg,.jpeg,.png,.webp,.bmp,.tif,.tiff",
+    i: svg('<rect x="3" y="4.5" width="18" height="15" rx="2.5" fill="#dcedff" stroke="#2f7fd6"/><circle cx="8.3" cy="9.3" r="1.7" fill="#f5b52e" stroke="none"/><path d="M3.6 17.6 9 12.4l3.4 3.2 3.4-3.9 4.8 5" stroke="#2f7fd6"/>') },
+  { t: "PDF", d: "Extrase CF, acte, planuri scanate", ext: ".pdf",
+    i: svg('<path d="M6 2.8h8.2L19 7.6v13.6H6z" fill="#ffe4e1" stroke="#d03a2f"/><path d="M14 2.8v5h5" stroke="#d03a2f"/><path d="M8.8 12.2h7.4M8.8 15h7.4M8.8 17.8h4.4" stroke="#d03a2f" stroke-width="1.4"/>') },
+  { t: "Plan DXF / DWG", d: "Straturi, suprafețe, coordonate", ext: ".dxf,.dwg",
+    i: svg('<path d="M4 18.8 6.2 6.2 14 4l6 6.8-3.6 8z" fill="#e2f6ec" stroke="#1c8f5f"/><path d="M6.2 6.2 16.4 18.8M4 18.8 14 4" stroke="#1c8f5f" stroke-width="1" stroke-dasharray="1.6 2"/><g fill="#fff" stroke="#1c8f5f" stroke-width="1.4"><circle cx="4" cy="18.8" r="1.6"/><circle cx="6.2" cy="6.2" r="1.6"/><circle cx="14" cy="4" r="1.6"/><circle cx="20" cy="10.8" r="1.6"/><circle cx="16.4" cy="18.8" r="1.6"/></g>') },
+  { t: "Nor de puncte", d: "E57, LAS, LAZ, PLY, PTS, XYZ · măsurători și releveu DXF", ext: ".e57,.las,.laz,.ply,.pts,.xyz",
+    i: svg(`<g stroke="none">${[[4, 11], [6.2, 9.3], [8, 7.7], [10, 6], [12, 4.4], [14, 6], [16, 7.7], [17.8, 9.3], [20, 11]].map(([x, y]) => `<circle cx="${x}" cy="${y}" r="1.15" fill="#7a4fd0"/>`).join("")}${[13.4, 16, 18.6].flatMap((y) => [[5.8, y], [18.2, y]]).map(([x, y]) => `<circle cx="${x}" cy="${y}" r="1.15" fill="#9a78e0"/>`).join("")}${[5.8, 8.3, 15.7, 18.2].map((x) => `<circle cx="${x}" cy="20.6" r="1.15" fill="#b89df0"/>`).join("")}${[[10.2, 14], [13.8, 14], [12, 13.6], [10.2, 17], [13.8, 17], [10.2, 20.6], [13.8, 20.6]].map(([x, y]) => `<circle cx="${x}" cy="${y}" r=".95" fill="#2aa7b8"/>`).join("")}</g>`) },
+  { t: "Word și text", d: "DOCX, TXT, CSV, RTF, HTML", ext: ".docx,.txt,.md,.csv,.rtf,.html,.htm",
+    i: svg('<path d="M6 2.8h8.2L19 7.6v13.6H6z" fill="#e8edf5" stroke="#4a6289"/><path d="M14 2.8v5h5" stroke="#4a6289"/><path d="M8.6 12l1.4 5.6 2.2-4.6 2.2 4.6 1.6-5.6" stroke="#4a6289" stroke-width="1.5"/>') },
+];
+const attBtn = $("#attach"), attMenu = $("#attMenu");
+attMenu.innerHTML = ATT_TYPES.map((x, i) => `<button type="button" role="menuitem" tabindex="-1" data-i="${i}">${x.i}<span><b>${x.t}</b> <small>${x.d}</small></span></button>`).join("")
+  + '<div class="foot">Poți și să tragi fișierele peste conversație sau să lipești o captură cu Ctrl+V.</div>';
+function attToggle(open, focus) {
+  attMenu.hidden = !open;
+  attBtn.setAttribute("aria-expanded", String(open));
+  if (open && focus) attMenu.querySelector("button").focus();
+}
+attBtn.addEventListener("click", (e) => attToggle(attMenu.hidden, e.detail === 0));      // detail 0 = apăsat din tastatură
+attMenu.addEventListener("click", (e) => {
+  const b = e.target.closest("[data-i]");
+  if (!b) return;
+  attToggle(false);
   const i = document.createElement("input");
-  i.type = "file"; i.multiple = true; i.accept = ACCEPT;
-  i.addEventListener("change", () => attachFiles([...i.files]));
+  i.type = "file"; i.multiple = true; i.accept = ATT_TYPES[b.dataset.i].ext;
+  i.addEventListener("change", () => { attachFiles([...i.files]); input.focus(); });
   i.click();
+});
+document.addEventListener("click", (e) => { if (!attMenu.hidden && !attMenu.contains(e.target) && e.target !== attBtn) attToggle(false); });
+attMenu.parentElement.addEventListener("keydown", (e) => {
+  if (attMenu.hidden) return;
+  const all = [...attMenu.querySelectorAll("button")], at = all.indexOf(document.activeElement);
+  if (e.key === "Escape") { attToggle(false); attBtn.focus(); }
+  else if (e.key === "Tab") attToggle(false);
+  else if (e.key === "ArrowDown") { e.preventDefault(); all[(at + 1) % all.length].focus(); }
+  else if (e.key === "ArrowUp") { e.preventDefault(); all[(at - 1 + all.length) % all.length].focus(); }
 });
 input.addEventListener("paste", (e) => {
   const f = [...(e.clipboardData?.files || [])];

@@ -1,5 +1,9 @@
 # Noutăți eSurvey AI Hub
 
+## 0.6.1 — meniul de atașare
+- Butonul ＋ deschide o listă cu iconițe: Poze, PDF, Plan DXF / DWG, Nor de puncte, Word și text. Fereastra de alegere arată doar fișierele de tipul ales.
+- Lista se folosește și din tastatură (săgeți, Enter, Escape) și de pe telefon.
+
 ## 0.6.0 — acces din internet, cu 2FA
 - Hub-ul poate fi folosit și de acasă, prin serverul web al Server Manager. E oprit până îl activezi din panou: AI → eSurvey AI Hub → Acces din internet (Server Manager 1.46.0).
 - Din internet se cer mereu parola și codul 2FA; un cont fără 2FA nu poate intra. Mesajul de eroare nu spune ce a fost greșit.

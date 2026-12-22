@@ -40,7 +40,8 @@
     <div class="composer">
       <div class="atts" id="atts" hidden></div>
       <div class="box">
-        <button id="attach" title="Atașează poze, PDF, planuri DWG/DXF sau nori de puncte" aria-label="Atașează fișiere">＋</button>
+        <button id="attach" title="Atașează fișiere" aria-label="Atașează fișiere" aria-haspopup="menu" aria-expanded="false" aria-controls="attMenu">＋</button>
+        <div class="att-menu" id="attMenu" role="menu" hidden></div>
         <textarea id="input" rows="1" placeholder="Scrie o întrebare despre topografie, cadastru, legislație…"></textarea>
         <button class="primary" id="send">Trimite</button>
       </div>
