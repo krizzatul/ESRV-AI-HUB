@@ -7,7 +7,11 @@ locală a biroului, cu conturi proprii (parolă + 2FA), separate de conturile de
 import ipaddress
 import json
 import re
+import subprocess  # nosec B404
+import sys
+import tempfile
 import time
+from pathlib import Path
 
 import pyotp
 from fastapi import Depends, FastAPI, Request
@@ -15,9 +19,9 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Redirect
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 
-from . import attach, auth, chats, docindex, docroutes, docs, docsearch, ollama, sabloane, topo
+from . import attach, auth, chats, docindex, docroutes, docs, docsearch, extras, ollama, sabloane, topo
 from .auth import (SESSION_COOKIE, audit, client_ip, external, get_session, require_admin, require_user)
-from .config import CONFIG, DEFAULT_SYSTEM_PROMPT, STATIC_DIR, VERSION, load_config, resolve_path, save_config
+from .config import BASE_DIR, CONFIG, DATA_DIR, DEFAULT_SYSTEM_PROMPT, STATIC_DIR, VERSION, load_config, resolve_path, save_config
 from .web import _body, _err
 
 app = FastAPI(title="eSurvey AI Hub", docs_url=None, redoc_url=None, openapi_url=None)
@@ -538,6 +542,46 @@ async def api_calc_dxf(request: Request, s=Depends(require_user)):
     except topo.TopoError as e:
         _err(e)
     return Response(b, media_type="application/octet-stream", headers={"Content-Disposition": 'attachment; filename="contur.dxf"'})
+
+
+def _read_extras(data: bytes) -> dict:
+    """Citirea se face într-un proces separat; fișierul temporar se șterge imediat, iar datele nu se păstrează pe server."""
+    f = tempfile.NamedTemporaryFile(suffix=".pdf", dir=DATA_DIR, delete=False)
+    try:
+        with f:
+            f.write(data)
+        r = subprocess.run([sys.executable, "-m", "app.extras", f.name], cwd=BASE_DIR, capture_output=True, timeout=60,
+                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        return json.loads(r.stdout.decode("utf-8")) if r.returncode == 0 else {"error": "Extrasul nu a putut fi citit."}
+    except (subprocess.TimeoutExpired, ValueError):
+        return {"error": "Extrasul nu a putut fi citit."}
+    finally:
+        Path(f.name).unlink(missing_ok=True)
+
+
+@app.post("/api/cf")
+async def api_cf(request: Request, s=Depends(require_user)):
+    data = await request.body()
+    if not data[:1024].lstrip().startswith(b"%PDF-"):
+        _err(ValueError("Alege un extras de carte funciară în format PDF."))
+    r = await run_in_threadpool(_read_extras, data)
+    if r.get("error"):
+        _err(ValueError(r["error"]))
+    audit(s["user"], "extras CF citit", f"CF {r['cf']} {r['uat']}", s["ip_now"])
+    return r
+
+
+@app.post("/api/cf/xlsx")
+async def api_cf_xlsx(request: Request, s=Depends(require_user)):
+    d = await _body(request)
+    items = d.get("items")
+    if not isinstance(items, list) or not 1 <= len(items) <= 200:
+        _err(ValueError("Nu e niciun extras de exportat."))
+    try:
+        b = await run_in_threadpool(extras.xlsx, items)
+    except (KeyError, TypeError, IndexError, AttributeError):
+        _err(ValueError("Date incomplete."))
+    return Response(b, media_type="application/octet-stream", headers={"Content-Disposition": 'attachment; filename="extrase CF.xlsx"'})
 
 
 @app.get("/api/templates")

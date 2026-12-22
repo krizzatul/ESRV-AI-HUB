@@ -111,3 +111,74 @@ document.addEventListener("click", (e) => {
   attToggle(false);
   if (t.dataset.tpl === "all") tplModal(); else useTemplate(S.tpl.find((x) => x.id === t.dataset.tpl));
 });
+
+// ------------------------------------------------------------ unelte: file
+$("#calcView .tabs2").addEventListener("click", (e) => {
+  const t = e.target.dataset.tool; if (!t) return;
+  document.querySelectorAll("[data-tool]").forEach((b) => b.classList.toggle("on", b.dataset.tool === t));
+  $("#toolCalc").hidden = t !== "calc"; $("#toolCf").hidden = t !== "cf";
+});
+
+// ------------------------------------------------------------ extrase de carte funciară
+const F = { items: [], busy: 0 };
+async function cfRead(files) {
+  const l = [...files].filter((f) => /\.pdf$/i.test(f.name));
+  if (l.length < files.length) toast("Se citesc doar fișiere PDF.", true);
+  F.busy += l.length; cfShow();
+  for (const f of l) {
+    try {
+      if (f.size > 15 * 1048576) throw new Error("fișierul e prea mare pentru un extras");
+      const r = await fetch("/api/cf", { method: "POST", headers: { "Content-Type": "application/pdf", "x-hub-request": "1" }, body: f });
+      if (r.status === 401) { location.href = "/login"; return; }
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(d.detail || `Eroare ${r.status}`);
+      F.items = F.items.filter((x) => x.cf !== d.cf || x.cerere !== d.cerere);        // același extras încărcat din nou îl înlocuiește
+      F.items.unshift({ ...d, file: f.name });
+    } catch (e) { toast(`${f.name}: ${e.message}`, true); }
+    F.busy--; cfShow();
+  }
+}
+const kindRo = { folosinta: "folosință", ipoteca: "ipotecă", "ipoteca legala": "ipotecă legală", interdictie: "interdicție", abitatie: "abitație", "urmarire silita": "urmărire silită", somatie: "somație" };
+const mp = (v) => v === null || v === undefined ? "–" : v.toLocaleString("ro-RO", { maximumFractionDigits: 2, useGrouping: "always" });
+function cfEntries(l) {
+  return `<div class="scroll"><table class="list"><thead><tr><th>Poziție</th><th>Fel</th><th>Persoane</th><th>Cotă</th><th>Înscriere și act</th></tr></thead><tbody>${l.map((e) => `<tr><td>${esc(e.nr)}</td><td>${esc(kindRo[e.tip] || e.tip)}${e.valoare ? `<br><b>${esc(e.valoare)}</b>` : ""}</td>
+    <td>${e.persoane.map((p) => `${esc(p.nume)}${p.cota ? ` <b>${esc(p.cota)}</b>` : ""}${p.detalii ? ` <small>${esc(p.detalii)}</small>` : ""}`).join("<br>") || "–"}</td><td>${esc(e.cota)}</td>
+    <td>${esc(e.text)}${e.act || e.observatii ? `<details><summary>Act și observații</summary>${e.inreg ? `<div>Încheiere ${esc(e.inreg)}</div>` : ""}<div>${esc(e.act)}</div>${e.observatii ? `<div>${esc(e.observatii)}</div>` : ""}</details>` : ""}</td></tr>`).join("")}</tbody></table></div>`;
+}
+function cfShow() {
+  const card = (d, i) => {
+    const im = d.imobil[0], own = d.proprietari.filter((e) => e.tip === "proprietate" && !e.teren_apartament), other = d.proprietari.filter((e) => !own.includes(e));
+    return `<article class="cfc"><div class="dhead"><div><h2>CF ${esc(d.cf)} ${esc(d.uat)}</h2><p class="muted">${esc(d.fel)} ${esc(d.zona)} · ${esc(d.adresa)}</p></div><div class="acts"><button data-cf="copy" data-i="${i}">Copiază pe scurt</button><button data-cf="rm" data-i="${i}">Scoate</button></div></div>
+      <div class="big"><div><small>Nr. cadastral</small><b>${esc(im.cad)}</b></div><div><small>${im.utila !== undefined ? "Suprafață utilă" : "Suprafață"}</small><b>${mp(im.suprafata.mp)} mp</b>${im.suprafata.acte !== null ? `<small>din acte ${mp(im.suprafata.acte)} mp</small>` : ""}${im.cota_teren ? `<small>cotă teren ${esc(im.cota_teren)} mp · părți comune ${esc(im.cote_comune)}</small>` : ""}</div>
+        ${d.perimetru !== null ? `<div><small>Perimetru</small><b>${num(d.perimetru, 3)} m</b><small>${d.segmente.length} laturi</small></div>` : ""}<div><small>Cerere ${esc(d.cerere)}</small><b>${esc(d.data)}</b></div></div>
+      ${d.atentie.length ? `<div class="notice warnl"><b>De urmărit</b><ul>${d.atentie.map((a) => `<li>${esc(a)}</li>`).join("")}</ul></div>` : `<div class="notice">Nimic neobișnuit: cotele însumează 1/1 și nu sunt sarcini.</div>`}
+      ${im.obs ? `<p class="muted">${esc(im.obs)}</p>` : ""}
+      <h3>Proprietari</h3>${own.length ? cfEntries(own) : `<p class="muted">–</p>`}
+      ${other.length ? `<details><summary>Alte înscrieri în partea II (${other.length})</summary>${cfEntries(other)}</details>` : ""}
+      <h3>Sarcini</h3>${d.sarcini.length ? cfEntries(d.sarcini) : `<p class="muted">Nu sunt.</p>`}
+      ${d.teren.length ? `<h3>Teren</h3><div class="scroll"><table class="list"><thead><tr><th>Categorie</th><th>Intravilan</th><th>Suprafață (mp)</th><th>Tarla</th><th>Parcelă</th><th>Nr. topo</th><th>Observații</th></tr></thead><tbody>${d.teren.map((t) => `<tr><td>${esc(t.categorie)}</td><td>${esc(t.intravilan)}</td><td>${mp(t.mp)}</td><td>${esc(t.tarla)}</td><td>${esc(t.parcela)}</td><td>${esc(t.topo)}</td><td>${esc(t.obs)}</td></tr>`).join("")}</tbody></table></div>` : ""}
+      ${d.constructii.length ? `<h3>Construcții</h3><div class="scroll"><table class="list"><thead><tr><th>Număr</th><th>Destinație</th><th>Suprafață (mp)</th><th>Situație juridică</th><th>Observații</th></tr></thead><tbody>${d.constructii.map((t) => `<tr><td>${esc(t.numar)}</td><td>${esc(t.destinatie)}</td><td>${mp(t.mp)}</td><td>${esc(t.situatie)}</td><td>${esc(t.obs)}</td></tr>`).join("")}</tbody></table></div>` : ""}
+      ${d.segmente.length ? `<details><summary>Laturi (${d.segmente.length})</summary><p>${d.segmente.map((x) => `${esc(x.a)}–${esc(x.b)}: ${num(x.m, 3)} m`).join(" · ")}</p></details>` : ""}</article>`;
+  };
+  $("#cfOut").innerHTML = `${F.busy ? `<div class="notice">Se citesc ${F.busy === 1 ? "un extras" : F.busy + " extrase"}…</div>` : ""}
+    ${F.items.length ? `<div class="acts cfbar"><button class="primary" data-cf="xlsx">Descarcă Excel (${F.items.length === 1 ? "un extras" : F.items.length + " extrase"})</button><button data-cf="clear">Golește lista</button><span class="muted">Verifică datele cu extrasul înainte să le folosești în lucrare.</span></div>` : ""}${F.items.map(card).join("")}`;
+}
+$("#cfOut").addEventListener("click", async (e) => {
+  const x = e.target.dataset.cf, d = F.items[e.target.dataset.i]; if (!x) return;
+  if (x === "rm") { F.items.splice(+e.target.dataset.i, 1); cfShow(); }
+  if (x === "clear") { F.items = []; cfShow(); }
+  if (x === "copy") copy([`CF ${d.cf} ${d.uat}, nr. cadastral ${d.imobil[0].cad}`, d.adresa, `Suprafață: ${mp(d.imobil[0].suprafata.mp)} mp, ${d.fel} ${d.zona}`,
+    "Proprietari: " + d.proprietari.filter((p) => p.tip === "proprietate" && !p.teren_apartament).map((p) => `${p.persoane.map((q) => q.nume + (q.cota ? ` (${q.cota})` : "")).join(", ")} – ${p.cota}`).join("; "),
+    "Sarcini: " + (d.sarcini.map((p) => `${p.nr} ${kindRo[p.tip] || p.tip} ${p.valoare}`.trim()).join("; ") || "nu sunt")].join("\n"));
+  if (x === "xlsx") {
+    e.target.disabled = true;
+    const a = await fetch("/api/cf/xlsx", { method: "POST", headers: { "Content-Type": "application/json", "x-hub-request": "1" }, body: JSON.stringify({ items: F.items }) });
+    if (a.ok) saveBlob(await a.blob(), F.items.length === 1 ? `Extras CF ${F.items[0].cf}.xlsx` : "Extrase CF.xlsx"); else toast((await a.json().catch(() => ({}))).detail || "Excelul nu a putut fi făcut.", true);
+    e.target.disabled = false;
+  }
+});
+$("#cfPick").addEventListener("click", () => $("#cfFile").click());
+$("#cfFile").addEventListener("change", (e) => { const l = [...e.target.files]; e.target.value = ""; cfRead(l); });
+$("#toolCf").addEventListener("dragover", (e) => { e.preventDefault(); $("#cfDrop").classList.add("over"); });
+$("#toolCf").addEventListener("dragleave", (e) => { if (!$("#toolCf").contains(e.relatedTarget)) $("#cfDrop").classList.remove("over"); });
+$("#toolCf").addEventListener("drop", (e) => { e.preventDefault(); $("#cfDrop").classList.remove("over"); cfRead([...e.dataTransfer.files]); });

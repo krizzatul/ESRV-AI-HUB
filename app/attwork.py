@@ -24,6 +24,13 @@ def _pages(src: Path, out: Path) -> dict:
     """PDF și imagini: textul paginilor și imaginile celor care trebuie văzute (scanate sau, la PDF-urile scurte, toate)."""
     from . import doctext
     pdf = src.suffix.lower() == ".pdf"
+    if pdf:
+        from . import extras
+        try:                                                     # extras de carte funciară: datele exacte, din tabele, în locul textului amestecat
+            _step("Verific documentul")
+            return {"pages": [[0, extras.summary(extras.read(src))]], "images": [], "note": "extras CF citit exact de program", "count": 1}
+        except Exception:  # noqa: BLE001 — orice alt PDF se citește obișnuit
+            pass
     doc = doctext.Pdf(src) if pdf else doctext.Picture(src)
     try:
         pages, scans, images = [], [], []

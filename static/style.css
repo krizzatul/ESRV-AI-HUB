@@ -329,3 +329,29 @@ button.link { border: 0; background: none; color: var(--brand); padding: 4px; }
 .side .views { grid-template-columns: 1.25fr 1.15fr 1fr; }
 .side .views button { font-size: 13px; }
 .side > .foot { margin-top: auto; }
+
+/* unelte: file și extrase CF */
+.tabs2 { display: flex; gap: 4px; }
+.tabs2 button { border-color: transparent; background: none; color: var(--muted); }
+.tabs2 button.on { background: #e8eff9; color: var(--brand); font-weight: 600; }
+.cf { max-width: 1180px; margin: 0 auto; padding: 20px; }
+.cf[hidden], .calc[hidden] { display: none; }
+.cf .drop { padding: 24px 20px; background: var(--card); }
+.cf .drop.over { border-color: var(--brand); background: #eef4fc; }
+.cf .drop button { margin: 8px 0; }
+.cfbar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 16px 0; }
+.cfc { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 18px 20px; margin: 14px 0; }
+.cfc h2 { margin: 0; font-size: 20px; }
+.cfc h3 { font-size: 15px; margin: 16px 0 4px; }
+.cfc .dhead p { margin: 2px 0 0; }
+.cfc .acts { display: flex; gap: 8px; }
+.cfc .big { display: flex; flex-wrap: wrap; gap: 10px 34px; margin: 14px 0; }
+.cfc .big > div { display: grid; gap: 1px; }
+.cfc .big b { font-size: 19px; font-variant-numeric: tabular-nums; }
+.cfc .big small, .cfc td small { color: var(--muted); }
+.cfc .scroll { overflow-x: auto; }
+.cfc td { vertical-align: top; }
+.cfc summary { cursor: pointer; color: var(--brand); font-size: 14px; }
+.cfc details > div { color: var(--muted); font-size: 13px; }
+.notice.warnl { background: #fff6e5; border-color: #f0d9a8; }
+.notice.warnl ul { margin: 4px 0 0; padding-left: 18px; }

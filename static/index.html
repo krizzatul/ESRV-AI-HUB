@@ -16,7 +16,7 @@
       <img src="/static/icon-192.png" alt="">
       <div><b>eSurvey AI Hub</b><span id="ver"></span></div>
     </div>
-    <div class="views"><button data-view="chat" class="on">Conversații</button><button data-view="docs">Documente</button><button data-view="calc">Calcule</button></div>
+    <div class="views"><button data-view="chat" class="on">Conversații</button><button data-view="docs">Documente</button><button data-view="calc">Unelte</button></div>
     <button class="new" id="newChat">＋ Conversație nouă</button>
     <nav class="list" id="chatList" aria-label="Conversații"></nav>
     <nav class="list" id="docNav" aria-label="Colecții" hidden></nav>
@@ -58,8 +58,8 @@
     <div class="msgs"><div class="docs" id="docs"></div></div>
   </main>
   <main class="main" id="calcView" hidden>
-    <div class="top"><button class="menu-btn" data-menu aria-label="Meniu">☰</button><b>Calcule topografice</b></div>
-    <div class="msgs"><div class="calc">
+    <div class="top"><button class="menu-btn" data-menu aria-label="Meniu">☰</button><div class="tabs2" role="tablist"><button role="tab" data-tool="calc" class="on">Coordonate</button><button role="tab" data-tool="cf">Extrase CF</button></div></div>
+    <div class="msgs"><div class="calc" id="toolCalc">
       <section>
         <label for="calcIn">Coordonate, câte un punct pe rând</label>
         <textarea id="calcIn" rows="14" spellcheck="false" placeholder="1  305123,456  789456,123&#10;2  305143,456  789456,123&#10;3  305143,456  789486,123&#10;4  305123,456  789486,123"></textarea>
@@ -67,6 +67,11 @@
         <p class="muted">Merg copiate din Excel, din AutoCAD sau dintr-un inventar: număr, X, Y și opțional Z. Merg și coordonate GPS (44.1413, 28.6233 sau 44°08'28.9" 28°37'24.1"). Calculele le face programul, nu modelul AI.</p>
       </section>
       <section id="calcOut" aria-live="polite"></section>
+    </div>
+    <div class="cf" id="toolCf" hidden>
+      <div class="drop" id="cfDrop"><b>Trage aici extrasele de carte funciară (PDF)</b><br>sau <button class="primary" id="cfPick">Alege fișiere</button><br><small>Extrase din ePay, eTerra sau de la ghișeu, nu scanate. Datele se citesc exact din tabele, fără model AI, și nu se păstrează pe server.</small>
+        <input type="file" id="cfFile" accept=".pdf" multiple hidden></div>
+      <div id="cfOut" aria-live="polite"></div>
     </div></div>
   </main>
 </div>

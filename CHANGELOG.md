@@ -1,5 +1,12 @@
 # Noutăți eSurvey AI Hub
 
+## 0.8.0 — extrase de carte funciară
+- **Unelte → Extrase CF:** tragi unul sau mai multe extrase PDF și primești imobilul, proprietarii cu cote, sarcinile, terenul, construcțiile și laturile. Toate se descarcă într-un singur Excel.
+- Lista „De urmărit” semnalează cote care nu însumează 1/1, suprafața din acte diferită de cea măsurată, ipoteci, interdicții, construcții fără acte, reglementări urbanistice și lipsa laturilor.
+- Datele se citesc exact din tabelele extrasului, fără model AI, și nu se păstrează pe server. Extrasele scanate nu pot fi citite aici.
+- Un extras atașat în chat ajunge la model cu datele deja citite corect.
+- „Calcule” se numește acum „Unelte”; calculele din coordonate sunt în prima filă.
+
 ## 0.7.0 — calcule topografice și șabloane
 - **Calcule** (meniul din stânga): suprafață, perimetru, distanțe și orientări în grade centezimale, din coordonate lipite sau din fișier. Rezultatul se descarcă pentru Excel sau ca DXF. Trecerea Stereo 70 ↔ GPS e orientativă (1,5–3 m).
 - **În chat:** când întrebarea conține o listă de coordonate, programul calculează exact și pune rezultatul înaintea răspunsului; modelul nu mai face el calculele.
