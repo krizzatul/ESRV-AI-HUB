@@ -360,6 +360,7 @@ def test_releveu_dxf_din_nor(user, tmp_path, shift):
     ms = doc.modelspace()
     assert {e.dxf.layer for e in ms} == {"Cladiri", "Hasura", "Usi-Ferestre", "PointCloud"}
     assert doc.layers.get("PointCloud").is_off() and not ms.query("TEXT MTEXT DIMENSION")
+    assert doc.dimstyles.get("Plan Releveu").dxf.dimlfac == 100 and doc.layout("Layout1").dxf_layout.dxf.paper_width == 210
     walls = list(ms.query('LWPOLYLINE[layer=="Cladiri"]'))
     assert walls and all(e.closed for e in walls)
     xy = np.array([c for e in walls for c in e.get_points("xy")])

@@ -1,5 +1,8 @@
 # Noutăți eSurvey AI Hub
 
+## 0.5.2 — releveul gata de cotat și de tipărit
+- DXF-ul conține stilul de cotare „Plan Releveu”, setat ca stil curent, și `Layout1` pe A4 pe lat, cu setările de tipărire din desenul-model.
+
 ## 0.5.1 — releveul după modelul eSurvey
 - Simbolurile de uși, ferestre și uși de garaj, culorile, grosimile de linie și formatul (AutoCAD 2004) sunt cele din releveul-model verificat.
 - Golurile se măsoară la zidărie: tocul, spaletul și foaia deschisă nu le mai îngustează.

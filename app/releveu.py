@@ -427,6 +427,15 @@ def _symbol(line, arc, w: Wall, o: dict) -> None:
             line((s, c), (e, c))
 
 
+# stilul de cotare „Plan Releveu” și foaia A4 din desenul-model al lui IGM: planul iese fără cote, dar gata de cotat și de tipărit
+_DIM = {"dimasz": 0.08, "dimexo": 0.625, "dimdli": 0.2, "dimexe": 1.25, "dimtxt": 2.5, "dimcen": 0.0, "dimlfac": 100.0, "dimgap": 0.05, "dimse1": 1, "dimse2": 1,
+        "dimtad": 1, "dimzin": 8, "dimazin": 3, "dimtofl": 1, "dimsoxd": 1, "dimdec": 0, "dimtdec": 0, "dimlunit": 2, "dimdsep": 44, "dimatfit": 2, "dimtih": 0,
+        "dimtoh": 0, "dimtxsty": "Standard"}
+_SHEET = {"plot_configuration_file": "KONICA MINOLTA C224", "paper_size": "ISO_A4_(210.00_x_297.00_MM)", "left_margin": 7.5, "bottom_margin": 20.0, "right_margin": 7.5,
+          "top_margin": 20.0, "paper_width": 210.0, "paper_height": 297.0, "plot_layout_flags": 688, "plot_rotation": 1, "plot_paper_units": 1, "plot_type": 5, "standard_scale_type": 16,
+          "scale_numerator": 1.0, "scale_denominator": 1.0, "current_style_sheet": "CAD.ctb", "limmin": (-20, -7.5), "limmax": (277, 202.5)}
+
+
 def dxf(res: dict, points, back, path: Path) -> None:
     """Straturile lui IGM: Cladiri, Hasura, Usi-Ferestre, PointCloud (oprit). back: (u, v) → coordonatele desenului."""
     import math
@@ -437,6 +446,9 @@ def dxf(res: dict, points, back, path: Path) -> None:
     for name, color, weight in (("Cladiri", 6, 25), ("Hasura", 8, 9), ("Usi-Ferestre", 1, 25), ("PointCloud", 252, 9)):
         doc.layers.add(name, color=color, lineweight=weight)
     doc.layers.get("PointCloud").off()
+    doc.dimstyles.add("Plan Releveu", dxfattribs=_DIM)
+    doc.header["$DIMSTYLE"] = "Plan Releveu"
+    doc.layout("Layout1").dxf_layout.update_dxf_attribs(_SHEET)
     ms = doc.modelspace()
     for q in points:
         ms.add_point(back(*q), dxfattribs={"layer": "PointCloud"})
