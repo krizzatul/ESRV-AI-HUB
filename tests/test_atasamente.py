@@ -344,7 +344,7 @@ def _garaj(seed=5):
 
 
 @pytest.mark.parametrize("shift", [(0, 0, 0), (790_000, 289_000, 40)])
-def test_releveu_dxf_din_nor(user, shift):
+def test_releveu_dxf_din_nor(user, tmp_path, shift):
     import ezdxf
     p = _garaj() + np.array(shift)
     a = ready(user, "Casa.xyz", ("\n".join("%.3f %.3f %.3f" % tuple(r) for r in p[::2])).encode())
@@ -354,7 +354,8 @@ def test_releveu_dxf_din_nor(user, shift):
     assert "parapet 0.9" in t or "parapet 0.88" in t
     r = user.get(f"/api/attach/{a['id']}/plan/0")
     assert r.status_code == 200 and "Casa%20releveu.dxf" in r.headers["content-disposition"] or "Casa releveu.dxf" in r.headers["content-disposition"]
-    doc = ezdxf.read(io.StringIO(r.content.decode("utf-8")))
+    (tmp_path / "r.dxf").write_bytes(r.content)
+    doc = ezdxf.readfile(tmp_path / "r.dxf")
     assert not doc.audit().errors
     ms = doc.modelspace()
     assert {e.dxf.layer for e in ms} == {"Cladiri", "Hasura", "Usi-Ferestre", "PointCloud"}
