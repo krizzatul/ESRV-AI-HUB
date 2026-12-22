@@ -124,6 +124,8 @@ def _result(aid: str) -> dict:
 def view(user: str, aid: str, full: bool = False) -> dict:
     r = _row(user, aid)
     out = {"id": aid, "name": r["name"], "kind": kind(r["ext"]), "size": r["size"], "status": r["status"], "note": r["note"], **progress.get(aid, {})}
+    if r["status"] == "gata" and r["ext"] in CLOUD:
+        out["plans"] = [p["title"] for p in _result(aid).get("plans", [])]
     if full and r["status"] == "gata":
         d = _result(aid)
         text = d.get("text") or "\n\n".join((f"Pagina {n}\n" if n else "") + t for n, t in d.get("pages", []) if t.strip())
@@ -145,6 +147,14 @@ def original(user: str, aid: str) -> tuple:
     if not p.is_file():
         raise NotFound("Fișierul original nu se mai păstrează pe server.")
     return p, r["name"]
+
+
+def plan(user: str, aid: str, n: int) -> tuple:
+    """Releveul DXF desenat din norul de puncte."""
+    r, pl = _row(user, aid), _result(aid).get("plans", [])
+    if not 0 <= n < len(pl):
+        raise NotFound("Releveul nu există.")
+    return _dir(aid) / pl[n]["file"], f"{Path(r['name']).stem} releveu{' ' + pl[n]['title'] if pl[n]['title'] else ''}.dxf"
 
 
 def _remove(aid: str, ext: str):

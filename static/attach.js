@@ -9,14 +9,15 @@ function attachReady() {
   return true;
 }
 function takeAttachments() {
-  const out = A.items.map((x) => ({ id: x.id, name: x.name, kind: x.kind }));
+  const out = A.items.map((x) => ({ id: x.id, name: x.name, kind: x.kind, ...(x.plans?.length ? { plans: x.plans.length } : {}) }));
   A.items = [];
   paintAtts();
   return out;
 }
 function sentAttHtml(m) {
-  return m.attachments?.length ? `<div class="sent">${m.attachments.map((a) => `<button data-att="${esc(a.id)}"><small>${esc(KIND[a.kind] || "fișier")}</small> ${esc(a.name)}</button>`).join("")}</div>` : "";
+  return m.attachments?.length ? `<div class="sent">${m.attachments.map((a) => `<button data-att="${esc(a.id)}"><small>${esc(KIND[a.kind] || "fișier")}</small> ${esc(a.name)}</button>${planLinks(a.id, a.plans)}`).join("")}</div>` : "";
 }
+const planLinks = (id, n) => Array.from({ length: Math.min(n || 0, 6) }, (_, i) => `<a class="btn dxf" href="/api/attach/${esc(id)}/plan/${i}">Releveu DXF${n > 1 ? `, nivelul ${i + 1}` : ""}</a>`).join("");
 
 function paintAtts() {
   const el = $("#atts");
@@ -24,7 +25,7 @@ function paintAtts() {
   el.innerHTML = A.items.map((x) => {
     const p = x.st === "up" ? x.pct : x.total ? Math.round((x.done / x.total) * 100) : null;
     const t = x.st === "up" ? `se încarcă ${x.pct}%` : x.st === "work" ? `${x.step || "la rând"}${p != null ? ` ${Math.min(p, 100)}%` : "…"}` : x.st === "bad" ? x.note.replace(`„${x.name}” `, "").replace(`„${x.name}”: `, "") : x.note || KIND[x.kind];
-    return `<div class="att ${x.st}"><button class="nm" data-open="${x.key}" ${x.st === "ok" ? "" : "disabled"} title="${esc(x.name)}">${esc(x.name)}</button><span>${esc(t)}</span>${p != null && x.st !== "ok" ? `<progress max="100" value="${p}"></progress>` : ""}<button class="rm" data-rm="${x.key}" aria-label="Scoate ${esc(x.name)}">×</button></div>`;
+    return `<div class="att ${x.st}"><button class="nm" data-open="${x.key}" ${x.st === "ok" ? "" : "disabled"} title="${esc(x.name)}">${esc(x.name)}</button><span>${esc(t)}</span>${x.st === "ok" ? planLinks(x.id, x.plans?.length) : ""}${p != null && x.st !== "ok" ? `<progress max="100" value="${p}"></progress>` : ""}<button class="rm" data-rm="${x.key}" aria-label="Scoate ${esc(x.name)}">×</button></div>`;
   }).join("");
 }
 
@@ -59,7 +60,7 @@ function pollAtts() {
     for (const x of A.items.filter((y) => y.st === "work")) {
       try {
         const d = await api("/api/attach/" + x.id);
-        Object.assign(x, { note: d.note, step: d.step, done: d.done, total: d.total });
+        Object.assign(x, { note: d.note, plans: d.plans, step: d.step, done: d.done, total: d.total });
         if (d.status === "gata") x.st = "ok";
         if (d.status === "eroare") x.st = "bad";
       } catch (e) { x.st = "bad"; x.note = e.message; }
@@ -87,7 +88,7 @@ async function showAttachment(id) {
   const m = modal(d.name, `<p class="muted" style="margin-top:0">${esc(KIND[d.kind])} · ${fmtSize(d.size)}${d.note ? " · " + esc(d.note) : ""}. Asta a citit programul din fișier și asta primește modelul.</p>
     ${(d.images || []).map((t, i) => `<figure><a href="/api/attach/${id}/image/${i}" target="_blank" rel="noopener"><img src="/api/attach/${id}/image/${i}" alt="${esc(t)}"></a><figcaption>${esc(t)}</figcaption></figure>`).join("")}
     ${d.text ? `<pre class="doctext">${esc(d.text)}</pre>` : ""}`,
-    `<button data-x="no">Închide</button>${d.original ? `<a class="btn" href="/api/attach/${id}/file">Descarcă originalul</a>` : ""}`, "wide");
+    `<button data-x="no">Închide</button>${planLinks(id, d.plans?.length)}${d.original ? `<a class="btn" href="/api/attach/${id}/file">Descarcă originalul</a>` : ""}`, "wide");
   m.addEventListener("click", (e) => { if (e.target.dataset.x === "no") m.remove(); });
 }
 

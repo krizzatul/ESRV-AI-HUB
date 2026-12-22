@@ -53,7 +53,7 @@ Nu redirecționa portul 8600 din router: Hub-ul e gândit doar pentru birou.
 
 - Se citesc în procesul separat `app.attwork`. Stau în dosarul documentelor, la `_atasamente`, și sunt vizibile doar celui care le-a încărcat.
 - **DWG:** instalează pe server [ODA File Converter](https://www.opendesign.com/guestfiles/oda_file_converter) (verifică dacă licența lui acoperă folosirea în firmă). Hub-ul îl caută în `Program Files\ODA`. DXF nu are nevoie de el.
-- Norii de puncte dau dimensiuni, niveluri și secțiuni; nu generează planul releveu.
+- Norii de puncte dau dimensiuni, niveluri, secțiuni și planul releveu în DXF (`app/releveu.py`), pentru clădiri cu pereți perpendiculari. Planul se verifică în AutoCAD peste stratul PointCloud.
 
 ## Securitate
 

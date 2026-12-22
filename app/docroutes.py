@@ -184,6 +184,12 @@ def api_attach_file(aid: str, s=Depends(require_user)):
     return FileResponse(p, media_type="application/octet-stream", filename=name, content_disposition_type="attachment")
 
 
+@router.get("/api/attach/{aid}/plan/{n}")
+def api_attach_plan(aid: str, n: int, s=Depends(require_user)):
+    p, name = _do(attach.plan, s["user"], aid, n)
+    return FileResponse(p, media_type="application/octet-stream", filename=name, content_disposition_type="attachment")
+
+
 @router.delete("/api/attach/{aid}")
 def api_attach_delete(aid: str, s=Depends(require_user)):
     _do(attach.delete, s["user"], aid)

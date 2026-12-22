@@ -40,7 +40,8 @@ def _clean_attachments(v) -> list[dict]:
     out = []
     for a in (v if isinstance(v, list) else [])[:10]:
         if isinstance(a, dict) and _ID_RE.match(str(a.get("id", ""))):
-            out.append({"id": a["id"], "name": str(a.get("name") or "")[:160], "kind": str(a.get("kind") or "")[:20]})
+            out.append({"id": a["id"], "name": str(a.get("name") or "")[:160], "kind": str(a.get("kind") or "")[:20],
+                        **({"plans": min(a["plans"], 6)} if isinstance(a.get("plans"), int) and a["plans"] > 0 else {})})
     return out
 
 

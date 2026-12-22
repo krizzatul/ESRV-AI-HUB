@@ -1,5 +1,12 @@
 # Noutăți eSurvey AI Hub
 
+## 0.5.0 — releveu DXF din nor de puncte
+- Din norul de puncte al unei clădiri atașat în chat, Hub-ul desenează planul releveu în DXF, câte unul pentru fiecare nivel. Se descarcă din butonul „Releveu DXF” de lângă fișier.
+- Straturi: Cladiri (pereți închiși), Hasura (gri plin), Usi-Ferestre, PointCloud (punctele secțiunii la 1,2 m, strat oprit). Fără cote, texte sau cartuș.
+- Ușile, ferestrele și ușile de garaj sunt citite din golurile pereților; sensul de deschidere e cel real când ușa a fost scanată deschisă.
+- Ce e dedus, nu văzut (grosimi, goluri nescanate jos), e scris în datele fișierului, ca listă de verificat.
+- Merge pe clădiri cu pereți perpendiculari. Pereții oblici sau curbi nu se desenează încă.
+
 ## 0.4.1 — nori de puncte citiți corect
 - Clădirile rotite în nor sunt aliniate pe direcția pereților înainte de măsurare și de imagini.
 - Pardoseala e găsită și când e aproape acoperită de obiecte; secțiunea orizontală se taie la 1,2 m peste ea, nu prin acoperiș.

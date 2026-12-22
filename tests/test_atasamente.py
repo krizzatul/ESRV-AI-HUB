@@ -143,7 +143,7 @@ def test_nor_de_puncte(user, ollama):
     t = a["text"]
     assert a["kind"] == "nor" and "400.001 puncte" in t and "Coordonatele sunt locale" in t
     assert "0.00 m, ~2" in t and "2.60 m (de la 0.00 la 2.60)" in t and "0.20 m (între 2.60 și 2.80)" in t
-    assert len(a["images"]) == 4 and "Secțiune orizontală" in a["images"][0]
+    assert len(a["images"]) == 6 and "Planul releveu" in a["images"][0] and "Secțiune orizontală" in a["images"][2]
     assert a["original"] is False and not list((docs.FILES_DIR / "_primire").glob("nor_*"))      # originalul nu se păstrează
     ask(user, "Ce înălțime are parterul?", a)
     assert len(ollama.last_chat["messages"][-1]["images"]) == 4
@@ -315,4 +315,58 @@ def test_garaj_rotit_cu_acoperis_inclinat(tmp_path):
     assert abs(floor) < 0.06
     wide = [float(d) for d in re.findall(r"([\d.]+) m \(de la", x)]
     assert any(abs(d - 5.4) < 0.04 for d in wide) and any(abs(d - 4.6) < 0.04 for d in wide) and any(abs(d - 0.25) < 0.04 for d in wide)
-    assert "peste pardoseală): se văd pereții" in r["images"][0]["title"]
+    assert "peste pardoseală): se văd pereții" in " ".join(i["title"] for i in r["images"])
+
+
+def _garaj(seed=5):
+    """Încăpere 5,4 × 4,6 m cu pereți de 0,25 m scanați pe ambele fețe, ușă, fereastră și un dulap, rotită cu 30°."""
+    rng, parts = np.random.default_rng(seed), []
+
+    def wall(k, c, s, e, holes=()):
+        n = int((e - s) * 2.7 * 9000)
+        a, z = rng.uniform(s, e, n), rng.uniform(0, 2.7, n)
+        for x0, x1, z0, z1 in holes:
+            ok = ~((a > x0) & (a < x1) & (z > z0) & (z < z1))
+            a, z = a[ok], z[ok]
+        q = np.full(len(a), float(c))
+        parts.append(np.column_stack([q, a, z] if k == 0 else [a, q, z]))
+    door, win = [(1.0, 1.9, 0, 2.1)], [(2.0, 3.2, 0.9, 2.1)]
+    for c, s, e in ((0, 0, 4.6), (-0.25, -0.25, 4.85), (5.4, 0, 4.6), (5.65, -0.25, 4.85)):
+        wall(0, c, s, e, win if c <= 0 else ())
+    for c, s, e in ((0, 0, 5.4), (-0.25, -0.25, 5.65), (4.6, 0, 5.4), (4.85, -0.25, 5.65)):
+        wall(1, c, s, e, door if c <= 0 else ())
+    parts.append(np.column_stack([rng.uniform(4.2, 5.3, 9000), np.full(9000, 4.0), rng.uniform(0, 1.8, 9000)]))       # fața unui dulap
+    for z in (0, 2.7):
+        parts.append(np.column_stack([rng.uniform(0, 5.4, 120_000), rng.uniform(0, 4.6, 120_000), np.full(120_000, z)]))
+    p = np.vstack(parts) + rng.normal(0, 0.004, (sum(map(len, parts)), 3))
+    t = np.radians(30)
+    return p @ np.array([[np.cos(t), np.sin(t), 0], [-np.sin(t), np.cos(t), 0], [0, 0, 1]])
+
+
+@pytest.mark.parametrize("shift", [(0, 0, 0), (790_000, 289_000, 40)])
+def test_releveu_dxf_din_nor(user, shift):
+    import ezdxf
+    p = _garaj() + np.array(shift)
+    a = ready(user, "Casa.xyz", ("\n".join("%.3f %.3f %.3f" % tuple(r) for r in p[::2])).encode())
+    t = a["text"]
+    assert a["plans"] == [""] and "24.8" in t
+    assert "ușă 0.9" in t or "ușă 0.88" in t
+    assert "parapet 0.9" in t or "parapet 0.88" in t
+    r = user.get(f"/api/attach/{a['id']}/plan/0")
+    assert r.status_code == 200 and "Casa%20releveu.dxf" in r.headers["content-disposition"] or "Casa releveu.dxf" in r.headers["content-disposition"]
+    doc = ezdxf.read(io.StringIO(r.content.decode("utf-8")))
+    assert not doc.audit().errors
+    ms = doc.modelspace()
+    assert {e.dxf.layer for e in ms} == {"Cladiri", "Hasura", "Usi-Ferestre", "PointCloud"}
+    assert doc.layers.get("PointCloud").is_off() and not ms.query("TEXT MTEXT DIMENSION")
+    walls = list(ms.query('LWPOLYLINE[layer=="Cladiri"]'))
+    assert walls and all(e.closed for e in walls)
+    xy = np.array([c for e in walls for c in e.get_points("xy")])
+    assert np.abs(xy - np.array(shift[:2])).max() < 20              # planul georeferențiat rămâne la locul lui
+    pts = np.array([tuple(e.dxf.location)[:2] for e in ms.query("POINT")])
+    d = np.sqrt(((xy[:, None] - pts[None, ::3]) ** 2).sum(2)).min(1)
+    assert np.median(d) < 0.05                                      # colțurile pereților cad pe punctele scanate
+    assert user.get(f"/api/attach/{a['id']}/plan/1").status_code == 404
+    from app import auth
+    auth.set_user("dan", "Parola-Test-12345", "")
+    assert _as("dan").get(f"/api/attach/{a['id']}/plan/0").status_code == 404

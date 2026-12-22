@@ -447,8 +447,24 @@ def analyse(src: Path, out: Path, step) -> dict:
                     if some:
                         txt.append(f"{what} pe direcția {nm}: " + "; ".join(f"{d - c:.2f} m (de la {c:.2f} la {d:.2f})" for c, d in some) + ".")
         txt.append("Cotele au precizie de ±2–3 cm și se confirmă pe secțiunea orizontală: o față poate fi și un dulap, iar pereții paraleli pot fi din încăperi diferite.")
-        txt.append("Din aceste date se pot da măsurători și descrieri; planul releveu în DXF nu se poate desena din chat. Nu inventa coordonate de pereți, uși sau ferestre.")
-    images = []
+    images, plans = [], []
+    if inside and len(w) >= 100:
+        from . import releveu
+        floors = [floor] + [z2 for (z1, _), (z2, _) in zip(lv, lv[1:]) if z2 - z1 < 0.6 and z1 > floor + 1.8]
+        far = bool(org.any())                                   # georeferențiat: planul rămâne în coordonatele lui; altfel e drept, pe direcția pereților
+
+        def back(u, v):
+            return tuple(np.array([u, v]) @ turn.T + org[:2]) if far else (u, v)
+        try:
+            plans, images, more = releveu.make(q, floors, back, out, step)
+            txt.append(more)
+            if plans:
+                txt.append("Dacă ți se cere releveul, spune că DXF-ul e gata și de unde se descarcă, apoi dă datele de mai sus. Nu inventa coordonate de pereți, uși sau ferestre.")
+        except Exception:  # noqa: BLE001 — măsurătorile rămân bune și fără plan
+            import sys
+            import traceback
+            traceback.print_exc(file=sys.stderr)
+            txt.append("Planul releveu nu a putut fi desenat din acest nor.")
     if inside:
         cut = floor + 1.2
         s = q[np.abs(q[:, 2] - cut) < 0.06]
@@ -468,4 +484,4 @@ def analyse(src: Path, out: Path, step) -> dict:
     _canvas(r, cell, lo2[0], lo2[1], out / "4.jpg", (mean - lo2[2]) / max(dim[2], 1e-6))
     images.append({"file": "4.jpg", "title": f"Vedere de sus, colorată după înălțimea medie (violet = {a[2]:.1f} m, galben = {b[2]:.1f} m)"})
     txt.append("Imagini: " + "; ".join(f"{i + 1}) {x['title']}" for i, x in enumerate(images)) + ".")
-    return {"text": "\n".join(txt), "images": images, "note": ""}
+    return {"text": "\n".join(txt), "images": images, "plans": plans, "note": ""}

@@ -256,6 +256,7 @@ a.btn.primary { background: var(--brand); border-color: var(--brand); color: #ff
 .att.ok { border-color: #b8dcc7; }
 .sent { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
 .sent button { font-size: 13px; padding: 5px 11px; max-width: 320px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+a.btn.dxf { padding: 4px 10px; font-size: 13px; line-height: 1.4; border-color: var(--brand); color: var(--brand); white-space: nowrap; flex: none; }
 .sent small { color: var(--brand); }
 .step { color: var(--muted); font-size: 14px; }
 #chatView.over .msgs { outline: 3px dashed var(--brand); outline-offset: -10px; background: #eef4fb; }
