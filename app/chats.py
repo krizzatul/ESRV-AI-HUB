@@ -31,6 +31,9 @@ def _clean_messages(msgs) -> list[dict]:
         src = _clean_sources(m.get("sources"))
         if src:
             item["sources"] = src
+        for k, lim in (("error", 500), ("stats", 500)):
+            if m.get(k) and m["role"] == "assistant":
+                item[k] = str(m[k])[:lim]
         out.append(item)
     return out
 
@@ -62,7 +65,7 @@ def _clean_sources(src) -> list[dict]:
 
 def list_chats(user: str) -> list[dict]:
     data = read_json(_file(user), {})
-    rows = [{"id": k, "title": v.get("title", ""), "updated": v.get("updated", 0), "model": v.get("model", "")}
+    rows = [{"id": k, "title": v.get("title", ""), "updated": v.get("updated", 0), "model": v.get("model", ""), "unread": bool(v.get("unread"))}
             for k, v in data.items()]
     return sorted(rows, key=lambda r: -r["updated"])
 
@@ -73,11 +76,83 @@ def get_chat(user: str, cid: str) -> dict:
     c = read_json(_file(user), {}).get(cid)
     if not c:
         raise ValueError("Conversația nu există.")
+    if c.pop("unread", None):
+        seen(user, cid)
     return {"id": cid, **c}
 
 
+def seen(user: str, cid: str):
+    def fn(data: dict):
+        if cid in data:
+            data[cid].pop("unread", None)
+        return data
+
+    update_json(_file(user), {}, fn)
+
+
+def new_id() -> str:
+    return secrets.token_hex(6)
+
+
+def ask(user: str, cid: str, msg: dict | None, model: str, collections, save: bool = True) -> dict:
+    """Pune întrebarea în conversație (creată dacă e nouă) și o întoarce. msg=None: se cere din nou răspunsul la ultima întrebare.
+    save=False: doar arată cum ar fi, ca întrebarea să fie verificată înainte de a fi scrisă."""
+    if not _ID_RE.match(cid or ""):
+        raise ValueError("Conversație invalidă.")
+    out: dict = {}
+
+    def fn(data: dict):
+        c = data.get(cid) or {"title": "", "messages": []}
+        msgs = list(c.get("messages", []))
+        if msg is None:
+            if msgs and msgs[-1]["role"] == "assistant" and not msgs[-1].get("content"):
+                msgs.pop()
+            if not msgs or msgs[-1]["role"] != "user":
+                raise ValueError("Nu e nicio întrebare fără răspuns.")
+        else:
+            msgs += _clean_messages([{**msg, "role": "user"}])
+        out.update(c, id=cid, model=model[:200], messages=msgs[-MAX_MESSAGES:], updated=time.time(),
+                   title=c.get("title") or msgs[0]["content"].strip().split("\n")[0][:80] or "Conversație nouă",
+                   collections=[str(x) for x in (collections if isinstance(collections, list) else [])[:20] if _ID_RE.match(str(x))])
+        out.pop("unread", None)
+        data[cid] = {k: v for k, v in out.items() if k != "id"}
+        return _trim(data)
+
+    if save:
+        update_json(_file(user), {}, fn)
+    else:
+        fn(read_json(_file(user), {}))
+    return out
+
+
+def exists(user: str, cid: str) -> bool:
+    return cid in read_json(_file(user), {})
+
+
+def add_answer(user: str, cid: str, answer: dict, unread: bool):
+    """Răspunsul terminat. O conversație ștearsă între timp nu e creată din nou."""
+    item = _clean_messages([answer])
+
+    def fn(data: dict):
+        if cid in data:
+            c = data[cid]
+            c["messages"] = (c.get("messages", []) + item)[-MAX_MESSAGES:]
+            c["updated"] = time.time()
+            if unread:
+                c["unread"] = True
+        return data
+
+    update_json(_file(user), {}, fn)
+
+
+def _trim(data: dict) -> dict:
+    for k in sorted(data, key=lambda k: data[k].get("updated", 0))[: max(0, len(data) - MAX_CHATS)]:      # păstrăm cele mai recente
+        data.pop(k)
+    return data
+
+
 def save_chat(user: str, chat: dict) -> dict:
-    cid = chat.get("id") or secrets.token_hex(6)
+    cid = chat.get("id") or new_id()
     if not _ID_RE.match(cid):
         raise ValueError("Conversație invalidă.")
     msgs = _clean_messages(chat.get("messages"))
@@ -89,10 +164,7 @@ def save_chat(user: str, chat: dict) -> dict:
 
     def fn(data: dict):
         data[cid] = item
-        if len(data) > MAX_CHATS:      # păstrăm cele mai recente
-            for k in sorted(data, key=lambda k: data[k].get("updated", 0))[: len(data) - MAX_CHATS]:
-                data.pop(k)
-        return data
+        return _trim(data)
 
     update_json(_file(user), {}, fn)
     return {"id": cid, "title": title}

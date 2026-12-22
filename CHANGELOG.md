@@ -1,5 +1,13 @@
 # Noutăți eSurvey AI Hub
 
+## 0.9.0 — răspunsul continuă pe server
+- Răspunsul se scrie și se salvează pe server chiar dacă închizi pagina, se blochează telefonul sau pică netul. La revenire se deschide conversația cu răspunsul așteptat.
+- Dacă legătura se întrerupe, pagina se reconectează singură și continuă de unde a rămas.
+- O întrebare pusă de pe telefon se vede și pe calculator, cu răspunsul în curs. Răspunsurile terminate cât nu te uitai au semn verde în listă.
+- „Oprește” oprește imediat și modelul, chiar dacă încă se încarcă în placa video.
+- Dacă trimiterea nu reușește, întrebarea și fișierele revin în casetă. Un răspuns oprit sau pierdut la repornirea Hub-ului se poate cere din nou cu un buton.
+- Limite: cel mult 5 răspunsuri în lucru de persoană și o oră pentru un răspuns.
+
 ## 0.8.0 — extrase de carte funciară
 - **Unelte → Extrase CF:** tragi unul sau mai multe extrase PDF și primești imobilul, proprietarii cu cote, sarcinile, terenul, construcțiile și laturile. Toate se descarcă într-un singur Excel.
 - Lista „De urmărit” semnalează cote care nu însumează 1/1, suprafața din acte diferită de cea măsurată, ipoteci, interdicții, construcții fără acte, reglementări urbanistice și lipsa laturilor.

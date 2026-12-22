@@ -12,7 +12,7 @@ serverul BLADE, alături de Server Manager, și folosește modelele AI locale di
 
 - **Chat** cu modelele din Ollama, cu răspuns în timp real, raționamentul modelelor care „gândesc” într-un bloc separat,
   tabele și cod formatate, oprirea generării.
-- **Conversații salvate** pe server, separat pentru fiecare utilizator.
+- **Conversații salvate** pe server, separat pentru fiecare utilizator. Răspunsul continuă pe server și cu pagina închisă.
 - **Conturi proprii**, separate de cele ale Server Manager: parolă (minim 12 caractere), roluri *administrator* și
   *utilizator*. **2FA obligatoriu pentru administratori**, opțional pentru utilizatori (îl activează singuri din „Cont”).
 - **Setări** (doar administratori): modelul implicit, memoria de lucru (contextul) și instrucțiunile pentru model.

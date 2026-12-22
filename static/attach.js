@@ -9,10 +9,12 @@ function attachReady() {
 }
 function takeAttachments() {
   const out = A.items.map((x) => ({ id: x.id, name: x.name, kind: x.kind, ...(x.plans?.length ? { plans: x.plans.length } : {}) }));
+  A.taken = A.items;
   A.items = [];
   paintAtts();
   return out;
 }
+function putAttachments(files) { if (files.length && !A.items.length) { A.items = A.taken; paintAtts(); } }      // trimiterea nu a reușit
 function sentAttHtml(m) {
   return m.attachments?.length ? `<div class="sent">${m.attachments.map((a) => `<button data-att="${esc(a.id)}"><small>${esc(KIND[a.kind] || "fișier")}</small> ${esc(a.name)}</button>${planLinks(a.id, a.plans)}`).join("")}</div>` : "";
 }

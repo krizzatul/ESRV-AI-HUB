@@ -4,8 +4,10 @@ Ollama e instalat și administrat de Server Manager (instalare, placa video, rep
 listează modelele și trimite conversațiile. Ollama ascultă numai pe 127.0.0.1, deci Hub-ul trebuie să ruleze pe
 același server; adresa e verificată să fie locală, ca Hub-ul să nu poată fi îndreptat spre un server străin.
 """
+import http.client
 import json
 import re
+import socket
 import threading
 import urllib.error
 import urllib.parse
@@ -149,17 +151,53 @@ def fit_history(msgs: list[dict], num_ctx: int, reserve: int = 3000) -> tuple[li
     return system + kept, len(rest) - len(kept)
 
 
-def chat_stream(body: dict, first: dict | None = None):
+class Link:
+    """Legătura unui răspuns cu Ollama, care poate fi tăiată din alt fir, chiar și cât modelul încă se încarcă."""
+    def __init__(self):
+        self.sock, self.closed = None, False
+
+    def open(self, path: str, body: dict, timeout: int):
+        u = urllib.parse.urlparse(base_url())
+        cls = http.client.HTTPSConnection if u.scheme == "https" else http.client.HTTPConnection
+        con = cls(u.hostname, u.port, timeout=timeout)
+        con.connect()
+        self.sock = con.sock
+        if self.closed:
+            self.close()
+        con.request("POST", u.path + path, json.dumps(body).encode(), {"Content-Type": "application/json", "Connection": "close"})
+        return con.getresponse()
+
+    def close(self):
+        self.closed = True
+        try:
+            if self.sock:
+                self.sock.shutdown(socket.SHUT_RDWR)
+        except OSError:
+            pass
+
+
+def chat_stream(body: dict, first: dict | None = None, link: Link | None = None):
     """Generator NDJSON pentru browser: {"type": "meta"|"thinking"|"delta"|"done"|"error", ...}."""
     def line(obj):
         return json.dumps(obj, ensure_ascii=False) + "\n"
 
     if first:
         yield line({"type": "meta", **first})
+    link = link or Link()
     for attempt in (1, 2):
         try:
             done = False
-            with _req("/api/chat", body, timeout=600) as r:
+            with link.open("/api/chat", body, timeout=600) as r:
+                if r.status >= 400:
+                    try:
+                        msg = json.loads(r.read()).get("error") or f"Ollama a răspuns cu eroarea {r.status}."
+                    except ValueError:
+                        msg = f"Ollama a răspuns cu eroarea {r.status}."
+                    if attempt == 1 and "think" in body and "think" in msg.lower():
+                        body = {k: v for k, v in body.items() if k != "think"}     # modelul nu știe „gândire”
+                        continue
+                    yield line({"type": "error", "message": msg})
+                    return
                 for raw in r:
                     try:
                         d = json.loads(raw)
@@ -182,16 +220,6 @@ def chat_stream(body: dict, first: dict | None = None):
                 yield line({"type": "error", "message": "Ollama a închis răspunsul înainte de final (posibil lipsă de "
                                                        "memorie pe placa video). Vezi jurnalul în Server Manager → AI."})
             return
-        except urllib.error.HTTPError as e:
-            try:
-                msg = json.loads(e.read()).get("error") or str(e)
-            except Exception:
-                msg = str(e)
-            if attempt == 1 and "think" in body and "think" in msg.lower():
-                body = {k: v for k, v in body.items() if k != "think"}     # modelul nu știe „gândire”
-                continue
-            yield line({"type": "error", "message": msg})
-            return
-        except (urllib.error.URLError, OSError, OllamaError) as e:
+        except (http.client.HTTPException, OSError, OllamaError) as e:
             yield line({"type": "error", "message": "Ollama nu răspunde: " + str(e)[:200]})
             return

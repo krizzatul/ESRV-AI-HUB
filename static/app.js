@@ -48,7 +48,6 @@ S.live = new Set();
 S.unread = new Set();
 Object.defineProperty(S, "busy", { get: () => !!S.chat.run });
 const liveChat = (id) => [...S.live].find((c) => c.id === id);
-window.addEventListener("beforeunload", (e) => { if (S.live.size) e.preventDefault(); });      // închiderea paginii oprește răspunsul
 
 // ------------------------------------------------------------ pornire
 async function start() {
@@ -62,7 +61,10 @@ async function start() {
   if (S.me.needs_2fa_setup) return setup2fa(true);
   showPrevious();
   await Promise.all([loadModels(), loadChats(), loadCollections(), loadTemplates()]);
-  renderChat();
+  let wait = ""; try { wait = localStorage.getItem("hub_wait") || ""; } catch { /* */ }
+  remember("");
+  if (wait && S.chats.some((c) => c.id === wait)) await openChat(wait); else renderChat();
+  if (S.busy) remember(wait);
   $("#input").focus();
 }
 
@@ -107,7 +109,11 @@ $("#think").addEventListener("change", () => localStorage.setItem("hub_think", $
 
 // ------------------------------------------------------------ lista conversațiilor
 async function loadChats() {
-  try { S.chats = await api("/api/chats"); } catch (e) { toast(e.message, true); S.chats = []; }
+  try { S.chats = await api("/api/chats"); } catch (e) { if (!document.hidden) toast(e.message, true); return; }
+  for (const c of S.chats) {
+    if (c.unread && c.id !== S.chat.id) S.unread.add(c.id);
+    if (c.live && !liveChat(c.id)) attachLive(c.id);
+  }
   renderList();
 }
 
@@ -138,7 +144,7 @@ $("#chatList").addEventListener("click", async (e) => {
     e.stopPropagation();
     const run = liveChat(del.dataset.del);
     if (!confirm(run ? "În conversație se scrie un răspuns. O oprești și o ștergi?" : "Ștergi conversația?")) return;
-    if (run) { run.gone = true; run.run?.abort(); await run.saving; }
+    if (run) { run.gone = true; run.run?.drop(); }
     try { await api("/api/chats/" + del.dataset.del, { method: "DELETE" }); } catch (err) { return toast(err.message, true); }
     if (S.chat.id === del.dataset.del) newChat();
     return loadChats();
@@ -153,7 +159,11 @@ async function openChat(id) {
   if (!chat) {
     let c; try { c = await api("/api/chats/" + id); } catch (err) { return toast(err.message, true); }
     if (turn !== S.turn) return;
-    chat = liveChat(id) || { id: c.id, title: c.title, model: c.model, messages: c.messages || [], collections: c.collections || [] };
+    chat = liveChat(id);
+    if (!chat) {
+      chat = { id: c.id, title: c.title, model: c.model, messages: c.messages || [], collections: c.collections || [] };
+      if (c.live && chat.messages[chat.messages.length - 1]?.role === "user") follow(chat, begin(chat, c.model, ""), null);
+    }
   }
   showChat(chat);
 }
@@ -184,7 +194,7 @@ function msgHtml(m, i) {
   const err = m.error ? `<div class="err">${esc(m.error)}</div>` : "";
   const meta = [m.model ? esc(m.model) : "", m.stats || ""].filter(Boolean).join(" · ");
   return `<div class="msg assistant" data-i="${i}">${think}${m.step ? `<div class="step">${esc(m.step)}…</div>` : ""}<div class="bubble ${m.pending ? "typing" : ""}">${citeLinks(window.renderMarkdown(m.content), m.sources, i)}</div>${err}${m.pending ? "" : sourcesHtml(m, i)}` +
-    `<div class="meta">${meta ? `<span>${meta}</span>` : ""}${m.content && !m.pending ? `<button data-copy="${i}">Copiază răspunsul</button>` : ""}</div></div>`;
+    `<div class="meta">${meta ? `<span>${meta}</span>` : ""}${m.content && !m.pending ? `<button data-copy="${i}">Copiază răspunsul</button>` : ""}${!m.content && m.error && i === S.chat.messages.length - 1 ? "<button data-retry>Cere din nou răspunsul</button>" : ""}</div></div>`;
 }
 
 function renderChat() {
@@ -197,7 +207,8 @@ function renderChat() {
       <p><button class="link" data-tpl="all">Toate șabloanele de întrebări</button></p></div>`;
     return;
   }
-  inner.innerHTML = S.chat.messages.map(msgHtml).join("");
+  const last = S.chat.messages[S.chat.messages.length - 1];
+  inner.innerHTML = S.chat.messages.map(msgHtml).join("") + (last.role === "user" ? '<div class="msg assistant"><div class="err">Întrebarea a rămas fără răspuns (Hub-ul a fost repornit între timp).</div><div class="meta"><button data-retry>Cere răspunsul</button></div></div>' : "");
   scrollDown(true);
 }
 
@@ -221,6 +232,7 @@ $("#inner").addEventListener("click", (e) => {
   if (src) { const [mi, n] = src.dataset.src.split("-").map(Number); return showSource(S.chat.messages[mi].sources.find((x) => x.n === n)); }
   const cp = e.target.closest("[data-copy]");
   if (cp) return copy(S.chat.messages[+cp.dataset.copy].content);
+  if (e.target.closest("[data-retry]")) return retry();
   const cb = e.target.closest("pre .copy");
   if (cb) return copy(cb.parentElement.querySelector("code").textContent);
 });
@@ -245,104 +257,177 @@ function showBusy() {
   $("#model").disabled = b;
 }
 
+// Răspunsul se scrie pe server; pagina îl urmărește. Dacă legătura cade, urmărirea se reia de unde a rămas (chat.run.at).
 async function send() {
   const text = input.value.trim();
-  const model = $("#model").value;
   if (!text || S.busy) return;
-  if (!model) return toast("Nu e niciun model disponibil.", true);
+  if (!$("#model").value) return toast("Nu e niciun model disponibil.", true);
   if (!attachReady()) return;
-  const files = takeAttachments();
+  const chat = S.chat, files = takeAttachments();
   input.value = "";
   autosize();
-  const chat = S.chat;
-  const history = chat.messages.filter((m) => !m.error || m.content).map((m) => ({ role: m.role, content: m.content, attachments: m.attachments }));
   chat.messages.push({ role: "user", content: text, ...(files.length ? { attachments: files } : {}) });
-  const ans = { role: "assistant", content: "", thinking: "", model, pending: true };
-  if (S.live.size) ans.step = "Așteaptă la rând: modelul răspunde în altă conversație";
-  chat.messages.push(ans);
-  const ctrl = new AbortController();
-  chat.run = ctrl;
-  chat.model = model;
-  S.live.add(chat);
-  renderChat();
-  showBusy();
-  const body = { model, messages: [...history, { role: "user", content: text, attachments: files }] };
-  if (chat.collections.length) body.collections = chat.collections;
-  if (!$("#thinkWrap").hidden) body.think = $("#think").checked;
-  save(chat);                                         // întrebarea intră imediat în listă, ca să te poți întoarce la ea
-  let frame = 0;
-  const paint = () => { if (!frame) frame = requestAnimationFrame(() => { frame = 0; updateLast(chat); }); };
-  try {
-    const r = await fetch("/api/chat", {
-      method: "POST", signal: ctrl.signal,
-      headers: { "Content-Type": "application/json", "x-hub-request": "1" },
-      body: JSON.stringify(body),
-    });
-    if (r.status === 401) { location.href = "/login"; return; }
-    if (!r.ok) { const d = await r.json().catch(() => ({})); throw new Error(d.detail || `Eroare ${r.status}`); }
-    const reader = r.body.getReader();
-    const dec = new TextDecoder();
-    let buf = "";
-    for (;;) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      buf += dec.decode(value, { stream: true });
-      let nl;
-      while ((nl = buf.indexOf("\n")) >= 0) {
-        const line = buf.slice(0, nl).trim();
-        buf = buf.slice(nl + 1);
-        if (!line) continue;
-        let ev;
-        try { ev = JSON.parse(line); } catch { continue; }
-        if (ev.type !== "status" && ev.type !== "meta") ans.step = "";
-        if (ev.type === "delta") ans.content += ev.content;
-        else if (ev.type === "thinking") ans.thinking += ev.content;
-        else if (ev.type === "status") ans.step = ev.text;
-        else if (ev.type === "error") ans.error = ev.message;
-        else if (ev.type === "meta") {
-          if (ev.sources) ans.sources = ev.sources;
-          ans.note = [ev.note, ev.trimmed ? `${ev.trimmed} mesaje vechi nu au mai încăput în memoria modelului` : ""].filter(Boolean).join(" · ");
-        }
-        else if (ev.type === "done") {
-          ans.stats = [ev.seconds ? `${ev.tokens} tokeni în ${ev.seconds} s` : "", ev.reason === "length" ? "răspuns tăiat (limita de lungime)" : ""]
-            .filter(Boolean).join(" · ");
-        }
-        paint();
-      }
-    }
-  } catch (e) {
-    ans.error = e.name === "AbortError" ? "Oprit." : e.message;
-  } finally {
-    if (frame) cancelAnimationFrame(frame);
-    ans.pending = false;
-    ans.step = "";
-    if (ans.note) ans.stats = [ans.stats, ans.note].filter(Boolean).join(" · ");
-    if (!ans.content && !ans.error) ans.error = "Modelul nu a trimis niciun răspuns.";
-    chat.run = null;
-    S.live.delete(chat);
-    const here = chat === S.chat && !$("#chatView").hidden;
-    if (chat === S.chat) { showBusy(); updateLast(chat); }
-    await save(chat);
-    if (here) { if (document.activeElement === document.body) input.focus(); }
-    else if (!chat.gone && chat !== S.chat) { S.unread.add(chat.id); renderList(); toast(`${ans.error && !ans.content ? "Răspuns oprit" : "Răspuns gata"}: ${chat.title}`); }
-  }
+  if (await answer(chat, { content: text, attachments: files })) return;
+  chat.messages.pop();                                // cererea nu a fost primită: întrebarea se întoarce în casetă
+  if (chat === S.chat) { renderChat(); if (!input.value) { input.value = text; autosize(); putAttachments(files); } }
 }
 
-// Salvările aceleiași conversații merg pe rând: a doua are nevoie de numărul primit la prima.
-function save(chat) {
-  chat.saving = (chat.saving || Promise.resolve()).then(async () => {
-    if (chat.gone) return;
-    try {
-      const msgs = chat.messages.filter((m) => !m.pending).map((m) => ({ role: m.role, content: m.content, thinking: m.thinking || undefined, model: m.model, sources: m.sources, attachments: m.attachments }));
-      const r = await post("/api/chats", { id: chat.id, title: chat.title, model: chat.model, messages: msgs, collections: chat.collections });
-      const isNew = !chat.id;
-      chat.id = r.id;
-      chat.title = r.title;
-      if (isNew || S.chats[0]?.id !== r.id) await loadChats(); else renderList();
-    } catch (e) { toast("Conversația nu a putut fi salvată: " + e.message, true); }
-  });
-  return chat.saving;
+function retry() {
+  const m = S.chat.messages;
+  if (S.busy || !$("#model").value) return;
+  if (m[m.length - 1]?.role === "assistant" && !m[m.length - 1].content) m.pop();
+  answer(S.chat, { retry: true });
 }
+
+async function answer(chat, ask) {
+  const model = $("#model").value;
+  const step = S.live.size ? "Așteaptă la rând: modelul răspunde în altă conversație" : chat.collections.length ? "Caut în documente" : "";
+  const run = begin(chat, model, step);
+  const body = { chat: chat.id, model, collections: chat.collections, ...ask };
+  if (!$("#thinkWrap").hidden) body.think = $("#think").checked;
+  chat.model = model;
+  renderChat();
+  showBusy();
+  let r;
+  try {
+    r = await fetch("/api/chat", { method: "POST", headers: { "Content-Type": "application/json", "x-hub-request": "1" }, body: JSON.stringify(body) });
+    if (r.status === 401) { location.href = "/login"; return true; }
+    if (!r.ok) { const d = await r.json().catch(() => ({})); throw new Error(d.detail || `Eroare ${r.status}`); }
+  } catch (e) {
+    chat.messages.pop();
+    chat.run = null;
+    S.live.delete(chat);
+    if (chat === S.chat) { showBusy(); renderChat(); }
+    toast(e instanceof TypeError ? "Nu am legătură cu serverul. Încearcă din nou." : e.message, true);
+    loadChats();
+    return false;
+  }
+  follow(chat, run, r);
+  return true;
+}
+
+function begin(chat, model, step) {
+  const ans = { role: "assistant", content: "", thinking: "", model, pending: true, step };
+  chat.messages.push(ans);
+  const run = chat.run = {
+    ans, at: 0, ended: false, cut: null, wake: null, stopping: false,
+    drop() { this.ended = true; this.cut?.(); this.wake?.(); },
+    abort() { if (!chat.id) { this.stopping = true; return; } post(`/api/chats/${chat.id}/stop`, {}).catch((e) => toast("Nu am putut opri răspunsul: " + e.message, true)); },
+  };
+  S.live.add(chat);
+  return run;
+}
+
+// Un răspuns început pe alt dispozitiv sau înainte de închiderea paginii.
+async function attachLive(id) {
+  if (liveChat(id) || [...S.live].some((c) => !c.id)) return null;
+  let c; try { c = await api("/api/chats/" + id); } catch { return null; }
+  if (liveChat(id)) return liveChat(id);
+  const chat = S.chat.id === id ? S.chat : {};
+  Object.assign(chat, { id: c.id, title: c.title, model: c.model, messages: c.messages, collections: c.collections || [] });
+  if (c.live && c.messages[c.messages.length - 1]?.role === "user") follow(chat, begin(chat, c.model, ""), null);
+  if (chat === S.chat) { showBusy(); renderChat(); }
+  renderList();
+  return chat;
+}
+
+function onEvent(chat, run, ev) {
+  const ans = run.ans;
+  if (ev.type === "ping") return;
+  run.at++;
+  if (ev.type !== "status" && ev.type !== "meta" && ev.type !== "job") ans.step = "";
+  if (ev.type === "delta") ans.content += ev.content;
+  else if (ev.type === "thinking") ans.thinking += ev.content;
+  else if (ev.type === "status") ans.step = ev.text;
+  else if (ev.type === "error") ans.error = ev.message;
+  else if (ev.type === "meta") { if (ev.sources) ans.sources = ev.sources; ans.step = ""; }
+  else if (ev.type === "job") {
+    const isNew = !chat.id;
+    chat.id = ev.chat;
+    chat.title = ev.title;
+    if (chat.messages.length !== ev.n + 1) run.stale = true;       // conversația a fost continuată și în altă parte
+    if (isNew || S.chats[0]?.id !== chat.id) loadChats(); else renderList();
+    if (chat === S.chat) remember(chat.id);
+    if (run.stopping) run.abort();
+  }
+  else if (ev.type === "end") { ans.stats = ev.stats; ans.error = ev.error; run.ended = true; }
+}
+
+async function readStream(chat, run, r, paint) {
+  const reader = r.body.getReader(), dec = new TextDecoder();
+  let buf = "", timer = 0;
+  const lost = new Promise((_, no) => { run.cut = () => no(new Error("oprit")); });
+  lost.catch(() => {});
+  try {
+    while (!run.ended) {
+      clearTimeout(timer);
+      timer = setTimeout(run.cut, 40000);               // serverul dă un semn la 15 s; liniștea înseamnă legătură căzută
+      const { value, done } = await Promise.race([reader.read(), lost]);
+      if (done) return;
+      buf += dec.decode(value, { stream: true });
+      const lines = buf.split("\n");
+      buf = lines.pop();
+      for (const line of lines) { if (line) onEvent(chat, run, JSON.parse(line)); }
+      paint();
+    }
+  } finally { clearTimeout(timer); run.cut = null; reader.cancel().catch(() => {}); }
+}
+
+async function follow(chat, run, r) {
+  const ans = run.ans;
+  let frame = 0, tries = 0, gone = false;
+  const paint = () => { if (!frame) frame = requestAnimationFrame(() => { frame = 0; updateLast(chat); }); };
+  while (!run.ended) {
+    try {
+      if (!r) {
+        const ctl = new AbortController(), slow = setTimeout(() => ctl.abort(), 20000);
+        try { r = await fetch(`/api/chats/${chat.id}/stream?start=${run.at}`, { headers: { "x-hub-request": "1" }, signal: ctl.signal }); }
+        finally { clearTimeout(slow); }
+        if (r.status === 401) { location.href = "/login"; return; }
+        if (r.status === 404) { gone = true; break; }
+        if (!r.ok) throw new Error();
+        tries = 0;
+        if (ans.lost) { ans.lost = false; ans.step = ""; paint(); }
+      }
+      const before = run.at;
+      await readStream(chat, run, r, paint);
+      if (run.at > before) tries = 0;
+    } catch { /* legătura a căzut */ }
+    r = null;
+    if (run.ended) break;
+    if (!chat.id) { ans.error = "Legătura s-a întrerupt."; break; }
+    if (tries++) { ans.lost = true; ans.step = "Legătura s-a întrerupt. Răspunsul continuă pe server, mă reconectez"; paint(); }
+    await new Promise((ok) => { run.wake = ok; setTimeout(ok, Math.min(8000, 500 * 2 ** Math.min(tries, 4))); });
+    run.wake = null;
+  }
+  if (frame) cancelAnimationFrame(frame);
+  ans.pending = false;
+  ans.step = "";
+  chat.run = null;
+  S.live.delete(chat);
+  if (chat.gone) return;
+  if (gone || run.stale) {                            // terminat cât pagina era deconectată: varianta salvată e cea bună
+    try { const c = await api("/api/chats/" + chat.id); chat.messages = c.messages; chat.title = c.title; }
+    catch { ans.error = ans.error || "Conversația nu mai poate fi citită de pe server."; }
+    if (chat === S.chat) renderChat();
+  }
+  const here = chat === S.chat && !$("#chatView").hidden;
+  if (chat === S.chat) { showBusy(); if (!gone && !run.stale) updateLast(chat); }
+  if (here) { if (!document.hidden) remember(""); if (document.activeElement === document.body) input.focus(); }
+  else if (chat !== S.chat) { S.unread.add(chat.id); toast(`${ans.error && !ans.content ? "Răspuns oprit" : "Răspuns gata"}: ${chat.title}`); }
+  loadChats();
+}
+
+// Conversația cu răspunsul așteptat: dacă pagina se închide, la revenire se deschide direct ea.
+function remember(id) { try { if (id) localStorage.setItem("hub_wait", id); else localStorage.removeItem("hub_wait"); } catch { /* */ } }
+function wake() { for (const c of S.live) c.run?.wake?.(); }
+window.addEventListener("online", wake);
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden || !S.me) return;
+  wake();
+  if (!S.busy) remember("");
+  loadChats();
+});
 
 // ------------------------------------------------------------ autentificarea în doi pași (2FA) pentru contul meu
 // forced=true: administrator fără 2FA — nu poate face nimic altceva până nu îl configurează

@@ -19,7 +19,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Redirect
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 
-from . import attach, auth, chats, docindex, docroutes, docs, docsearch, extras, ollama, sabloane, topo
+from . import attach, auth, chats, docindex, docroutes, docs, docsearch, extras, jobs, ollama, sabloane, topo
 from .auth import (SESSION_COOKIE, audit, client_ip, external, get_session, require_admin, require_user)
 from .config import BASE_DIR, CONFIG, DATA_DIR, DEFAULT_SYSTEM_PROMPT, STATIC_DIR, VERSION, load_config, resolve_path, save_config
 from .web import _body, _err
@@ -285,16 +285,7 @@ async def api_models(s=Depends(require_user)):
     return {"running": True, "version": st.get("version", ""), "models": models, "default": ollama.default_model(models)}
 
 
-def _attached(user: str, raw: list) -> list:
-    try:
-        return attach.collect(user, raw)
-    except docs.NotFound as e:
-        _err(e, 404)
-    except docs.DocError as e:
-        _err(e)
-
-
-def _chat_with_files(files: list, body: dict, first: dict, reserve: int):
+def _with_files(files: list, body: dict, first: dict, reserve: int, link):
     """Pregătirea fișierelor poate dura (citirea scanărilor, căutarea într-un document lung), deci pașii se trimit pe parcurs."""
     msgs, num_ctx = body["messages"], body["options"]["num_ctx"]
     prep = attach.build(files, msgs[-1]["content"][-4000:], body["model"], num_ctx, reserve, sum(len(m["content"]) for m in (msgs[0], msgs[-1])))
@@ -316,7 +307,7 @@ def _chat_with_files(files: list, body: dict, first: dict, reserve: int):
     if dropped:
         first["trimmed"] = dropped
     yield json.dumps({"type": "status", "text": "Modelul citește fișierele"}, ensure_ascii=False) + "\n"
-    yield from ollama.chat_stream(body, first)
+    yield from ollama.chat_stream(body, first, link=link)
 
 
 def _with_calc(stream, calc):
@@ -327,34 +318,23 @@ def _with_calc(stream, calc):
             yield json.dumps({"type": "delta", "content": calc[0]}, ensure_ascii=False) + "\n"
 
 
-@app.post("/api/chat")
-async def api_chat(request: Request, s=Depends(require_user)):
-    d = await _body(request)
-    try:
-        model = ollama.check_name(str(d.get("model", "")))
-    except ollama.OllamaError as e:
-        _err(e)
-    raw = [m for m in (d.get("messages") or [])[-100:] if isinstance(m, dict) and m.get("role") in ("user", "assistant")]
-    msgs = [{"role": m["role"], "content": str(m.get("content", ""))[:100_000]} for m in raw]
-    if not msgs or msgs[-1]["role"] != "user" or not msgs[-1]["content"].strip():
-        _err(ValueError("Scrie un mesaj."))
+def _answer(user: str, model: str, msgs: list, files: list, colls: list, think, link):
+    """Tot drumul de la întrebare la răspuns, ca flux de linii JSON. Rulează în firul răspunsului (jobs)."""
     system = (CONFIG.get("system_prompt") or "").strip()
     num_ctx = int(CONFIG.get("context") or 8192)
-    files = await run_in_threadpool(_attached, s["user"], raw)
     if files:
         num_ctx = max(num_ctx, int(CONFIG.get("attach_context") or 16384))
-    reserve = 6000 if d.get("think") else 3000
+    reserve = 6000 if think else 3000
     first = {"model": model}
-    calc = await run_in_threadpool(topo.for_chat, msgs[-1]["content"])
-    if isinstance(d.get("collections"), list) and d["collections"]:
+    calc = topo.for_chat(msgs[-1]["content"])
+    if colls:
         reserve = min(reserve, num_ctx // 2)
         room = int((num_ctx - reserve) * 2.4) - len(system) - len(docsearch.RULES) - len(msgs[-1]["content"])
         try:
-            src, asked, note = await run_in_threadpool(docsearch.context, s["user"], d["collections"], msgs, max(2500, min(room // (2 if files else 1), 24_000)))
-        except docs.NotFound as e:
-            _err(e, 404)
+            src, asked, note = docsearch.context(user, colls, msgs, max(2500, min(room // (2 if files else 1), 24_000)))
         except docs.DocError as e:
-            _err(e)
+            yield json.dumps({"type": "error", "message": str(e)}, ensure_ascii=False) + "\n"
+            return
         msgs[-1] = {"role": "user", "content": asked}
         system = (system + "\n\n" + docsearch.RULES).strip()
         first.update(sources=src, note=note)
@@ -365,31 +345,102 @@ async def api_chat(request: Request, s=Depends(require_user)):
         msgs[-1]["content"] += "\n\n" + calc[1]
     if system:
         msgs = [{"role": "system", "content": system}] + msgs
-    body = {"model": model, "messages": msgs, "stream": True, "keep_alive": CONFIG.get("keep_alive", "30m"),
-            "options": {"num_ctx": num_ctx}}
-    if d.get("think") is not None:
-        body["think"] = bool(d["think"])
+    body = {"model": model, "messages": msgs, "stream": True, "keep_alive": CONFIG.get("keep_alive", "30m"), "options": {"num_ctx": num_ctx}}
+    if think is not None:
+        body["think"] = bool(think)
     if files:
-        audit(s["user"], "chat cu fișiere", f"{model}: " + ", ".join(f["name"] for f in files), s["ip_now"])
-        return StreamingResponse(_with_calc(_chat_with_files(files, body, first, reserve), calc), media_type="application/x-ndjson",
-                                 headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
+        yield from _with_calc(_with_files(files, body, first, reserve, link), calc)
+        return
     body["messages"], dropped = ollama.fit_history(msgs, num_ctx, reserve=reserve)
-    audit(s["user"], "chat pe documente" if "sources" in first else "chat", model, s["ip_now"])
     if dropped:
         first["trimmed"] = dropped
-    return StreamingResponse(_with_calc(ollama.chat_stream(body, first), calc), media_type="application/x-ndjson",
-                             headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
+    yield from _with_calc(ollama.chat_stream(body, first, link=link), calc)
+
+
+def _stream(gen) -> StreamingResponse:
+    return StreamingResponse(gen, media_type="application/x-ndjson", headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
+
+
+def _start_answer(user: str, d: dict, ip: str) -> tuple:
+    """Verifică cererea, scrie întrebarea în conversație și pornește răspunsul. Întoarce (răspunsul, are conversație)."""
+    model = ollama.check_name(str(d.get("model", "")))
+    keep = "chat" in d              # pagina nouă trimite conversația; cererile fără ea nu se salvează
+    cid = str(d["chat"] or "") if keep else ""
+    if cid and not chats.exists(user, cid):
+        raise docs.NotFound("Conversația nu mai există.")
+    cid = cid or (chats.new_id() if keep else "")
+    colls = d["collections"] if isinstance(d.get("collections"), list) else []
+    job = jobs.reserve(user, cid) if keep else jobs.Job(user, "")
+    try:
+        ask = None
+        if keep:
+            ask = None if d.get("retry") else {k: d.get(k) for k in ("content", "attachments")}
+            if ask and not str(ask["content"] or "").strip():
+                raise ValueError("Scrie un mesaj.")
+            raw = chats.ask(user, cid, ask, model, colls, save=False)["messages"]
+        else:
+            raw = [m for m in (d.get("messages") or []) if isinstance(m, dict) and m.get("role") in ("user", "assistant")]
+        raw = [m for m in raw if m["role"] == "user" or m.get("content")][-100:]
+        msgs = [{"role": m["role"], "content": str(m.get("content", ""))[:100_000]} for m in raw]
+        if not msgs or msgs[-1]["role"] != "user" or not msgs[-1]["content"].strip():
+            raise ValueError("Scrie un mesaj.")
+        if colls:
+            colls = docs.readable(user, colls)
+        files = attach.collect(user, raw)
+        if keep:
+            c = chats.ask(user, cid, ask, model, colls)
+            job.lines.append(json.dumps({"type": "job", "chat": cid, "title": c["title"], "n": len(c["messages"])}, ensure_ascii=False) + "\n")
+        audit(user, "chat cu fișiere" if files else "chat pe documente" if colls else "chat",
+              model + (": " + ", ".join(f["name"] for f in files) if files else ""), ip)
+        job.run(_answer(user, model, msgs, files, colls, d.get("think"), job.link), model)
+    except BaseException:
+        jobs.release(job)
+        raise
+    return job, keep
+
+
+@app.post("/api/chat")
+async def api_chat(request: Request, s=Depends(require_user)):
+    d = await _body(request)
+    try:
+        job, keep = await run_in_threadpool(_start_answer, s["user"], d, s["ip_now"])
+    except docs.NotFound as e:
+        _err(e, 404)
+    except jobs.Busy as e:
+        _err(e, 409)
+    except (docs.DocError, ollama.OllamaError, ValueError) as e:
+        _err(e)
+    return _stream(job.follow(only=not keep))
+
+
+@app.get("/api/chats/{cid}/stream")
+async def api_chat_follow(cid: str, start: int = 0, s=Depends(require_user)):
+    """Reia urmărirea unui răspuns de la linia „start”: după o pană de rețea, pe alt dispozitiv sau la redeschiderea paginii."""
+    job = jobs.get(s["user"], cid)
+    if not job:
+        _err(ValueError("Răspunsul nu mai e în lucru."), 404)
+    return _stream(job.follow(start))
+
+
+@app.post("/api/chats/{cid}/stop")
+def api_chat_stop(cid: str, s=Depends(require_user)):
+    job = jobs.get(s["user"], cid)
+    if job:
+        job.stop()
+    return {"ok": True}
 
 
 @app.get("/api/chats")
 def api_chats(s=Depends(require_user)):
-    return chats.list_chats(s["user"])
+    live = jobs.live(s["user"])
+    return [{**c, "live": c["id"] in live} for c in chats.list_chats(s["user"])]
 
 
 @app.get("/api/chats/{cid}")
 def api_chat_get(cid: str, s=Depends(require_user)):
+    live = cid in jobs.live(s["user"])         # înainte de citire: un răspuns terminat între timp apare atunci în fișier
     try:
-        return chats.get_chat(s["user"], cid)
+        return {**chats.get_chat(s["user"], cid), "live": live}
     except ValueError as e:
         _err(e, 404)
 
@@ -397,6 +448,8 @@ def api_chat_get(cid: str, s=Depends(require_user)):
 @app.post("/api/chats")
 async def api_chat_save(request: Request, s=Depends(require_user)):
     d = await _body(request)
+    if str(d.get("id") or "") in jobs.live(s["user"]):
+        _err(jobs.Busy("În conversație se scrie un răspuns."), 409)
     try:
         return chats.save_chat(s["user"], d)
     except ValueError as e:
@@ -406,6 +459,7 @@ async def api_chat_save(request: Request, s=Depends(require_user)):
 @app.delete("/api/chats/{cid}")
 def api_chat_delete(cid: str, s=Depends(require_user)):
     ids = chats.attachment_ids(s["user"], cid)
+    jobs.drop(s["user"], cid)
     try:
         chats.delete_chat(s["user"], cid)
     except ValueError as e:
@@ -463,6 +517,7 @@ async def api_users_action(request: Request, s=Depends(require_admin)):
             _err(ValueError("Nu îți poți șterge propriul cont."))
         _need_code(s, d, "ștergere cont")
         auth.delete_user(username)
+        jobs.drop(username)
         docs.user_deleted(username, s["user"])
         sabloane.user_deleted(username)
         audit(s["user"], "ștergere cont", username, s["ip_now"])
