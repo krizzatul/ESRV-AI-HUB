@@ -1,5 +1,11 @@
 # Noutăți eSurvey AI Hub
 
+## 0.6.3 — conversații în paralel
+- Poți trece la altă conversație, la Documente sau la una nouă cât timp modelul răspunde. Răspunsul continuă în conversația lui.
+- În listă, un punct albastru arată unde se scrie un răspuns, iar unul verde unde e un răspuns nou, necitit.
+- Poți pune întrebări în mai multe conversații; dacă modelul e ocupat, ele așteaptă la rând.
+- Întrebarea se salvează imediat, nu abia după răspuns. La închiderea paginii în timpul unui răspuns, browserul cere confirmare.
+
 ## 0.6.2 — deschiderea colecțiilor
 - Reparat: o colecție deschisă a doua oară, sau din rezultatele căutării, nu se mai afișa la clic.
 - Colecția răspunde imediat la clic, cu „Se încarcă…” cât vine lista.
