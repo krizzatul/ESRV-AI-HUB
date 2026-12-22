@@ -1,7 +1,7 @@
 ﻿# Instalare eSurvey AI Hub pe Windows (serverul BLADE, alături de Server Manager)
 # Rulează din PowerShell deschis ca Administrator, din dosarul Hub-ului (recomandat C:\eSurveyAIHub):
 #   powershell -ExecutionPolicy Bypass -File .\instalare.ps1
-# Hub-ul e accesibil doar din rețeaua locală (LocalSubnet). Nu redirecționa portul lui din router.
+# Portul Hub-ului e deschis doar pentru rețeaua locală (LocalSubnet). Nu-l redirecționa din router: accesul din internet se activează din Server Manager.
 
 param(
     [string]$PermiteDeLa = "LocalSubnet",

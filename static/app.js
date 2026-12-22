@@ -349,15 +349,15 @@ async function setup2fa(forced, creds = {}) {
 
 // ------------------------------------------------------------ contul meu
 $("#acctBtn").addEventListener("click", () => {
-  const admin = S.me.role === "admin";
+  const admin = S.me.role === "admin", two = S.me.twofa || S.me.public;
   const m = modal("Contul meu", `
     <p class="muted" style="margin-top:0">Conectat ca <b>${esc(S.me.user)}</b> (${admin ? "administrator" : "utilizator"}).</p>
     <h4 style="margin:14px 0 8px">Schimbă parola</h4>
     <div class="form-row"><label>Parola actuală</label><input type="password" id="pc" autocomplete="current-password"></div>
     <div class="form-row"><label>Parola nouă (minim 12 caractere)</label><input type="password" id="pn" autocomplete="new-password"></div>
     ${S.me.totp && S.me.twofa ? '<div class="form-row"><label>Cod 2FA</label><input id="pk" inputmode="numeric" maxlength="7" autocomplete="one-time-code"></div>' : ""}
-    ${S.me.twofa ? `<h4 style="margin:18px 0 8px">Autentificare în doi pași (2FA)</h4>
-    <p class="muted" style="margin:0 0 8px">${S.me.totp ? "Activă: la autentificare îți cere și codul de pe telefon." : "Inactivă. Opțională pentru utilizatori: la autentificare îți va cere și codul de pe telefon."}${admin ? " Obligatorie pentru administratori." : ""}</p>
+    ${two ? `<h4 style="margin:18px 0 8px">Autentificare în doi pași (2FA)</h4>
+    <p class="muted" style="margin:0 0 8px">${S.me.public ? `${S.me.totp ? "Activă: poți intra și" : "Inactivă. Activează-o ca să poți intra"} din afara biroului, la <b>${esc(S.me.publicUrl)}</b>, cu parola și codul de pe telefon.${S.me.external ? "" : " În birou ajunge parola."}` : S.me.totp ? "Activă: la autentificare îți cere și codul de pe telefon." : "Inactivă. Opțională pentru utilizatori: la autentificare îți va cere și codul de pe telefon."}${admin && !S.me.public ? " Obligatorie pentru administratori." : ""}</p>
     <button data-x="2fa">${S.me.totp ? "Mută pe alt telefon" : "Activează 2FA"}</button>${S.me.totp && !admin ? ' <button data-x="2off" class="danger">Dezactivează</button>' : ""}` : ""}`,
   `<button data-x="out" class="danger" style="margin-right:auto">Ieșire din cont</button><button data-x="no">Închide</button><button class="primary" data-x="pw">Schimbă parola</button>`);
   m.addEventListener("click", async (e) => {
@@ -365,11 +365,11 @@ $("#acctBtn").addEventListener("click", () => {
     if (x === "no") m.remove();
     if (x === "2fa") {
       let creds = {};
-      if (S.me.totp) {
+      if (S.me.totp || S.me.public) {
         creds = await new Promise((res) => {
-          const q = modal("Mută 2FA pe alt telefon", `<div class="form-row"><label>Parola ta</label><input type="password" id="qp"></div><div class="form-row"><label>Codul de pe telefonul actual</label><input id="qc" inputmode="numeric" maxlength="7"></div>`,
+          const q = modal(S.me.totp ? "Mută 2FA pe alt telefon" : "Activează 2FA", `<div class="form-row"><label>Parola ta</label><input type="password" id="qp" autocomplete="current-password"></div>${S.me.totp && S.me.twofa ? '<div class="form-row"><label>Codul de pe telefonul actual</label><input id="qc" inputmode="numeric" maxlength="7"></div>' : ""}`,
             `<button data-x="no">Anulează</button><button class="primary" data-x="ok">Continuă</button>`);
-          q.addEventListener("click", (ev) => { const y = ev.target.dataset.x; if (!y) return; const v = { password: $("#qp", q).value, code: $("#qc", q).value }; q.remove(); res(y === "ok" ? v : null); });
+          q.addEventListener("click", (ev) => { const y = ev.target.dataset.x; if (!y) return; const v = { password: $("#qp", q).value, code: $("#qc", q)?.value || "" }; q.remove(); res(y === "ok" ? v : null); });
         });
         if (!creds) return;
       }
@@ -438,13 +438,13 @@ async function admUsers(el) {
   el.innerHTML = `<p class="muted">Se încarcă…</p>`;
   let users;
   try { users = await api("/api/admin/users"); } catch (e) { el.innerHTML = `<div class="notice">${esc(e.message)}</div>`; return; }
-  el.innerHTML = `<table class="list"><thead><tr><th>Utilizator</th><th>Nume</th><th>Rol</th>${S.me.twofa ? "<th>2FA</th>" : ""}<th>Ultima conectare</th><th></th></tr></thead><tbody>
+  el.innerHTML = `<table class="list"><thead><tr><th>Utilizator</th><th>Nume</th><th>Rol</th>${S.me.twofa || S.me.public ? "<th>2FA</th>" : ""}<th>Ultima conectare</th><th></th></tr></thead><tbody>
     ${users.map((u) => `<tr><td><b>${esc(u.user)}</b></td><td>${esc(u.name)}</td>
       <td><span class="pill ${u.role === "admin" ? "admin" : ""}">${u.role === "admin" ? "administrator" : "utilizator"}</span></td>
-      ${S.me.twofa ? `<td>${u.totp ? "da" : '<span class="muted">nu</span>'}</td>` : ""}
+      ${S.me.twofa || S.me.public ? `<td>${u.totp ? "da" : '<span class="muted">nu</span>'}</td>` : ""}
       <td>${u.last_login ? esc(new Date(u.last_login).toLocaleString("ro-RO")) : "—"}</td>
       <td class="act">${u.user === S.me.user ? "" : `<button data-role="${esc(u.user)}" data-v="${u.role === "admin" ? "utilizator" : "admin"}">${u.role === "admin" ? "Fă utilizator" : "Fă admin"}</button>
-        ${S.me.twofa ? `<button data-2fa="${esc(u.user)}" data-admin="${u.role === "admin" ? 1 : ""}" ${u.role !== "admin" && !u.totp ? "disabled" : ""}>${u.role === "admin" ? "2FA nou" : "Resetează 2FA"}</button>` : ""} <button class="danger" data-del="${esc(u.user)}">Șterge</button>`}</td></tr>`).join("")}
+        ${S.me.twofa || S.me.public ? `<button data-2fa="${esc(u.user)}" data-admin="${u.role === "admin" ? 1 : ""}" ${u.role !== "admin" && !u.totp ? "disabled" : ""}>${u.role === "admin" ? "2FA nou" : "Resetează 2FA"}</button>` : ""} <button class="danger" data-del="${esc(u.user)}">Șterge</button>`}</td></tr>`).join("")}
     </tbody></table>
     <h4 style="margin:20px 0 8px">Cont nou</h4>
     <div class="grid2">

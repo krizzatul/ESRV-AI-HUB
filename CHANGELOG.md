@@ -1,5 +1,13 @@
 # Noutăți eSurvey AI Hub
 
+## 0.6.0 — acces din internet, cu 2FA
+- Hub-ul poate fi folosit și de acasă, prin serverul web al Server Manager. E oprit până îl activezi din panou: AI → eSurvey AI Hub → Acces din internet (Server Manager 1.46.0).
+- Din internet se cer mereu parola și codul 2FA; un cont fără 2FA nu poate intra. Mesajul de eroare nu spune ce a fost greșit.
+- În birou rămâne doar parola. O sesiune deschisă în birou nu e valabilă din afară.
+- 2FA se activează din birou, la Cont. Dacă pierzi telefonul, îl muți tot din birou, cu parola.
+- Încercările greșite se numără după adresa reală a vizitatorului, iar conturile se blochează separat pentru internet și pentru birou.
+- Din internet, administrarea conturilor și schimbarea parolei cer din nou codul 2FA.
+
 ## 0.5.2 — releveul gata de cotat și de tipărit
 - DXF-ul conține stilul de cotare „Plan Releveu”, setat ca stil curent, și `Layout1` pe A4 pe lat, cu setările de tipărire din desenul-model.
 

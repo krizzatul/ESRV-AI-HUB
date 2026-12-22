@@ -58,6 +58,7 @@ Nu redirecționa portul 8600 din router: Hub-ul e gândit doar pentru birou.
 ## Securitate
 
 - Acces doar din rețeaua locală: firewall `LocalSubnet` **și** verificarea adresei în aplicație, la fiecare cerere.
+- Accesul din internet e oprit implicit. Pornit din Server Manager, trece prin Caddy (127.0.0.1), pe un nume separat, și cere mereu parolă și cod 2FA. Portul 8600 nu se redirecționează în router.
 - Rulează sub contul **LOCAL SERVICE** (nu SYSTEM); codul e modificabil doar de Administratori.
 - HTTPS cu certificat emis de CA-ul intern al firmei (restrâns la esurvey.ro și adrese private).
 - Parolă scrypt + cod TOTP (obligatoriu pentru administratori), un cod nu poate fi folosit de două ori; blocare IP după 5 încercări greșite și blocare de

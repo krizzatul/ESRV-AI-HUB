@@ -6,6 +6,7 @@ locală a biroului, cu conturi proprii (parolă + 2FA), separate de conturile de
 
 import ipaddress
 import json
+import re
 import time
 
 import pyotp
@@ -15,7 +16,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 
 from . import attach, auth, chats, docindex, docroutes, docs, docsearch, ollama
-from .auth import (SESSION_COOKIE, audit, client_ip, get_session, require_admin, require_user)
+from .auth import (SESSION_COOKIE, audit, client_ip, external, get_session, require_admin, require_user)
 from .config import CONFIG, STATIC_DIR, VERSION, load_config, resolve_path, save_config
 from .web import _body, _err
 
@@ -26,7 +27,7 @@ BODY_LIMIT = 16 * _MB
 
 
 def lan_ok(ip: str) -> bool:
-    """Doar rețelele locale (a doua barieră, după firewall). Adresa e cea a conexiunii: antetele de proxy nu contează."""
+    """Doar rețelele locale (a doua barieră, după firewall). Se verifică adresa conexiunii, nu antetele de proxy."""
     try:
         a = ipaddress.ip_address(ip)
     except ValueError:
@@ -42,11 +43,23 @@ def lan_ok(ip: str) -> bool:
     return any(a in n for n in nets)
 
 
+def refused(request: Request) -> JSONResponse | None:
+    if not lan_ok(auth._peer(request)):
+        return JSONResponse({"detail": "eSurvey AI Hub e accesibil doar din rețeaua locală a biroului."}, status_code=403)
+    if external(request):
+        dom, host = auth.public_domain(), request.headers.get("host", "").rsplit(":", 1)[0].lower()
+        if not dom or host != dom or client_ip(request) == "?":
+            return JSONResponse({"detail": "Accesul din internet la eSurvey AI Hub e oprit."}, status_code=403)
+        if request.url.path in ("/ca.crt", "/api/health"):       # utile doar în birou și panoului
+            return JSONResponse({"detail": "Not Found"}, status_code=404)
+    return None
+
+
 @app.middleware("http")
 async def security_headers(request: Request, call_next):
     cl = request.headers.get("content-length")
-    if not lan_ok(client_ip(request)):
-        return JSONResponse({"detail": "eSurvey AI Hub e accesibil doar din rețeaua locală a biroului."}, status_code=403)
+    if (no := refused(request)) is not None:
+        return no
     limit = {docroutes.UPLOAD_PATH: docs.MAX_FILE, docroutes.ATTACH_PATH: attach.MAX_LIMIT}.get(request.url.path, BODY_LIMIT)
     if request.method not in ("GET", "HEAD", "OPTIONS") and cl and cl.isdigit() and int(cl) > limit:
         resp = JSONResponse({"detail": f"Cererea depășește limita de {limit // _MB} MB."}, status_code=413)
@@ -103,8 +116,12 @@ def index(request: Request):
 
 
 @app.get("/login", response_class=HTMLResponse)
-def login_page():
-    return FileResponse(STATIC_DIR / "login.html")
+def login_page(request: Request):
+    if not external(request):
+        return FileResponse(STATIC_DIR / "login.html")
+    h = (STATIC_DIR / "login.html").read_text(encoding="utf-8")         # din internet codul se cere de la început
+    h = h.replace('maxlength="7" hidden>', 'maxlength="7" required>')
+    return HTMLResponse(re.sub(r'<p class="login-foot">.*?</p>', '<p class="login-foot">Din afara biroului intră doar conturile cu 2FA activat.</p>', h))
 
 
 @app.get("/favicon.ico", include_in_schema=False)
@@ -136,26 +153,33 @@ def ca_cert():
 async def api_login(request: Request):
     d = await _body(request)
     ip = client_ip(request)
-    username = auth.canonical(str(d.get("username", "")))
+    username, ext = auth.canonical(str(d.get("username", ""))), external(request)
+    # conturile se blochează separat din internet: cine le ghicește parola de afară nu le poate închide în birou
+    acc = f"internet:{username}" if ext else username
     if auth.is_locked(ip):
         audit(username, "login", "IP blocat temporar", ip, ok=False)
         _err(ValueError(f"Prea multe încercări greșite. Încearcă din nou peste {CONFIG['lockout_minutes']} minute."), 429)
-    if auth.account_locked(username):
+    if auth.account_locked(acc):
         audit(username, "login", "cont blocat temporar", ip, ok=False)
         _err(ValueError("Contul e blocat temporar după prea multe încercări greșite."), 429)
-    res = await run_in_threadpool(auth.check_login, username, str(d.get("password", "")), str(d.get("code", "")))
+    if ext:
+        res = "ok" if await run_in_threadpool(auth.check_login_external, username, str(d.get("password", "")), str(d.get("code", ""))) else ""
+    else:
+        res = await run_in_threadpool(auth.check_login, username, str(d.get("password", "")), str(d.get("code", "")))
     if res == "need_code":
         return {"need_code": True}
     if res != "ok":
         auth.register_failure(ip)
         if username in auth.get_users():
-            auth.register_user_failure(username)
-        audit(username, "login", "date greșite", ip, ok=False)
-        _err(ValueError("Utilizator, parolă sau cod 2FA greșit."), 401)
+            auth.register_user_failure(acc)
+        audit(username, "login", "date greșite" + (" (din internet)" if ext else ""), ip, ok=False)
+        _err(ValueError("Utilizator, parolă sau cod 2FA greșit." + (" Un cont fără 2FA nu poate intra din afara biroului: activează-l din birou, la Cont."
+                                                                    if ext else "")), 401)
     auth.clear_failures(ip)
-    token = auth.create_session(username, ip, request.headers.get("user-agent", ""))
+    mfa = ext or (auth.twofa_on() and auth.has_totp(username))
+    token = auth.create_session(username, ip, request.headers.get("user-agent", ""), mfa=mfa)
     prev = auth.record_login(username, ip)
-    audit(username, "login", "", ip)
+    audit(username, "login", "din internet" if ext else "", ip)
     resp = JSONResponse({"ok": True, "previous": prev})
     resp.set_cookie(SESSION_COOKIE, token, httponly=True, secure=CONFIG["secure_cookies"], samesite="strict",
                     max_age=CONFIG.get("session_max_hours", 12) * 3600, path="/")
@@ -176,7 +200,8 @@ def api_logout(s=Depends(require_user)):
 def api_me(s=Depends(require_user)):
     u = auth.get_users().get(s["user"], {})
     return {"user": s["user"], "name": u.get("name", ""), "role": s["role"], "version": VERSION,
-            "totp": bool(u.get("totp")), "needs_2fa_setup": s["needs_2fa_setup"], "twofa": auth.twofa_on()}
+            "totp": bool(u.get("totp")), "needs_2fa_setup": s["needs_2fa_setup"],
+            "twofa": auth.twofa_on() or s["external"], "public": bool(auth.public_domain()), "publicUrl": auth.public_url(), "external": s["external"]}
 
 
 _pending_2fa: dict = {}
@@ -189,9 +214,13 @@ async def api_me_2fa_begin(request: Request, s=Depends(require_user)):
     u = auth.get_users().get(s["user"], {})
     if u.get("totp"):
         ok = await run_in_threadpool(auth.verify_password, str(d.get("password", "")), u.get("password", ""))
-        if not ok or not auth.verify_code(s["user"], str(d.get("code", ""))):
+        if not ok or not auth.verify_code(s["user"], str(d.get("code", "")), force=s["external"]):     # telefon pierdut: din birou ajunge parola
             audit(s["user"], "2FA", "parolă sau cod greșit la mutare", s["ip_now"], ok=False)
             _err(ValueError("Parola sau codul 2FA e greșit."), 403)
+    elif auth.public_domain() and not s["needs_2fa_setup"]:      # 2FA deschide accesul din internet: nu ajunge un calculator lăsat pornit
+        if not await run_in_threadpool(auth.verify_password, str(d.get("password", "")), u.get("password", "")):
+            audit(s["user"], "2FA", "parolă greșită la activare", s["ip_now"], ok=False)
+            _err(ValueError("Parola e greșită."), 403)
     secret, uri = auth.new_totp(s["user"])
     _pending_2fa[s["token"]] = (secret, time.time())
     return {"secret": secret, "qr": auth.qr_svg(uri)}
@@ -217,9 +246,10 @@ async def api_me_2fa_disable(request: Request, s=Depends(require_user)):
     d = await _body(request)
     if s["role"] == "admin":
         _err(ValueError("Pentru administratori, 2FA e obligatoriu."), 403)
-    if not auth.verify_code(s["user"], str(d.get("code", ""))):
+    if not auth.verify_code(s["user"], str(d.get("code", "")), force=s["external"]):
         _err(ValueError("Cod 2FA greșit."), 403)
     auth.set_totp(s["user"], None)
+    auth.revoke_sessions(s["user"], keep_token=None if s["external"] else s["token"])
     audit(s["user"], "2FA", "dezactivat", s["ip_now"])
     return {"ok": True}
 
@@ -229,7 +259,7 @@ async def api_me_password(request: Request, s=Depends(require_user)):
     d = await _body(request)
     try:
         await run_in_threadpool(auth.change_password, s["user"], str(d.get("current", "")), str(d.get("new", "")),
-                                str(d.get("code", "")))
+                                str(d.get("code", "")), s["external"])
     except ValueError as e:
         audit(s["user"], "schimbare parolă", str(e), s["ip_now"], ok=False)
         _err(e)
@@ -372,7 +402,7 @@ def api_chat_delete(cid: str, s=Depends(require_user)):
 # ============================ ADMINISTRARE ============================
 def _need_code(s: dict, d: dict, what: str):
     """Acțiunile asupra conturilor cer codul 2FA al administratorului, chiar dacă e deja autentificat."""
-    if not auth.verify_code(s["user"], str(d.get("code", ""))):
+    if not auth.verify_code(s["user"], str(d.get("code", "")), force=s["external"]):
         audit(s["user"], what, "cod 2FA greșit", s["ip_now"], ok=False)
         _err(ValueError("Cod 2FA greșit."), 403)
 

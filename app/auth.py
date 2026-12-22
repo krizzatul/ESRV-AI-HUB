@@ -5,6 +5,7 @@ Hub-ului sunt complet separate de cele ale panoului de administrare a serverului
 """
 import hashlib
 import hmac
+import ipaddress
 import json
 import re
 import secrets
@@ -161,9 +162,51 @@ def read_audit(limit: int = 300) -> list[dict]:
 
 
 # ---------- limitarea încercărilor ----------
-def client_ip(request: Request) -> str:
-    # Hub-ul nu stă în spatele unui proxy: adresa directă e singura de încredere.
+# Accesul din internet trece prin Caddy (serverul web al Server Manager), care rulează pe același server și pune mereu
+# X-Forwarded-For, înlocuind orice ar fi trimis vizitatorul. Antetele se cred doar de la 127.0.0.1; orice cerere locală
+# care le are e tratată ca venită din internet, chiar dacă omul e în birou.
+PUBLIC_FILE = USERS_FILE.with_name("public.json")
+_public = {"mtime": None, "domain": "", "port": 443}
+
+
+def public_domain() -> str:
+    """Numele la care Hub-ul răspunde din internet („” = oprit). Îl scrie Server Manager; se citește fără repornire."""
+    try:
+        m = PUBLIC_FILE.stat().st_mtime_ns
+    except OSError:
+        _public.update(mtime=None, domain="")
+        return ""
+    if m != _public["mtime"]:
+        d = read_json(PUBLIC_FILE, {})
+        d = d if isinstance(d, dict) else {}
+        port = d.get("port")
+        _public.update(mtime=m, domain=str(d.get("domain") or "").strip().lower(), port=port if isinstance(port, int) else 443)
+    return _public["domain"]
+
+
+def public_url() -> str:
+    d = public_domain()
+    return f"https://{d}:{_public['port']}" if d else ""
+
+
+def _peer(request: Request) -> str:
     return request.client.host if request.client else "?"
+
+
+def external(request: Request) -> bool:
+    if _peer(request) not in ("127.0.0.1", "::1", "::ffff:127.0.0.1"):
+        return False
+    return any(h in request.headers for h in ("x-forwarded-for", "x-forwarded-host", "x-forwarded-proto", "forwarded", "x-real-ip"))
+
+
+def client_ip(request: Request) -> str:
+    if external(request):
+        ip = request.headers.get("x-forwarded-for", "").split(",")[-1].strip()      # ultima adresă e cea văzută de Caddy
+        try:
+            return str(ipaddress.ip_address(ip))
+        except ValueError:
+            return "?"
+    return _peer(request)
 
 
 def is_locked(ip: str) -> bool:
@@ -222,6 +265,13 @@ def needs_2fa_setup(username: str) -> bool:
     return u.get("role") == "admin" and not u.get("totp")
 
 
+def check_login_external(username: str, password: str, code: str) -> bool:
+    """Din internet: parola și codul 2FA împreună, fără să spunem care e greșit. Un cont fără 2FA nu poate intra."""
+    u = get_users().get(username)
+    ok = verify_password(password, u["password"] if u else _DUMMY_HASH)
+    return bool(ok and u and u.get("totp") and verify_code(username, code, force=True))
+
+
 def check_login(username: str, password: str, code: str) -> str:
     """„ok”, „need_code” (parola e bună, lipsește codul 2FA) sau „” (date greșite).
     2FA e cerut celor care îl au: obligatoriu pentru administratori, opțional pentru utilizatori."""
@@ -237,8 +287,9 @@ def check_login(username: str, password: str, code: str) -> str:
     return "ok" if verify_code(username, code) else ""
 
 
-def verify_code(username: str, code: str) -> bool:
-    if not twofa_on():
+def verify_code(username: str, code: str, force: bool = False) -> bool:
+    """force: verifică și când 2FA e oprit în birou (cereri din internet, schimbarea telefonului)."""
+    if not twofa_on() and not force:
         return True
     u = get_users().get(username)
     if not u or not u.get("totp"):
@@ -265,14 +316,14 @@ def verify_code(username: str, code: str) -> bool:
     return True
 
 
-def change_password(username: str, current: str, new: str, code: str):
+def change_password(username: str, current: str, new: str, code: str, force: bool = False):
     u = get_users().get(username)
     if not u or not verify_password(current, u["password"]):
         raise ValueError("Parola actuală este greșită.")
     check_new_password(new)
     if new == current:
         raise ValueError("Parola nouă trebuie să fie diferită de cea actuală.")
-    if u.get("totp") and not verify_code(username, code):
+    if u.get("totp") and not verify_code(username, code, force):
         raise ValueError("Cod 2FA greșit.")
     set_user(username, new, u.get("totp") or "", u.get("role", "utilizator"), u.get("name", ""))
 
@@ -286,11 +337,11 @@ def record_login(username: str, ip: str) -> dict | None:
 
 
 # ---------- sesiuni ----------
-def create_session(username: str, ip: str, ua: str = "") -> str:
+def create_session(username: str, ip: str, ua: str = "", mfa: bool = False) -> str:
     token = secrets.token_urlsafe(32)
     now = time.time()
     with _lock:
-        _sessions[token] = {"user": username, "ip": ip, "ua": ua[:200], "created": now, "last": now,
+        _sessions[token] = {"user": username, "ip": ip, "ua": ua[:200], "mfa": mfa, "created": now, "last": now,
                             "expires": now + CONFIG["session_minutes"] * 60}
     return token
 
@@ -322,6 +373,8 @@ def get_session(request: Request):
         if s["expires"] < now or now - s["created"] > CONFIG.get("session_max_hours", 12) * 3600:
             _sessions.pop(token, None)
             return None
+        if external(request) and not s.get("mfa"):      # sesiune făcută în birou doar cu parola: din internet nu e valabilă
+            return None
         s["expires"] = now + CONFIG["session_minutes"] * 60
         s["last"] = now
         out = dict(s, token=token)
@@ -339,6 +392,7 @@ def require_user(request: Request) -> dict:
     if request.method not in ("GET", "HEAD") and request.headers.get(CSRF_HEADER) != "1":
         raise HTTPException(status_code=403, detail="Cerere respinsă (CSRF)")
     s["ip_now"] = client_ip(request)
+    s["external"] = external(request)
     s["role"] = role_of(s["user"])
     s["needs_2fa_setup"] = needs_2fa_setup(s["user"])
     if s["needs_2fa_setup"] and request.url.path not in SETUP_PATHS:
