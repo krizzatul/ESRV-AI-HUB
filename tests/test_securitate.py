@@ -91,3 +91,10 @@ def test_2fa_oprit_admin_nou_fara_setup(anon, users):
     auth.set_user("nou", PASSWORD, "", "admin")
     assert anon.post("/api/login", json={"username": "nou", "password": PASSWORD}).status_code == 200
     assert anon.get("/api/chats", headers={"X-Hub-Request": "1"}).status_code == 200
+
+
+def test_fara_imagemath():
+    """Excepția din CI pentru CVE-2026-137940 (Pillow) e valabilă doar cât timp Hub-ul nu folosește ImageMath."""
+    from pathlib import Path
+    for p in (Path(__file__).resolve().parents[1] / "app").glob("*.py"):
+        assert "ImageMath" not in p.read_text(encoding="utf-8"), p.name

@@ -80,6 +80,17 @@ def caps(name: str) -> list:
     return c
 
 
+def installed(name: str) -> str:
+    """Numele complet al modelului, dacă e descărcat („bge-m3” → „bge-m3:latest”); altfel „”."""
+    name = (name or "").strip()
+    if not name:
+        return ""
+    names = [m.get("name") or m.get("model") or "" for m in api("/api/tags", timeout=10).get("models") or []]
+    if name in names:
+        return name
+    return next((n for n in names if ":" not in name and n.split(":")[0] == name), "")
+
+
 def chat_models() -> list[dict]:
     """Modelele care pot conversa (fără cele doar de embedding), cu capabilitățile lor."""
     tags = api("/api/tags", timeout=10).get("models") or []

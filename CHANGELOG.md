@@ -1,5 +1,12 @@
 # Noutăți eSurvey AI Hub
 
+## 0.3.0 — documente
+- **Documente:** colecții cu dosare, cu acces pentru toți colegii sau doar pentru cei aleși (citire ori și adăugare). Se încarcă PDF, Word (.docx), text, RTF, HTML și imagini, câte un fișier, mai multe sau un dosar întreg. Un fișier cu același nume devine versiune nouă, iar cel vechi rămâne marcat și nu mai apare la căutare.
+- **Procesare:** textul se extrage singur după încărcare. Paginile scanate sunt citite cu modelul de imagini din Ollama (qwen3-vl:8b). Legile se împart pe articole și anexe. Dacă Ollama sau Hub-ul se oprește, procesarea continuă de unde a rămas.
+- **Căutare:** după sens (bge-m3) și după cuvinte exacte, în toate colecțiile la care ai acces.
+- **Chat pe documente:** alegi colecțiile, iar răspunsul arată documentul, articolul și pagina; fiecare sursă se deschide cu un clic.
+- În Administrare → Setări se aleg modelul de căutare și cel care citește scanările.
+
 ## 0.2.9
 - Certificatul HTTPS include acum și IP-urile serverului din rețeaua locală: https://192.168.50.101:8600 se deschide fără avertisment pe calculatoarele care au certificatul firmei instalat.
 - La prima pornire Hub-ul își reface singur certificatul. Certificatul firmei (CA) rămâne același, deci nu trebuie reinstalat nimic pe calculatoare.

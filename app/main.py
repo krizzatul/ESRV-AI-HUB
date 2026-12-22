@@ -8,14 +8,15 @@ import ipaddress
 import time
 
 import pyotp
-from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi import Depends, FastAPI, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 
-from . import auth, chats, ollama
+from . import auth, chats, docindex, docroutes, docs, docsearch, ollama
 from .auth import (SESSION_COOKIE, audit, client_ip, get_session, require_admin, require_user)
 from .config import CONFIG, STATIC_DIR, VERSION, load_config, resolve_path, save_config
+from .web import _body, _err
 
 app = FastAPI(title="eSurvey AI Hub", docs_url=None, redoc_url=None, openapi_url=None)
 
@@ -45,8 +46,9 @@ async def security_headers(request: Request, call_next):
     cl = request.headers.get("content-length")
     if not lan_ok(client_ip(request)):
         return JSONResponse({"detail": "eSurvey AI Hub e accesibil doar din rețeaua locală a biroului."}, status_code=403)
-    if request.method not in ("GET", "HEAD", "OPTIONS") and cl and cl.isdigit() and int(cl) > BODY_LIMIT:
-        resp = JSONResponse({"detail": "Cererea depășește limita de 16 MB."}, status_code=413)
+    limit = docs.MAX_FILE if request.url.path == docroutes.UPLOAD_PATH else BODY_LIMIT
+    if request.method not in ("GET", "HEAD", "OPTIONS") and cl and cl.isdigit() and int(cl) > limit:
+        resp = JSONResponse({"detail": f"Cererea depășește limita de {limit // _MB} MB."}, status_code=413)
     else:
         resp = await call_next(request)
     h = resp.headers
@@ -75,30 +77,20 @@ PUBLIC_ROUTES = {("GET", "/"), ("GET", "/login"), ("GET", "/favicon.ico"), ("POS
 
 def route_audit() -> dict:
     from fastapi.routing import APIRoute
+    from starlette.routing import Mount
     guards = {auth.require_user, auth.require_admin}
     unprotected = []
     for r in app.routes:
-        if not isinstance(r, APIRoute):
+        if isinstance(r, Mount) and r.path == "/static":
+            continue
+        if not isinstance(r, APIRoute):        # ce nu știm verifica apare ca neprotejat, nu ca „OK”
+            unprotected.append(f"? {type(r).__name__} {getattr(r, 'path', '')}")
             continue
         calls = {d.call for d in r.dependant.dependencies}
         for meth in r.methods:
             if not (calls & guards) and (meth, r.path) not in PUBLIC_ROUTES:
                 unprotected.append(f"{meth} {r.path}")
     return {"unprotected": sorted(unprotected)}
-
-
-def _err(e: Exception, status: int = 400):
-    raise HTTPException(status_code=status, detail=str(e))
-
-
-async def _body(request: Request) -> dict:
-    try:
-        d = await request.json()
-    except Exception:
-        _err(ValueError("Date invalide (se aștepta JSON)."))
-    if not isinstance(d, dict):
-        _err(ValueError("Date invalide (se aștepta un obiect JSON)."))
-    return d
 
 
 # ============================ PAGINI ============================
@@ -270,16 +262,31 @@ async def api_chat(request: Request, s=Depends(require_user)):
     if not msgs or msgs[-1]["role"] != "user" or not msgs[-1]["content"].strip():
         _err(ValueError("Scrie un mesaj."))
     system = (CONFIG.get("system_prompt") or "").strip()
+    num_ctx = int(CONFIG.get("context") or 8192)
+    reserve = 6000 if d.get("think") else 3000
+    first = {"model": model}
+    if isinstance(d.get("collections"), list) and d["collections"]:
+        reserve = min(reserve, num_ctx // 2)
+        room = int((num_ctx - reserve) * 2.4) - len(system) - len(docsearch.RULES) - len(msgs[-1]["content"])
+        try:
+            src, asked, note = await run_in_threadpool(docsearch.context, s["user"], d["collections"], msgs, max(2500, min(room, 24_000)))
+        except docs.NotFound as e:
+            _err(e, 404)
+        except docs.DocError as e:
+            _err(e)
+        msgs[-1] = {"role": "user", "content": asked}
+        system = (system + "\n\n" + docsearch.RULES).strip()
+        first.update(sources=src, note=note)
     if system:
         msgs = [{"role": "system", "content": system}] + msgs
-    num_ctx = int(CONFIG.get("context") or 8192)
-    msgs, dropped = ollama.fit_history(msgs, num_ctx, reserve=6000 if d.get("think") else 3000)
+    msgs, dropped = ollama.fit_history(msgs, num_ctx, reserve=reserve)
     body = {"model": model, "messages": msgs, "stream": True, "keep_alive": CONFIG.get("keep_alive", "30m"),
             "options": {"num_ctx": num_ctx}}
     if d.get("think") is not None:
         body["think"] = bool(d["think"])
-    audit(s["user"], "chat", model, s["ip_now"])
-    first = {"model": model, "trimmed": dropped} if dropped else {"model": model}
+    audit(s["user"], "chat pe documente" if "sources" in first else "chat", model, s["ip_now"])
+    if dropped:
+        first["trimmed"] = dropped
     return StreamingResponse(ollama.chat_stream(body, first), media_type="application/x-ndjson",
                              headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
 
@@ -363,6 +370,7 @@ async def api_users_action(request: Request, s=Depends(require_admin)):
             _err(ValueError("Nu îți poți șterge propriul cont."))
         _need_code(s, d, "ștergere cont")
         auth.delete_user(username)
+        docs.user_deleted(username, s["user"])
         audit(s["user"], "ștergere cont", username, s["ip_now"])
         return {"ok": True}
     if action == "reset2fa":
@@ -395,7 +403,7 @@ async def api_users_action(request: Request, s=Depends(require_admin)):
 
 @app.get("/api/admin/settings")
 def api_settings(s=Depends(require_admin)):
-    return {k: CONFIG.get(k) for k in ("default_model", "context", "keep_alive", "system_prompt", "port")}
+    return {k: CONFIG.get(k) for k in ("default_model", "context", "keep_alive", "system_prompt", "port", "embed_model", "ocr_model")}
 
 
 @app.post("/api/admin/settings")
@@ -418,17 +426,29 @@ async def api_settings_save(request: Request, s=Depends(require_admin)):
         if not 2048 <= ctx <= 131072:
             _err(ValueError("Contextul trebuie să fie între 2048 și 131072."))
         cfg["context"] = ctx
+    for k, need in (("embed_model", True), ("ocr_model", False)):
+        if k in d:
+            name = str(d[k] or "").strip()
+            try:
+                cfg[k] = ollama.check_name(name) if name or need else ""
+            except ollama.OllamaError as e:
+                _err(e)
     if "system_prompt" in d:
         cfg["system_prompt"] = str(d["system_prompt"] or "")[:8000]
     save_config(cfg)
     CONFIG.update(cfg)
-    audit(s["user"], "setări", ", ".join(k for k in d if k in ("default_model", "context", "system_prompt")), s["ip_now"])
+    audit(s["user"], "setări", ", ".join(k for k in d if k in ("default_model", "context", "system_prompt", "embed_model", "ocr_model")), s["ip_now"])
+    docindex.recheck()
     return {"ok": True}
 
 
 @app.get("/api/admin/audit")
 def api_audit(s=Depends(require_admin)):
     return auth.read_audit(300)
+
+
+# Rutele se adaugă direct, nu cu include_router: altfel verificarea rutelor fără autentificare nu le-ar mai vedea.
+app.router.routes.extend(docroutes.router.routes)
 
 
 # ============================ PORNIRE ============================
@@ -507,6 +527,7 @@ def _serve():
         secretbox.migrate()
     except Exception as e:  # noqa: BLE001
         print("Criptarea secretelor a eșuat:", e)
+    docindex.start()
     kwargs = {"host": CONFIG["host"], "port": CONFIG["port"], "log_level": "warning", "proxy_headers": False,
               "timeout_graceful_shutdown": 3}
     if CONFIG["tls"]:

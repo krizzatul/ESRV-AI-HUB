@@ -39,7 +39,7 @@ function modal(title, body, buttons, cls = "", sticky = false) {
 const S = {
   me: null,
   models: [],
-  chat: { id: null, title: "", messages: [] },
+  chat: { id: null, title: "", messages: [], collections: [] },
   chats: [],
   busy: false,
   abort: null,
@@ -63,7 +63,7 @@ async function start() {
   $("#adminBtn").hidden = S.me.role !== "admin";
   if (S.me.needs_2fa_setup) return setup2fa(true);
   showPrevious();
-  await Promise.all([loadModels(), loadChats()]);
+  await Promise.all([loadModels(), loadChats(), loadCollections()]);
   renderChat();
   $("#input").focus();
 }
@@ -146,7 +146,8 @@ $("#chatList").addEventListener("click", async (e) => {
   if (!item || S.busy) return;
   try {
     const c = await api("/api/chats/" + item.dataset.id);
-    S.chat = { id: c.id, title: c.title, messages: c.messages || [] };
+    S.chat = { id: c.id, title: c.title, messages: c.messages || [], collections: c.collections || [] };
+    showView("chat");
     if (c.model && S.models.some((m) => m.name === c.model)) { $("#model").value = c.model; updateThink(); }
     renderList();
     renderChat();
@@ -156,14 +157,15 @@ $("#chatList").addEventListener("click", async (e) => {
 
 function newChat() {
   if (S.busy) return;
-  S.chat = { id: null, title: "", messages: [] };
+  S.chat = { id: null, title: "", messages: [], collections: S.chat.collections || [] };     // colecțiile alese rămân
+  showView("chat");
   renderList();
   renderChat();
   $("#side").classList.remove("open");
   $("#input").focus();
 }
 $("#newChat").addEventListener("click", newChat);
-$("#menuBtn").addEventListener("click", () => $("#side").classList.toggle("open"));
+document.querySelectorAll("#menuBtn, [data-menu]").forEach((b) => b.addEventListener("click", () => $("#side").classList.toggle("open")));
 
 // ------------------------------------------------------------ afișarea mesajelor
 function msgHtml(m, i) {
@@ -171,11 +173,12 @@ function msgHtml(m, i) {
   const think = m.thinking ? `<details class="thinking"><summary>Raționament</summary><div>${esc(m.thinking)}</div></details>` : "";
   const err = m.error ? `<div class="err">${esc(m.error)}</div>` : "";
   const meta = [m.model ? esc(m.model) : "", m.stats || ""].filter(Boolean).join(" · ");
-  return `<div class="msg assistant" data-i="${i}">${think}<div class="bubble ${m.pending ? "typing" : ""}">${window.renderMarkdown(m.content)}</div>${err}` +
+  return `<div class="msg assistant" data-i="${i}">${think}<div class="bubble ${m.pending ? "typing" : ""}">${citeLinks(window.renderMarkdown(m.content), m.sources, i)}</div>${err}${m.pending ? "" : sourcesHtml(m, i)}` +
     `<div class="meta">${meta ? `<span>${meta}</span>` : ""}${m.content && !m.pending ? `<button data-copy="${i}">Copiază răspunsul</button>` : ""}</div></div>`;
 }
 
 function renderChat() {
+  updateSrcBtn();
   const inner = $("#inner");
   if (!S.chat.messages.length) {
     inner.innerHTML = `<div class="empty"><img src="/static/icon-192.png" alt=""><h2>Cu ce te pot ajuta?</h2>
@@ -204,6 +207,8 @@ function scrollDown(force = false) {
 $("#inner").addEventListener("click", (e) => {
   const idea = e.target.closest("[data-idea]");
   if (idea) { $("#input").value = idea.dataset.idea; autosize(); $("#input").focus(); return; }
+  const src = e.target.closest("[data-src]");
+  if (src) { const [mi, n] = src.dataset.src.split("-").map(Number); return showSource(S.chat.messages[mi].sources.find((x) => x.n === n)); }
   const cp = e.target.closest("[data-copy]");
   if (cp) return copy(S.chat.messages[+cp.dataset.copy].content);
   const cb = e.target.closest("pre .copy");
@@ -246,6 +251,7 @@ async function send() {
   const ctrl = new AbortController();
   S.abort = ctrl;
   const body = { model, messages: [...history, { role: "user", content: text }] };
+  if (S.chat.collections.length) body.collections = S.chat.collections;
   if (!$("#thinkWrap").hidden) body.think = $("#think").checked;
   let frame = 0;
   const paint = () => { if (!frame) frame = requestAnimationFrame(() => { frame = 0; updateLast(); }); };
@@ -274,7 +280,10 @@ async function send() {
         if (ev.type === "delta") ans.content += ev.content;
         else if (ev.type === "thinking") ans.thinking += ev.content;
         else if (ev.type === "error") ans.error = ev.message;
-        else if (ev.type === "meta" && ev.trimmed) ans.note = `${ev.trimmed} mesaje vechi nu au mai încăput în memoria modelului`;
+        else if (ev.type === "meta") {
+          if (ev.sources) ans.sources = ev.sources;
+          ans.note = [ev.note, ev.trimmed ? `${ev.trimmed} mesaje vechi nu au mai încăput în memoria modelului` : ""].filter(Boolean).join(" · ");
+        }
         else if (ev.type === "done") {
           ans.stats = [ev.seconds ? `${ev.tokens} tokeni în ${ev.seconds} s` : "", ev.reason === "length" ? "răspuns tăiat (limita de lungime)" : ""]
             .filter(Boolean).join(" · ");
@@ -299,8 +308,8 @@ async function send() {
 
 async function save() {
   try {
-    const msgs = S.chat.messages.map((m) => ({ role: m.role, content: m.content, thinking: m.thinking || undefined, model: m.model }));
-    const r = await post("/api/chats", { id: S.chat.id, title: S.chat.title, model: $("#model").value, messages: msgs });
+    const msgs = S.chat.messages.map((m) => ({ role: m.role, content: m.content, thinking: m.thinking || undefined, model: m.model, sources: m.sources }));
+    const r = await post("/api/chats", { id: S.chat.id, title: S.chat.title, model: $("#model").value, messages: msgs, collections: S.chat.collections });
     const isNew = !S.chat.id;
     S.chat.id = r.id;
     S.chat.title = r.title;
@@ -478,11 +487,16 @@ async function admSettings(el) {
       <div class="form-row"><label>Model implicit</label><select id="sm"><option value="">(primul din listă)</option>${S.models.map((m) => `<option ${m.name === s.default_model ? "selected" : ""}>${esc(m.name)}</option>`).join("")}</select></div>
       <div class="form-row"><label>Memoria de lucru a modelului (context, tokeni)</label><input id="sc" type="number" min="2048" max="131072" step="1024" value="${s.context}"></div>
     </div>
+    <div class="grid2">
+      <div class="form-row"><label>Model pentru căutarea în documente (embedding)</label><input id="se" value="${esc(s.embed_model || "")}" placeholder="bge-m3"></div>
+      <div class="form-row"><label>Model care citește scanările (gol = nu le citește)</label><input id="so" value="${esc(s.ocr_model || "")}" placeholder="qwen3-vl:8b"></div>
+    </div>
+    <p class="muted" style="margin-top:0">Dacă schimbi modelul de căutare, documentele se pregătesc din nou, automat. Pentru răspunsuri pe documente, un context de 16384 lasă loc pentru mai multe fragmente.</p>
     <div class="form-row"><label>Instrucțiuni pentru model (prompt de sistem, trimis la fiecare conversație)</label><textarea id="sp" rows="7">${esc(s.system_prompt || "")}</textarea></div>
     <button class="primary" id="ssave">Salvează</button>`;
   $("#ssave", el).addEventListener("click", async () => {
     try {
-      await post("/api/admin/settings", { default_model: $("#sm", el).value, context: +$("#sc", el).value, system_prompt: $("#sp", el).value });
+      await post("/api/admin/settings", { default_model: $("#sm", el).value, context: +$("#sc", el).value, embed_model: $("#se", el).value, ocr_model: $("#so", el).value, system_prompt: $("#sp", el).value });
       toast("Setări salvate.");
     } catch (e) { toast(e.message, true); }
   });
@@ -497,4 +511,4 @@ async function admAudit(el) {
     </tbody></table>`;
 }
 
-start();
+document.addEventListener("DOMContentLoaded", start);     // după ce s-a încărcat și docs.js

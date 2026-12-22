@@ -43,6 +43,12 @@ Ollama trebuie să fie deja instalat și pornit din **Server Manager → AI**, c
 
 Nu redirecționa portul 8600 din router: Hub-ul e gândit doar pentru birou.
 
+## Documente
+
+- Fișierele stau în `data\documente`, iar textul, fragmentele și drepturile în `data\documente.db` (SQLite). Nu e nevoie de alt server de baze de date.
+- În Server Manager → AI → Modele trebuie descărcate **bge-m3** (căutare) și **qwen3-vl:8b** (citirea scanărilor).
+- Un singur fir procesează documentele, în ordinea încărcării; starea se vede lângă fiecare document.
+
 ## Securitate
 
 - Acces doar din rețeaua locală: firewall `LocalSubnet` **și** verificarea adresei în aplicație, la fiecare cerere.
@@ -65,6 +71,5 @@ python -m app.main             # pornire manuală
 
 ## Urmează
 
-1. Mutarea colecțiilor de documente (RAG) din Server Manager, cu indexurile existente.
-2. Unelte de topografie apelate de model: verificare DXF, suprafețe, transformări Stereo 70 (server MCP).
-3. Agenți: PV de trasare, planuri PAD din propunerea de dezmembrare, legătura cu Dosare OCPI.
+1. Unelte de topografie apelate de model: verificare DXF, suprafețe, transformări Stereo 70 (server MCP).
+2. Agenți: PV de trasare, planuri PAD din propunerea de dezmembrare, legătura cu Dosare OCPI.

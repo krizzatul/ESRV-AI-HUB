@@ -52,6 +52,9 @@ DEFAULT_CONFIG = {
     "default_model": "",
     "context": 8192,
     "keep_alive": "30m",
+    # documente: modelul care transformă textul în vectori (căutarea după sens) și cel care citește scanările („” = oprit)
+    "embed_model": "bge-m3",
+    "ocr_model": "qwen3-vl:8b",
     "system_prompt": DEFAULT_SYSTEM_PROMPT,
 }
 

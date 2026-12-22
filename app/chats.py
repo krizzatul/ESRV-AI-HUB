@@ -17,7 +17,7 @@ def _file(user: str):
 
 def _clean_messages(msgs) -> list[dict]:
     out = []
-    for m in (msgs or [])[-MAX_MESSAGES:]:
+    for m in (msgs if isinstance(msgs, list) else [])[-MAX_MESSAGES:]:
         if not isinstance(m, dict) or m.get("role") not in ("user", "assistant"):
             continue
         item = {"role": m["role"], "content": str(m.get("content", ""))[:MAX_CONTENT]}
@@ -25,7 +25,20 @@ def _clean_messages(msgs) -> list[dict]:
             item["thinking"] = str(m["thinking"])[:MAX_CONTENT]
         if m.get("model"):
             item["model"] = str(m["model"])[:200]
+        src = _clean_sources(m.get("sources"))
+        if src:
+            item["sources"] = src
         out.append(item)
+    return out
+
+
+def _clean_sources(src) -> list[dict]:
+    """Sursele unui răspuns pe documente (ce fragmente a primit modelul), ca să se vadă și la redeschiderea conversației."""
+    out = []
+    for x in (src if isinstance(src, list) else [])[:20]:
+        if isinstance(x, dict) and re.fullmatch(r"[0-9a-f]{12}", str(x.get("did", ""))) and isinstance(x.get("n"), int):
+            out.append({"n": x["n"], "did": x["did"], "page": x["page"] if isinstance(x.get("page"), int) else None,
+                        **{k: str(x.get(k) or "")[:lim] for k, lim in (("name", 200), ("coll", 100), ("label", 60), ("text", 3000))}})
     return out
 
 
@@ -52,7 +65,9 @@ def save_chat(user: str, chat: dict) -> dict:
     msgs = _clean_messages(chat.get("messages"))
     first_user = next((m["content"] for m in msgs if m["role"] == "user"), "")
     title = (str(chat.get("title") or "").strip() or first_user.strip().split("\n")[0] or "Conversație nouă")[:80]
-    item = {"title": title, "model": str(chat.get("model") or "")[:200], "messages": msgs, "updated": time.time()}
+    item = {"title": title, "model": str(chat.get("model") or "")[:200], "messages": msgs, "updated": time.time(),
+            "collections": [str(c) for c in (chat.get("collections") if isinstance(chat.get("collections"), list) else [])[:20]
+                            if _ID_RE.match(str(c))]}
 
     def fn(data: dict):
         data[cid] = item

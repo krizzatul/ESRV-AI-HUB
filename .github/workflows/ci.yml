@@ -31,11 +31,14 @@ jobs:
       - name: Sintaxă JavaScript
         run: |
           node --check static/app.js
+          node --check static/docs.js
           node --check static/login.js
           node --check static/markdown.js
       - name: Vulnerabilități cunoscute în pachete
         if: matrix.os == 'ubuntu-latest'
-        run: pip-audit --strict -r requirements.lock --require-hashes --disable-pip
+        # CVE-2026-137940 (Pillow): doar în ImageMath, pe care Hub-ul nu îl folosește (tests/test_securitate.py verifică).
+        # Încă nu există versiune reparată pe PyPI; excepția se scoate când apare 13.1.
+        run: pip-audit --strict -r requirements.lock --require-hashes --disable-pip --ignore-vuln CVE-2026-137940
       - name: Analiză statică (doar gravitate mare)
         if: matrix.os == 'ubuntu-latest'
         run: bandit -q -r app -lll -iii

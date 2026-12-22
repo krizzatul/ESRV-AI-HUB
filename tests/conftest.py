@@ -76,6 +76,9 @@ def anon():
 class _FakeOllama(BaseHTTPRequestHandler):
     """Un Ollama simulat: două modele de chat (unul cu „gândire”) și unul doar de embedding."""
     last_chat = None
+    extra: list = []          # modele în plus: [(nume, capabilități)]
+    page_text = "EXTRAS DE CARTE FUNCIARĂ nr. 108234 Tuzla, teren intravilan în suprafață de 500 mp"
+    reads = 0
 
     def log_message(self, *a):
         pass
@@ -95,15 +98,29 @@ class _FakeOllama(BaseHTTPRequestHandler):
             return self._json({"models": [
                 {"name": "qwen3:8b", "size": 5_200_000_000, "details": {"parameter_size": "8.2B", "quantization_level": "Q4_K_M"}},
                 {"name": "bge-m3:latest", "size": 1_200_000_000, "details": {}},
-                {"name": "llama3.1:8b", "size": 4_900_000_000, "details": {"parameter_size": "8.0B"}}]})
+                {"name": "llama3.1:8b", "size": 4_900_000_000, "details": {"parameter_size": "8.0B"}},
+                *({"name": n, "size": 1, "details": {}} for n, _ in _FakeOllama.extra)]})
         self._json({"error": "not found"}, 404)
 
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
         if self.path == "/api/show":
             caps = {"qwen3:8b": ["completion", "thinking", "tools"], "bge-m3:latest": ["embedding"],
-                    "llama3.1:8b": ["completion", "tools"]}
+                    "llama3.1:8b": ["completion", "tools"], **dict(_FakeOllama.extra)}
             return self._json({"capabilities": caps.get(body.get("model"), [])})
+        if self.path == "/api/embed":            # „sac de cuvinte” determinist: texte cu aceleași cuvinte ies apropiate
+            import zlib
+            from app.doctext import tokens
+            out = []
+            for t in body["input"]:
+                v = [0.001] * 64
+                for w in tokens(t):
+                    v[zlib.crc32(w.encode()) % 64] += 1.0
+                out.append(v)
+            return self._json({"embeddings": out})
+        if self.path == "/api/chat" and body.get("messages", [{}])[-1].get("images"):
+            _FakeOllama.reads += 1
+            return self._json({"message": {"content": _FakeOllama.page_text}, "done": True})
         if self.path == "/api/chat":
             _FakeOllama.last_chat = body
             self.send_response(200)
@@ -131,5 +148,6 @@ def ollama(monkeypatch):
     monkeypatch.setitem(CONFIG, "ollama_url", f"http://127.0.0.1:{srv.server_address[1]}")
     from app import ollama as mod
     mod._caps_cache.clear()
+    _FakeOllama.extra, _FakeOllama.reads = [], 0
     yield _FakeOllama
     srv.shutdown()
