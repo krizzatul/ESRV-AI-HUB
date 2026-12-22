@@ -16,6 +16,8 @@ from .config import CONFIG, DATA_DIR, resolve_path
 
 TLS = DATA_DIR
 CA_CRT, CA_KEY = TLS / "ca.crt", TLS / "ca.key"
+# singurele IP-uri pentru care CA-ul are voie să emită (NameConstraints)
+CA_NETS = [ipaddress.ip_network(n) for n in ("192.168.0.0/16", "10.0.0.0/8", "172.16.0.0/12", "127.0.0.0/8")]
 
 
 
@@ -28,10 +30,13 @@ def _key_pem(k) -> bytes:
 
 
 def _lan_ips() -> list:
+    """IP-urile serverului care pot intra în certificat. Unul din afara CA_NETS (IP public, 169.254.x.x al adaptorului
+    iDRAC) ar face browserul să respingă tot certificatul, inclusiv pentru hub.esurvey.ro."""
     ips = {"127.0.0.1"}
     try:
         for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET):
-            ips.add(info[4][0])
+            if any(ipaddress.ip_address(info[4][0]) in n for n in CA_NETS):
+                ips.add(info[4][0])
     except OSError:
         pass
     return sorted(ips)
@@ -39,7 +44,7 @@ def _lan_ips() -> list:
 
 def ensure() -> tuple:
     """Întoarce (cert, cheie) pentru uvicorn. Le (re)creează dacă lipsesc, expiră în mai puțin de 30 de zile, nu
-    conțin numele Hub-ului sau nu sunt emise de CA-ul firmei (ex. vechiul certificat autosemnat din 0.1)."""
+    conțin numele Hub-ului și IP-urile serverului sau nu sunt emise de CA-ul firmei (ex. vechiul certificat autosemnat din 0.1)."""
     SRV_CRT, SRV_KEY = resolve_path(CONFIG["cert_file"]), resolve_path(CONFIG["key_file"])
     TLS.mkdir(parents=True, exist_ok=True)
     if not (CA_CRT.exists() and CA_KEY.exists()):
@@ -52,10 +57,7 @@ def ensure() -> tuple:
              .add_extension(x509.BasicConstraints(ca=True, path_length=0), critical=True)
              .add_extension(x509.KeyUsage(False, False, False, False, False, True, True, False, False), critical=True)
              .add_extension(x509.NameConstraints(permitted_subtrees=[x509.DNSName("esurvey.ro"), x509.DNSName("localhost"),
-                                                                    x509.IPAddress(ipaddress.ip_network("192.168.0.0/16")),
-                                                                    x509.IPAddress(ipaddress.ip_network("10.0.0.0/8")),
-                                                                    x509.IPAddress(ipaddress.ip_network("172.16.0.0/12")),
-                                                                    x509.IPAddress(ipaddress.ip_network("127.0.0.0/8"))],
+                                                                    *(x509.IPAddress(n) for n in CA_NETS)],
                                                 excluded_subtrees=None), critical=True)
              .sign(k, hashes.SHA256()))
         CA_KEY.write_bytes(_key_pem(k))
@@ -65,8 +67,9 @@ def ensure() -> tuple:
         cur = x509.load_pem_x509_certificate(SRV_CRT.read_bytes())
         sans = cur.extensions.get_extension_for_class(x509.SubjectAlternativeName).value
         ca_now = x509.load_pem_x509_certificate(CA_CRT.read_bytes())
+        ips = {str(i) for i in sans.get_values_for_type(x509.IPAddress)}
         need = (cur.not_valid_after_utc - _now()).days < 30 or CONFIG["name"] not in sans.get_values_for_type(x509.DNSName) \
-            or cur.issuer != ca_now.subject
+            or cur.issuer != ca_now.subject or not set(_lan_ips()) <= ips
     if need:
         ca = x509.load_pem_x509_certificate(CA_CRT.read_bytes())
         ca_key = serialization.load_pem_private_key(CA_KEY.read_bytes(), None)
@@ -74,7 +77,8 @@ def ensure() -> tuple:
         alt = [x509.DNSName(CONFIG["name"]), x509.DNSName("localhost")]
         host = socket.gethostname().lower()
         if host and host.endswith(".esurvey.ro"):
-            alt.append(x509.DNSName(host)) + [x509.IPAddress(ipaddress.ip_address(i)) for i in _lan_ips()]
+            alt.append(x509.DNSName(host))
+        alt += [x509.IPAddress(ipaddress.ip_address(i)) for i in _lan_ips()]
         c = (x509.CertificateBuilder().subject_name(x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, CONFIG["name"])]))
              .issuer_name(ca.subject).public_key(k.public_key()).serial_number(x509.random_serial_number())
              .not_valid_before(_now() - dt.timedelta(days=1)).not_valid_after(_now() + dt.timedelta(days=397))

@@ -1,5 +1,10 @@
 # Noutăți eSurvey AI Hub
 
+## 0.2.9
+- Certificatul HTTPS include acum și IP-urile serverului din rețeaua locală: https://192.168.50.101:8600 se deschide fără avertisment pe calculatoarele care au certificatul firmei instalat.
+- La prima pornire Hub-ul își reface singur certificatul. Certificatul firmei (CA) rămâne același, deci nu trebuie reinstalat nimic pe calculatoare.
+- Corectat: dacă numele Windows al serverului se termina în .esurvey.ro, crearea certificatului cădea cu eroare.
+
 ## 0.2.8
 - data\hub.log se scrie mereu (și când sarcina programată îi dă Hub-ului o consolă ascunsă, caz în care în 0.2.7 jurnalul rămânea gol).
 
