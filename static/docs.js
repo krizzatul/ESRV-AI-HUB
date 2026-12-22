@@ -27,10 +27,15 @@ async function loadCollections() {
 // ------------------------------------------------------------ pagina
 async function refreshDocs() {
   clearTimeout(D.timer);
+  const turn = D.turn = (D.turn || 0) + 1;            // un răspuns întârziat nu are voie să schimbe ce s-a deschis între timp
   await loadCollections();
+  if (turn !== D.turn) return;
   if (D.cid && !collOf(D.cid)) { D.cid = null; D.folder = ""; }
   if (D.cid) {
-    try { D.list = await api("/api/docs/collections/" + D.cid); D.state = D.list.state; } catch (e) { toast(e.message, true); D.cid = null; }
+    let list = null;
+    try { list = await api("/api/docs/collections/" + D.cid); } catch (e) { if (turn === D.turn) toast(e.message, true); }
+    if (turn !== D.turn) return;
+    if (list) { D.list = list; D.state = list.state; } else if (!D.list) D.cid = null;      // o eroare trecătoare nu închide colecția deschisă
   }
   if (D.view !== "docs") return;
   renderNav();
@@ -45,7 +50,14 @@ async function refreshDocs() {
 function openColl(cid, folder = "") {
   D.cid = cid; D.folder = folder; D.hits = null; D.list = null;
   $("#side").classList.remove("open");
+  if (D.view === "docs" && D.colls.length) { renderNav(); renderDocs(); }      // răspuns imediat la clic, înainte să vină lista
   refreshDocs();
+}
+
+// Singurul loc care scrie în pagină: dacă nimic nu s-a schimbat, nu redesenează (nu se pierde poziția sau un clic în curs).
+function paintDocs(html) {
+  const el = $("#docs");
+  if (html !== D.lastHtml || el.firstElementChild?.id === "hits") { el.innerHTML = html; D.lastHtml = html; }
 }
 
 function renderNav() {
@@ -59,16 +71,16 @@ $("#docNav").addEventListener("click", (e) => {
 $("#docNav").addEventListener("keydown", (e) => { const c = e.key === "Enter" && e.target.closest("[data-coll]"); if (c) openColl(c.dataset.coll); });
 
 function renderDocs() {
-  const el = $("#docs");
   if (!D.cid) {
-    el.innerHTML = `<div class="dhead"><div><h2>Documente</h2><p class="muted">Pune aici legi, proceduri și lucrări. Le poți căuta după sens și poți întreba asistentul pe baza lor. Rămân pe serverul firmei.</p></div><button class="primary" data-act="newcoll">Colecție nouă</button></div>
+    paintDocs(`<div class="dhead"><div><h2>Documente</h2><p class="muted">Pune aici legi, proceduri și lucrări. Le poți căuta după sens și poți întreba asistentul pe baza lor. Rămân pe serverul firmei.</p></div><button class="primary" data-act="newcoll">Colecție nouă</button></div>
       ${D.colls.length ? `<div class="cards">${D.colls.map((c) => `<button class="card" data-open="${c.id}"><b>${esc(c.name)}</b>${c.descr ? `<span>${esc(c.descr)}</span>` : ""}
         <small>${nDocs(c.docs)} · ${fmtSize(c.size)}${c.working ? ` · ${c.working} în lucru` : ""}${c.errors ? ` · <em>${c.errors} cu probleme</em>` : ""}</small>
         <small>${c.shared ? "comună" : "privată"}${c.owner !== S.me.user ? ` · a lui ${esc(c.owner)}` : ""}${c.can_write ? "" : " · doar citire"}</small></button>`).join("")}</div>`
-        : `<div class="drop">Nu ai încă nicio colecție. Creează una, de exemplu „Legislație” sau „Proceduri OCPI”.</div>`}`;
+        : `<div class="drop">Nu ai încă nicio colecție. Creează una, de exemplu „Legislație” sau „Proceduri OCPI”.</div>`}`);
     return;
   }
   const c = collOf(D.cid), L = D.list, f = D.folder;
+  if (!c || !L) return paintDocs(`<div class="dhead"><div><h2 class="crumbs">${esc(c?.name || "")}</h2></div></div><div class="drop">Se încarcă…</div>`);
   const subs = L.folders.filter((p) => p.startsWith(f ? f + "/" : "") && !p.slice(f ? f.length + 1 : 0).includes("/") && p !== f);
   const docs = L.docs.filter((d) => d.folder === f);
   const crumbs = [`<a href="#" data-folder="">${esc(c.name)}</a>`, ...f.split("/").filter(Boolean).map((p, i, a) => `<a href="#" data-folder="${esc(a.slice(0, i + 1).join("/"))}">${esc(p)}</a>`)].join(" / ");
@@ -90,7 +102,7 @@ function renderDocs() {
         <td>${d.pages > 1 || d.ext === ".pdf" ? d.pages || "" : ""}</td><td>${fmtSize(d.size)}</td><td title="${esc(d.user)}">${new Date(d.created * 1000).toLocaleDateString("ro-RO")}</td>
         <td class="act"><button data-more="${d.id}">Opțiuni</button></td></tr>`).join("")}</tbody></table>`
       : `<div class="drop">${c.can_write ? "Trage fișiere aici sau apasă „Încarcă fișiere”.<br><small>PDF (și scanat), Word .docx, text, RTF, HTML, JPG, PNG, TIF · cel mult 200 MB fiecare</small>" : "Nu sunt documente aici."}</div>`}`;
-  if (html !== D.lastHtml || el.firstElementChild?.id === "hits") { el.innerHTML = html; D.lastHtml = html; }
+  paintDocs(html);
 }
 
 $("#docs").addEventListener("click", async (e) => {

@@ -1,5 +1,10 @@
 # Noutăți eSurvey AI Hub
 
+## 0.6.2 — deschiderea colecțiilor
+- Reparat: o colecție deschisă a doua oară, sau din rezultatele căutării, nu se mai afișa la clic.
+- Colecția răspunde imediat la clic, cu „Se încarcă…” cât vine lista.
+- La clicuri rapide rămâne deschisă ultima colecție aleasă, iar o eroare trecătoare de rețea nu mai închide colecția.
+
 ## 0.6.1 — meniul de atașare
 - Butonul ＋ deschide o listă cu iconițe: Poze, PDF, Plan DXF / DWG, Nor de puncte, Word și text. Fereastra de alegere arată doar fișierele de tipul ales.
 - Lista se folosește și din tastatură (săgeți, Enter, Escape) și de pe telefon.
