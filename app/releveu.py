@@ -124,15 +124,41 @@ def _walls(p, faces: list, floor: float, notes: list) -> list:
         x = np.flatnonzero(g[24:34].mean(0) > 0.6)                 # coloanele panoului, între 1,2 și 1,7 m
         if len(x) * 0.05 < 1.8:
             continue
-        rows = np.flatnonzero(g[:, x].mean(1) > 0.6)
-        top = float(rows[-1] + 1) * 0.05
+        rows = np.append(g[:, x].mean(1) > 0.6, [False, False])
+        r = 30
+        while rows[r] or rows[r + 1]:                              # cât e continuu; mai sus pot fi buiandrugul și tavanul
+            r += 1
+        top = float(r) * 0.05
         m = (d > 0.035) & (d < 0.16) & (a > f.s) & (a < f.e) & (z > top + 0.15) & (z < top + 0.6)
         if top > 2.9 or len(np.unique((a[m] / 0.1).astype(int))) * 0.1 < 0.5 * (f.e - f.s) or g[int(top / 0.05) + 3:int(top / 0.05) + 9, x].mean() > 0.3:
             continue
         if np.mean(np.abs(d[m] - np.median(d[m])) < 0.02) < 0.6:    # în spate trebuie să fie un plan, nu acoperișul
             continue
         back = f.c + side * float(np.median(d[m]))
-        leaf = Face(f.k, f.c, f.s + float(x[0]) * 0.05, f.s + float(x[-1] + 1) * 0.05, top, f.gap)
+        m = (d > -0.12) & (d < 0.2) & (z > 0.9) & (z < 1.8)
+        cols = np.floor((a[m] - f.s) / 0.05).astype(int)
+        med, wide = np.full(n, np.nan), np.full(n, np.nan)
+        for c in range(n):
+            v = d[m][cols == c]
+            if len(v) > 50:
+                med[c], wide[c] = np.median(v), np.ptp(np.percentile(v, [10, 90]))
+        mid = np.arange(n)
+        core = (np.abs(med) < 0.03) & (wide < 0.035)
+        if core.sum() < 20:
+            continue
+        line = np.polyval(np.polyfit(mid[core], med[core], 1), mid)   # panoul poate fi puțin strâmb față de pereți
+        flat = (np.abs(med - line) < 0.01) & (wide < 0.065)
+        clean = []
+        for way in (-1, 1):                                        # din mijloc spre margini, până unde încep șina și montantul
+            c = int(np.median(np.flatnonzero(core)))
+            while 0 <= c + 2 * way < n and (flat[c + way] or flat[c + 2 * way]):
+                c += way
+            clean.append(c if flat[c] else c - way)
+        s0, e0 = f.s + float(clean[0]) * 0.05, f.s + float(clean[-1] + 1) * 0.05
+        near = [med[c] for c in range(n) if (c < clean[0] or c > clean[-1]) and 0.012 < med[c] - line[c] < 0.16 and wide[c] < 0.06]
+        if len(near) >= 2:                                         # lângă ușă se vede chiar fața peretelui
+            back = f.c + side * float(np.median(near))
+        leaf = Face(f.k, f.c, s0, e0, top, f.gap)
         walls.append(Wall(f.k, min(back, back + side), max(back, back + side), f.s, f.e, False, leaf))
         used |= {j for j, g in enumerate(faces) if g.k == f.k and abs(g.c - f.c) < 0.17 and g.s < f.e and g.e > f.s}
     good = [f for i, f in enumerate(faces) if i not in used and (f.gap < 0.45 or f.top > 2.4)]
@@ -207,8 +233,8 @@ def _openings(p, w: Wall, floor: float, notes: list) -> None:
     d = 0.02
     na, nz = int((w.e - w.s) / d) + 1, int(2.6 / d)
 
-    def front(c):
-        m = (np.abs(p[:, w.k] - c) < 0.035) & (p[:, 1 - w.k] > w.s) & (p[:, 1 - w.k] < w.e) & (p[:, 2] >= floor) & (p[:, 2] < floor + 2.59)
+    def front(c, tol=0.035):
+        m = (np.abs(p[:, w.k] - c) < tol) & (p[:, 1 - w.k] > w.s) & (p[:, 1 - w.k] < w.e) & (p[:, 2] >= floor) & (p[:, 2] < floor + 2.59)
         x = np.zeros((nz, na), bool)
         x[((p[m, 2] - floor) / d).astype(int), np.minimum(((p[m, 1 - w.k] - w.s) / d).astype(int), na - 1)] = True
         return x
@@ -227,11 +253,24 @@ def _openings(p, w: Wall, floor: float, notes: list) -> None:
         for i, j in zip(x, x[1:]):
             if (j - i) * d >= 0.4 and all(o[1] <= i or o[0] >= j for o in found):
                 found.append((int(i), int(j), z0, z1))
+    thin = [front(c, 0.015) for c in (w.lo, w.hi)]
+
+    def edge(i, way, z0, z1):
+        """Golul de zidărie: cel mai larg dintre fețe. Tocul, spaletul și foaia deschisă acoperă marginea doar pe una dintre ele."""
+        best = i
+        for x in thin:
+            m = x[rows(z0, z1)].mean(0)
+            t = i
+            while 0 <= t < na and m[t] < 0.5 and abs(t - i) * d <= 0.2:
+                t += way
+            if 0 <= t < na and m[t] >= 0.5 and (t - best) * way > 0:
+                best = t
+        return best
     for i, j, z0, z1 in sorted(found):
-        s, e = i + 1, j
-        inner = g[:, s:e].mean(1)
+        s, e = edge(i, -1, z0, z1) + 1, edge(j, 1, z0, z1)
+        inner = g[:, i + 1:j].mean(1)
+        full = np.maximum(g1[:, i + 1:j].mean(1), g2[:, i + 1:j].mean(1))
         up = np.flatnonzero(inner[int(z1 / d):] > 0.5)
-        down = np.flatnonzero(inner[:int(z0 / d)] > 0.4)
         jambs = min(g[rows(0.4, 2.0), max(0, s - 8):s].any(1).mean(), g[rows(0.4, 2.0), e:e + 8].any(1).mean())
         if not len(up) and jambs > 0.7:                          # margini drepte de jos până sus: trecere fără buiandrug
             w.openings.append({"s": w.s + s * d, "e": w.s + e * d, "kind": "gol", "sill": 0.0, "top": 2.6})
@@ -239,7 +278,7 @@ def _openings(p, w: Wall, floor: float, notes: list) -> None:
         if not len(up):                                          # parte nescanată
             notes.append(f"Un gol de {(e - s) * d:.2f} m nu are partea de sus vizibilă; l-am lăsat perete plin. De verificat.")
             continue
-        down = [r for r in down if r >= 7 and inner[r - 7:r].mean() > 0.4]              # parapet, nu un obiect din ușă
+        down = [r for r in range(7, int(z0 / d)) if full[r] > 0.4 and full[r - 7:r].mean() > 0.6]      # parapet, nu un obiect din ușă
         top, sill = z1 + float(up[0]) * d, float(down[-1] + 1) * d if len(down) else 0.0
         near = g[rows(0.1, 0.6), max(0, s - 8):s].any(1).mean(), g[rows(0.1, 0.6), e:e + 8].any(1).mean()
         kind = "fereastra" if sill > 0.3 else "usa"
@@ -250,28 +289,66 @@ def _openings(p, w: Wall, floor: float, notes: list) -> None:
         w.openings.append({"s": w.s + s * d, "e": w.s + e * d, "kind": kind, "sill": round(sill, 2), "top": round(top, 2)})
 
 
-def _swing(p, w: Wall, o: dict, floor: float, inside) -> None:
+def _frames(p, w: Wall, walls: list, floor: float, notes: list) -> None:
+    """Geamuri și uși închise, pline pe ambele fețe: tocul lor lasă puncte în mijlocul grosimii, unde un perete nu are."""
+    import numpy as np
+    if not w.known:
+        return
+    m = (np.abs(p[:, w.k] - (w.lo + w.hi) / 2) < 0.012) & (p[:, 1 - w.k] > w.s + 0.1) & (p[:, 1 - w.k] < w.e - 0.1) & (p[:, 2] < floor + 2.4)
+    if m.sum() < 50:
+        return
+    for q in walls:                                              # fețele pereților care se îmbină aici nu sunt tocuri
+        if q.k != w.k and q.s - 0.05 < w.hi and q.e + 0.05 > w.lo:
+            m &= (p[:, 1 - w.k] < q.lo - 0.05) | (p[:, 1 - w.k] > q.hi + 0.05)
+    if m.sum() < 50:
+        return
+    a, z = ((p[m, 1 - w.k] - w.s) / 0.02).astype(int), p[m, 2] - floor
+    key = np.unique(a * 100 + np.clip((z / 0.05).astype(int), 0, 99))
+    n = np.bincount(key // 100, minlength=int(a.max()) + 1)
+    x = np.flatnonzero(n >= 8)
+    if not len(x):
+        return
+    for r in np.split(x, np.flatnonzero(np.diff(x) > 3) + 1):
+        s, e = w.s + r[0] * 0.02, w.s + (r[-1] + 1) * 0.02
+        if e - s < 0.4 or e - s > 3 or len(r) < 0.6 * (r[-1] - r[0] + 1) or any(o["s"] < e + 0.1 and o["e"] > s - 0.1 for o in w.openings):
+            continue
+        zz = z[(a >= r[0]) & (a <= r[-1])]
+        sill, top = (float(v) for v in np.percentile(zz, [2, 98]))
+        if top - sill < 0.25:
+            continue
+        kind = "fereastra" if sill > 0.45 else "usa"
+        w.openings.append({"s": s, "e": e, "kind": kind, "sill": round(sill, 2) if kind == "fereastra" else 0.0, "top": round(top, 2)})
+        notes.append(f"{'Fereastra' if kind == 'fereastra' else 'Ușa'} de {e - s:.2f} m e găsită după tocul din grosimea peretelui; verific-o.")
+
+
+def _swing(p, w: Wall, walls: list, o: dict, floor: float, inside) -> None:
     """Balamaua și partea în care se deschide: din foaia de ușă, dacă a fost scanată deschisă; altfel spre încăpere."""
     import numpy as np
     r = o["e"] - o["s"]
     z = p[(p[:, 2] > floor + 0.9) & (p[:, 2] < floor + 1.6)]
-    best = (0.0, None)
+    for q in walls:                                              # un perete de lângă gol seamănă cu o foaie deschisă
+        z = z[~((z[:, q.k] > q.lo - 0.05) & (z[:, q.k] < q.hi + 0.05) & (z[:, 1 - q.k] > q.s) & (z[:, 1 - q.k] < q.e))]
+    best, home = (0.0, None), inside(w, o)
     for h, sg in ((o["s"], 1), (o["e"], -1)):
         for face, side in ((w.lo, -1), (w.hi, 1)):
             x, y = (z[:, 1 - w.k] - h) * sg, (z[:, w.k] - face) * side
-            m = (y > 0.08) & (np.hypot(x, y) < r + 0.05) & (np.hypot(x, y) > 0.12)
+            m = (y > 0.08) & (y < r + 0.05) & (np.abs(x) < r + 0.05)
             if m.sum() < 100:
                 continue
-            ang, rad = np.degrees(np.arctan2(y[m], x[m])), np.hypot(x[m], y[m])
-            for t in range(20, 176, 4):
-                k = np.abs(ang - t) < 5
-                cover = len(np.unique((rad[k] / 0.05).astype(int))) / max((r - 0.07) / 0.05, 1)
-                if cover > best[0]:
-                    best = (cover, (h, sg, side))
+            x, y = x[m], y[m]
+            for off in (0, 0.05, 0.1):                              # foaia stă lângă marginea golului, după toc
+                for t in range(20, 176, 5):
+                    co, si = np.cos(np.radians(t)), np.sin(np.radians(t))
+                    along = (x - off) * co + y * si
+                    k = (np.abs((x - off) * si - y * co) < 0.035) & (along > 0.1) & (along < r - off)
+                    cover = len(np.unique((along[k] / 0.05).astype(int))) / max((r - off - 0.1) / 0.05, 1)
+                    cover = min(cover, 1) + (0.25 if side == home else 0) if cover >= 0.6 else 0     # în fața casei se poate afla orice obiect
+                    if cover > best[0]:
+                        best = (cover, (h, sg, side))
     if best[0] >= 0.7:
         o["hinge"], o["dir"], o["side"], o["seen"] = *best[1], True
     else:
-        o["hinge"], o["dir"], o["side"], o["seen"] = o["s"], 1, inside(w, o), False
+        o["hinge"], o["dir"], o["side"], o["seen"] = o["s"], 1, home, False
 
 
 def _box(w: Wall, s: float, e: float, lo=None, hi=None):
@@ -302,6 +379,7 @@ def plan(p, floor: float):
     cuts = []
     for w in walls:
         _openings(low, w, floor, notes)
+        _frames(low, w, walls, floor, notes)
         for o in w.openings:
             cuts.append(_box(w, o["s"], o["e"], w.lo - 0.01, w.hi + 0.01))
 
@@ -314,7 +392,7 @@ def plan(p, floor: float):
     for w in walls:
         for o in w.openings:
             if o["kind"] == "usa":
-                _swing(low, w, o, floor, inside)
+                _swing(low, w, walls, o, floor, inside)
                 if not o["seen"]:
                     notes.append(f"Ușa de {o['e'] - o['s']:.2f} m: sensul de deschidere e presupus.")
     solid = full.difference(unary_union(cuts)) if cuts else full
@@ -322,29 +400,30 @@ def plan(p, floor: float):
 
 
 # ============================================================ desenul
-def _symbol(add, w: Wall, o: dict) -> None:
-    """add(tip, puncte…) în coordonate (în lungul peretelui, pe grosime)."""
-    s, e, lo, hi = o["s"], o["e"], w.lo, w.hi
-    if o["kind"] == "fereastra":
-        mid = (lo + hi) / 2
-        add("poly", [(s, lo), (e, lo), (e, hi), (s, hi)], True)
-        for c in (mid - 0.02, mid + 0.02):
-            add("poly", [(s, c), (e, c)], False)
-    elif o["kind"] == "usa":
-        h, d, side = o["hinge"], o["dir"], o["side"]
-        face, r = (hi if side > 0 else lo), e - s
-        t = 0.04
-        add("poly", [(h, face), (h, face + side * r), (h + d * t, face + side * r), (h + d * t, face)], True)
-        add("arc", (h, face), r, (h + d * r, face), (h, face + side * r))
-    elif o["kind"] == "garaj":
-        c = w.leaf.c
-        t = 0.04 if c > hi else -0.04
-        add("poly", [(s, c), (e, c), (e, c + t), (s, c + t)], True)
+def _symbol(line, arc, w: Wall, o: dict) -> None:
+    """Simbolurile din releveul-model al lui IGM. Coordonate: (în lungul peretelui, pe grosime)."""
+    s, e, lo, hi, mid = o["s"], o["e"], w.lo, w.hi, (w.lo + w.hi) / 2
+    if o["kind"] == "fereastra":                                  # conturul golului și axul
+        for a, b in (((s, lo), (e, lo)), ((e, lo), (e, hi)), ((e, hi), (s, hi)), ((s, hi), (s, lo)), ((s, mid), (e, mid))):
+            line(a, b)
+    elif o["kind"] == "usa":                                      # foaia, din axul peretelui, și arcul
+        h, r = o["hinge"], e - s
+        tip = (h, mid + o["side"] * r)
+        line((h, mid), tip)
+        arc((h, mid), r, (h + o["dir"] * r, mid), tip)
+    elif o["kind"] == "garaj":                                    # panourile ridicate sub tavan și săgeata de deschidere
+        way, c = (-1 if w.leaf.c < mid else 1), (s + e) / 2
+        for i in range(7):
+            line((s, mid + way * i * 0.1), (e, mid + way * i * 0.1))
         for x in (s, e):
-            add("poly", [(x, lo), (x, hi)], False)
+            line((x, mid), (x, mid + way))
+        tip = (c, mid + way * 0.6)
+        line((c, mid), tip)
+        for x in (-0.0761, 0.0761):
+            line(tip, (c + x, mid + way * 0.4348))
     else:
         for c in (lo, hi):
-            add("poly", [(s, c), (e, c)], False)
+            line((s, c), (e, c))
 
 
 def dxf(res: dict, points, back, path: Path) -> None:
@@ -352,10 +431,10 @@ def dxf(res: dict, points, back, path: Path) -> None:
     import math
 
     import ezdxf
-    doc = ezdxf.new("R2010", setup=False)
+    doc = ezdxf.new("R2004", setup=False)
     doc.header["$INSUNITS"], doc.header["$MEASUREMENT"] = 6, 1
-    for name, color in (("Cladiri", 7), ("Hasura", 253), ("Usi-Ferestre", 1), ("PointCloud", 8)):
-        doc.layers.add(name, color=color)
+    for name, color, weight in (("Cladiri", 6, 25), ("Hasura", 8, 9), ("Usi-Ferestre", 1, 25), ("PointCloud", 252, 9)):
+        doc.layers.add(name, color=color, lineweight=weight)
     doc.layers.get("PointCloud").off()
     ms = doc.modelspace()
     for q in points:
@@ -365,8 +444,8 @@ def dxf(res: dict, points, back, path: Path) -> None:
         if g.area < 0.005:
             continue
         rings = [[back(*c) for c in r.coords[:-1]] for r in (g.exterior, *g.interiors)]
-        h = ms.add_hatch(color=256, dxfattribs={"layer": "Hasura"})
-        h.set_solid_fill(color=256)
+        h = ms.add_hatch(color=9, dxfattribs={"layer": "Hasura"})
+        h.set_solid_fill(color=9)
         for i, r in enumerate(rings):
             h.paths.add_polyline_path(r, is_closed=True, flags=1 if i == 0 else 16)
         for r in rings:
@@ -375,17 +454,17 @@ def dxf(res: dict, points, back, path: Path) -> None:
         def pt(a, c, w=w):
             return back(c, a) if w.k == 0 else back(a, c)
 
-        def add(kind, *x):
-            if kind == "poly":
-                ms.add_lwpolyline([pt(*c) for c in x[0]], close=x[1], dxfattribs={"layer": "Usi-Ferestre"})
-                return
-            c, a, b = pt(*x[0]), pt(*x[2]), pt(*x[3])
+        def line(a, b, pt=pt):
+            ms.add_line(pt(*a), pt(*b), dxfattribs={"layer": "Usi-Ferestre"})
+
+        def arc(c, r, a, b, pt=pt):
+            c, a, b = pt(*c), pt(*a), pt(*b)
             t0, t1 = (math.degrees(math.atan2(q[1] - c[1], q[0] - c[0])) % 360 for q in (a, b))
             if (t1 - t0) % 360 > 180:
                 t0, t1 = t1, t0
-            ms.add_arc(c, x[1], t0, t1, dxfattribs={"layer": "Usi-Ferestre"})
+            ms.add_arc(c, r, t0, t1, dxfattribs={"layer": "Usi-Ferestre"})
         for o in w.openings:
-            _symbol(add, w, o)
+            _symbol(line, arc, w, o)
     doc.saveas(path)
 
 
@@ -408,7 +487,15 @@ def make(p, floors: list, back, out: Path, step) -> tuple:
         cut = np.unique(np.round(cut, 2), axis=0)
         cut = cut[::max(1, -(-len(cut) // 60_000))]
         n = len(files) + 1
-        dxf(res, cut.tolist(), back, out / f"releveu{n}.dxf")
+        if back:
+            put = back
+        else:                                                    # nor negeoreferențiat: planul stă drept, cu ușa de garaj jos, ca în model
+            g = next((w for w in res["walls"] if w.leaf), None)
+            way = (g.k, g.leaf.c < g.lo + 0.02) if g else (1, False)
+
+            def put(u, v, way=way):
+                return {(0, True): (v, -u), (0, False): (-v, u), (1, True): (-u, -v), (1, False): (u, v)}[way]
+        dxf(res, cut.tolist(), put, out / f"releveu{n}.dxf")
         picture(out / f"releveu{n}.dxf", out / f"plan{n}.jpg")
         files.append({"file": f"releveu{n}.dxf", "title": name})
         images.append({"file": f"plan{n}.jpg", "title": "Planul releveu desenat de program" + (f", {name}" if name else "")})
@@ -437,7 +524,7 @@ def picture(path: Path, out: Path) -> None:
     import ezdxf
     from PIL import Image, ImageDraw
     ms = ezdxf.readfile(path).modelspace()
-    xy = [c[:2] for e in ms.query('LWPOLYLINE') for c in e.get_points("xy")] + [tuple(c)[:2] for e in ms.query("ARC") for c in (e.start_point, e.end_point)]
+    xy = [c[:2] for e in ms.query('LWPOLYLINE') for c in e.get_points("xy")] + [tuple(c)[:2] for e in ms.query("LINE") for c in (e.dxf.start, e.dxf.end)]
     x0, y0, x1, y1 = min(c[0] for c in xy), min(c[1] for c in xy), max(c[0] for c in xy), max(c[1] for c in xy)
     k = 2400 / max(x1 - x0, y1 - y0, 0.1)
     im = Image.new("RGB", (int((x1 - x0) * k) + 160, int((y1 - y0) * k) + 160), "white")
@@ -450,7 +537,9 @@ def picture(path: Path, out: Path) -> None:
             d.polygon([px(c) for c in r.vertices], fill=(178, 178, 178) if i == 0 else "white")
     for e in ms.query("LWPOLYLINE"):
         c = [px(q) for q in e.get_points("xy")]
-        d.line(c + c[:1] if e.closed else c, fill=(20, 20, 20) if e.dxf.layer == "Cladiri" else (200, 30, 30), width=5 if e.dxf.layer == "Cladiri" else 4)
+        d.line(c + c[:1], fill=(20, 20, 20), width=5)
+    for e in ms.query("LINE"):
+        d.line([px(e.dxf.start), px(e.dxf.end)], fill=(200, 30, 30), width=4)
     for e in ms.query("ARC"):
         d.line([px(q) for q in e.flattening(0.002)], fill=(200, 30, 30), width=3)
     im.resize((im.width // 2, im.height // 2), Image.LANCZOS).save(out, "JPEG", quality=90)

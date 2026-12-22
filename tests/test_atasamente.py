@@ -371,3 +371,32 @@ def test_releveu_dxf_din_nor(user, tmp_path, shift):
     from app import auth
     auth.set_user("dan", "Parola-Test-12345", "")
     assert _as("dan").get(f"/api/attach/{a['id']}/plan/0").status_code == 404
+
+
+def test_releveu_usa_de_garaj_si_geam_inchis():
+    """Ușa de garaj e un panou în fața peretelui; un geam plin pe ambele fețe se vede doar după tocul din grosime."""
+    from app import releveu
+    rng, parts = np.random.default_rng(8), []
+
+    def sheet(k, c, s, e, z0=0.0, z1=2.7):
+        n = int((e - s) * (z1 - z0) * 6000)
+        q, a = np.full(n, float(c)), rng.uniform(s, e, n)
+        parts.append(np.column_stack([*([q, a] if k == 0 else [a, q]), rng.uniform(z0, z1, n)]))
+    for c, s, e in ((0, 0, 5), (-0.25, -0.25, 5.25)):
+        sheet(0, c, s, e)
+    for c in (0, -0.25, 5, 5.25):
+        sheet(1, c, 0 if c in (0, 5) else -0.25, 6)
+    sheet(0, -0.125, 2, 2.8, 1.1, 1.8)                             # tocul geamului
+    sheet(0, 5.94, 0.5, 4.5, 0, 2.2)                               # panoul
+    sheet(0, 6, 0, 5, 2.25, 2.7), sheet(0, 6, 0, 0.5), sheet(0, 6, 4.5, 5)
+    n = 100_000
+    parts.append(np.column_stack([rng.uniform(0, 6, n), rng.uniform(0, 5, n), np.full(n, 2.7)]))
+    p = np.vstack(parts)
+    r = releveu.plan(p + rng.normal(0, 0.004, p.shape), 0.0)
+    op = {o["kind"]: (w, o) for w in r["walls"] for o in w.openings}
+    assert set(op) == {"garaj", "fereastra"}
+    w, o = op["garaj"]
+    assert abs(w.lo - 6) < 0.03 and abs(o["s"] - 0.5) < 0.08 and abs(o["e"] - 4.5) < 0.08 and abs(o["top"] - 2.2) < 0.06
+    w, o = op["fereastra"]
+    assert abs(o["s"] - 2) < 0.05 and abs(o["e"] - 2.8) < 0.05 and abs(o["sill"] - 1.1) < 0.06
+    assert len(r["rooms"]) == 1 and abs(r["rooms"][0].area - 30) < 0.4

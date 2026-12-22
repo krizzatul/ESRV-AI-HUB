@@ -1,5 +1,12 @@
 # Noutăți eSurvey AI Hub
 
+## 0.5.1 — releveul după modelul eSurvey
+- Simbolurile de uși, ferestre și uși de garaj, culorile, grosimile de linie și formatul (AutoCAD 2004) sunt cele din releveul-model verificat.
+- Golurile se măsoară la zidărie: tocul, spaletul și foaia deschisă nu le mai îngustează.
+- Ferestrele cu geam plin pe ambele fețe sunt găsite după tocul din grosimea peretelui.
+- La ușile de garaj, fața peretelui și marginile golului se iau de lângă panou, nu de deasupra lui.
+- Planurile negeoreferențiate cu ușă de garaj sunt așezate cu ea în jos.
+
 ## 0.5.0 — releveu DXF din nor de puncte
 - Din norul de puncte al unei clădiri atașat în chat, Hub-ul desenează planul releveu în DXF, câte unul pentru fiecare nivel. Se descarcă din butonul „Releveu DXF” de lângă fișier.
 - Straturi: Cladiri (pereți închiși), Hasura (gri plin), Usi-Ferestre, PointCloud (punctele secțiunii la 1,2 m, strat oprit). Fără cote, texte sau cartuș.

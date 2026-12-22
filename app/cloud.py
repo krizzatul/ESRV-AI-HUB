@@ -454,9 +454,9 @@ def analyse(src: Path, out: Path, step) -> dict:
         far = bool(org.any())                                   # georeferențiat: planul rămâne în coordonatele lui; altfel e drept, pe direcția pereților
 
         def back(u, v):
-            return tuple(np.array([u, v]) @ turn.T + org[:2]) if far else (u, v)
+            return tuple(np.array([u, v]) @ turn.T + org[:2])
         try:
-            plans, images, more = releveu.make(q, floors, back, out, step)
+            plans, images, more = releveu.make(q, floors, back if far else None, out, step)
             txt.append(more)
             if plans:
                 txt.append("Dacă ți se cere releveul, spune că DXF-ul e gata și de unde se descarcă, apoi dă datele de mai sus. Nu inventa coordonate de pereți, uși sau ferestre.")
