@@ -60,6 +60,8 @@ DEFAULT_CONFIG = {
     # unde stau documentele și baza lor; „” = data\. Se schimbă din Server Manager → AI → Stocare, care le și mută.
     "docs_dir": "",
     "system_prompt": DEFAULT_SYSTEM_PROMPT,
+    # copia de siguranță (Administrare → Setări → Copie de siguranță); valorile lipsă sunt în app/backup.py
+    "backup": {},
 }
 
 _lock = threading.Lock()

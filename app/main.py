@@ -19,7 +19,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Redirect
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 
-from . import attach, auth, chats, docindex, docroutes, docs, docsearch, extras, jobs, ollama, sabloane, topo
+from . import attach, auth, backup, backuproutes, chats, docindex, docroutes, docs, docsearch, extras, jobs, ollama, sabloane, topo
 from .auth import (SESSION_COOKIE, audit, client_ip, external, get_session, require_admin, require_user)
 from .config import BASE_DIR, CONFIG, DATA_DIR, DEFAULT_SYSTEM_PROMPT, STATIC_DIR, VERSION, load_config, resolve_path, save_config
 from .web import _body, _err
@@ -59,6 +59,10 @@ def refused(request: Request) -> JSONResponse | None:
     return None
 
 
+# cât se înlocuiesc datele la restaurare: panoul vede că Hub-ul trăiește, administratorul vede cum merge
+OPEN_IN_RESTORE = {("GET", "/api/health"), ("GET", backuproutes.STATE_PATH)}
+
+
 @app.middleware("http")
 async def security_headers(request: Request, call_next):
     cl = request.headers.get("content-length")
@@ -67,8 +71,14 @@ async def security_headers(request: Request, call_next):
     limit = {docroutes.UPLOAD_PATH: docs.MAX_FILE, docroutes.ATTACH_PATH: attach.MAX_LIMIT}.get(request.url.path, BODY_LIMIT)
     if request.method not in ("GET", "HEAD", "OPTIONS") and cl and cl.isdigit() and int(cl) > limit:
         resp = JSONResponse({"detail": f"Cererea depășește limita de {limit // _MB} MB."}, status_code=413)
+    elif backup.gate["closed"] and request.url.path.startswith("/api/") and (request.method, request.url.path) not in OPEN_IN_RESTORE:
+        resp = JSONResponse({"detail": backup.gate["closed"]}, status_code=503)
     else:
-        resp = await call_next(request)
+        backup.gate["active"] += 1
+        try:
+            resp = await call_next(request)
+        finally:
+            backup.gate["active"] -= 1
     h = resp.headers
     h["X-Frame-Options"] = "DENY"
     h["X-Content-Type-Options"] = "nosniff"
@@ -205,7 +215,8 @@ def api_me(s=Depends(require_user)):
     u = auth.get_users().get(s["user"], {})
     return {"user": s["user"], "name": u.get("name", ""), "role": s["role"], "version": VERSION,
             "totp": bool(u.get("totp")), "needs_2fa_setup": s["needs_2fa_setup"],
-            "twofa": auth.twofa_on() or s["external"], "public": bool(auth.public_domain()), "publicUrl": auth.public_url(), "external": s["external"]}
+            "twofa": auth.twofa_on() or s["external"], "public": bool(auth.public_domain()), "publicUrl": auth.public_url(), "external": s["external"],
+            "backup_alert": backup.alert() if s["role"] == "admin" else ""}
 
 
 _pending_2fa: dict = {}
@@ -714,6 +725,7 @@ def api_audit(s=Depends(require_admin)):
 
 # Rutele se adaugă direct, nu cu include_router: altfel verificarea rutelor fără autentificare nu le-ar mai vedea.
 app.router.routes.extend(docroutes.router.routes)
+app.router.routes.extend(backuproutes.router.routes)
 
 
 # ============================ PORNIRE ============================
@@ -771,6 +783,10 @@ def run():
     print(time.strftime("%Y-%m-%d %H:%M:%S"), f"eSurvey AI Hub {VERSION} pornește")
     _fh = open(resolve_path("data/crash.log"), "a", encoding="utf-8")   # noqa: SIM115 — rămâne deschis cât rulează
     faulthandler.enable(file=_fh, all_threads=True)
+    try:
+        backup.recover()
+    except Exception:  # noqa: BLE001
+        traceback.print_exc()
     # la pornirea serverului rețeaua sau discurile pot să nu fie gata: reîncercăm înainte să renunțăm
     for i in range(20):
         try:
@@ -785,7 +801,12 @@ def run():
     sys.exit(1)
 
 
+_once = {"scheduler": False}
+
+
 def _serve():
+    import sys
+
     import uvicorn
     from . import secretbox
     try:
@@ -794,14 +815,28 @@ def _serve():
         print("Criptarea secretelor a eșuat:", e)
     docindex.start()
     attach.start()
+    if not _once["scheduler"]:
+        _once["scheduler"] = True
+        backup.start_scheduler()
     kwargs = {"host": CONFIG["host"], "port": CONFIG["port"], "log_level": "warning", "proxy_headers": False,
               "timeout_graceful_shutdown": 3}
+    from . import tlscert
     if CONFIG["tls"]:
-        from . import tlscert
         cert, key = tlscert.ensure()     # CA-ul firmei + certificatul serverului (reînnoit singur)
         kwargs.update(ssl_certfile=str(cert), ssl_keyfile=str(key))
     print(f"eSurvey AI Hub {VERSION} pornit pe {'https' if CONFIG['tls'] else 'http'}://{CONFIG['host']}:{CONFIG['port']}")
-    uvicorn.run(app, **kwargs)
+    conf = uvicorn.Config(app, **kwargs)
+    conf.load()
+
+    def new_cert():
+        """Certificatul firmei restaurat dintr-o copie intră în folosință fără repornire."""
+        if conf.ssl:
+            conf.ssl.load_cert_chain(*tlscert.ensure())
+    backup.after_restore[:] = [new_cert]
+    server = uvicorn.Server(conf)
+    server.run()
+    if not server.started:
+        sys.exit(3)
 
 
 if __name__ == "__main__":

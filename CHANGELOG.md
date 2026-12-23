@@ -1,5 +1,13 @@
 # Noutăți eSurvey AI Hub
 
+## 0.11.0 — copie de siguranță proprie
+- **Administrare → Setări → Copie de siguranță** (doar administratori): copie zilnică la ora aleasă, „Fă o copie acum” și numărul de copii păstrate. Intră conturile, conversațiile cu fișierele lor, documentele, șabloanele, setările și certificatul firmei, fără limita de 1 GB pentru documente din copia panoului.
+- **Destinația:** alt disc sau NAS. Hub-ul rulează ca LOCAL SERVICE, care în rețea nu are cont, deci pentru NAS se scriu un utilizator și o parolă de acolo. La salvare se scrie și se recitește un fișier de probă; dacă nu se poate, mesajul spune ce e de făcut.
+- **Criptare** cu parola aleasă (AES-256). Codurile 2FA sunt decriptate la copiere și criptate din nou la restaurare, deci copia merge și după reinstalarea Windows-ului.
+- **Verificare:** fiecare copie e recitită și comparată fișier cu fișier înainte să fie considerată bună. Un eșec apare administratorilor sus în pagină și în istoric, iar copiile vechi nu se șterg. O oră ratată cu serverul oprit se recuperează la pornire.
+- **Restaurare** din aplicație, și pe o instalare nouă („Restaurează din alt dosar”). Dacă ceva nu reușește sau serverul se oprește la mijloc, rămân datele dinainte. După o restaurare reușită, ele se păstrează alături până le ștergi. Certificatul firmei e cel din copie, deci pe calculatoare nu se reinstalează nimic.
+- Norii de puncte în curs de citire nu intră în copie; originalele lor nu se păstrează nici acum pe server.
+
 ## 0.10.1 — releveu mai stabil
 - Un dulap sau un raft până aproape de tavan nu mai taie colțul încăperii.
 - Încăperile se stabilesc doar după pereții văzuți sub tavan, așa că planul nu mai depinde de orientarea sau de densitatea norului.

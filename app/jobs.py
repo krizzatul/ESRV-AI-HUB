@@ -180,3 +180,9 @@ def drop(user: str, cid: str = ""):
             del _jobs[k]
     for _, j in mine:
         j.stop(gone=True)
+
+
+def drop_all():
+    """Înainte de restaurarea unei copii: conversațiile de acum sunt înlocuite, deci răspunsurile nu mai au unde fi salvate."""
+    for u in {k[0] for k in list(_jobs)}:
+        drop(u)
