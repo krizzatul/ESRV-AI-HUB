@@ -62,7 +62,7 @@ def cfg() -> dict:
             **(CONFIG.get("backup") or {})}
 
 
-def clean_dest(dest: str) -> str:
+def _path(dest: str) -> str:
     d = str(dest or "").strip().strip('"')
     if not d:
         raise BackupError("Alege dosarul în care se salvează copiile.")
@@ -79,6 +79,11 @@ def clean_dest(dest: str) -> str:
         d = os.path.normpath(d)
         if not os.path.isabs(d):
             raise BackupError("Scrie calea întreagă a dosarului.")
+    return d
+
+
+def clean_dest(dest: str) -> str:
+    d = _path(dest)
     p = Path(d)
     if not winfiles.share_root(d):
         for own in (BASE_DIR, DATA_DIR, docs.FILES_DIR):
@@ -92,10 +97,10 @@ def _inside(p: Path, own: Path) -> bool:
     return a == b or a.startswith(b.rstrip("\\/") + os.sep)
 
 
-def source(d: dict) -> dict:
+def source(d: dict, clean=None) -> dict:
     """Unde sunt copiile: ce s-a scris în formular sau, unde lipsește, ce e în setări. Parola NAS salvată nu pleacă spre alt server."""
     c = cfg()
-    dest = clean_dest(d.get("dest") or c["dest"])
+    dest = (clean or clean_dest)(d.get("dest") or c["dest"])
     user, pw = str(d.get("nas_user", c["nas_user"]) or "").strip()[:200], str(d.get("nas_password") or "")[:500]
     root = winfiles.share_root(dest)
     if not root or not user:
@@ -200,6 +205,40 @@ def _list(dest: Path) -> list[dict]:
             out.append({"name": p.name, "size": p.stat().st_size,
                         "created": datetime.strptime(p.name[6:23], "%Y-%m-%d_%H%M%S").isoformat()})
     return sorted(out, key=lambda x: x["name"], reverse=True)
+
+
+def browse(d: dict) -> dict:
+    """Dosarele din calea dată, așa cum le vede serviciul; fără cale, discurile serverului. new = dosar de creat acolo."""
+    if not str(d.get("dest") or "").strip():
+        return {"path": "", "parent": None, "folders": winfiles.drives(), "copies": 0}
+    src = source(d, _path)
+    here, new = src["dest"], str(d.get("new") or "").strip()
+    if new and (re.search(r'[<>:"/\\|?*\x00-\x1f]', new) or new.endswith(".") or len(new) > 100):
+        raise BackupError("Numele dosarului nu e valid.")
+    try:
+        with winfiles.connected(**_net(src)):
+            if new:
+                here = os.path.join(here, new)
+                os.mkdir(here)
+            folders, n = [], 0
+            with os.scandir(here) as it:
+                for e in it:
+                    try:
+                        if e.is_dir() and not winfiles.hidden(e):
+                            folders.append({"name": e.name, "path": e.path, "label": ""})
+                        elif NAME_RE.fullmatch(e.name):
+                            n += 1
+                    except OSError:
+                        continue
+    except FileExistsError:
+        raise BackupError(f"Dosarul „{new}” există deja.") from None
+    except OSError as e:
+        if isinstance(e, PermissionError) and not new and not winfiles.share_root(here):
+            raise BackupError(f"Windows nu lasă Hub-ul (contul LOCAL SERVICE) să deschidă {here}.") from None
+        raise BackupError(_why(e, src["dest"])) from None
+    up = os.path.dirname(here)
+    top = up == here or here.rstrip("\\").lower() == winfiles.share_root(here).lower() != ""
+    return {"path": here, "parent": "" if top else up, "folders": sorted(folders, key=lambda x: x["name"].lower())[:1000], "copies": n}
 
 
 def copies(d: dict) -> dict:
