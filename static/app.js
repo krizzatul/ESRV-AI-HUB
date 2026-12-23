@@ -92,7 +92,7 @@ async function loadModels() {
     banner.textContent = "Modelele AI nu sunt disponibile acum. " + (d.error || "") ;
   } else if (!S.models.length) {
     banner.hidden = false;
-    banner.textContent = "Ollama rulează, dar nu are niciun model de conversație. Descarcă unul din Server Manager → AI → Modele.";
+    banner.textContent = "Ollama rulează, dar nu are niciun model de conversație. Descarcă unul din Server Manager → eSurvey AI Hub → Modele.";
   } else banner.hidden = true;
   $("#status").textContent = d.running ? `Ollama ${d.version || ""}` : "Ollama oprit";
   updateThink();
@@ -202,7 +202,7 @@ function renderChat() {
   updateSrcBtn();
   const inner = $("#inner");
   if (!S.chat.messages.length) {
-    inner.innerHTML = `<div class="empty"><img src="/static/icon-192.png" alt=""><h2>Cu ce te pot ajuta?</h2>
+    inner.innerHTML = `<div class="empty"><img src="/static/icon-192.png?v=2" alt=""><h2>Cu ce te pot ajuta?</h2>
       <p class="muted">Asistentul AI al eSurvey GeoControl, rulat local pe serverul firmei. Conversațiile rămân pe server.</p>
       <div class="ideas">${S.tpl.slice(0, 6).map((t) => `<button data-tpl="${t.id}">${esc(t.title)}</button>`).join("")}</div>
       <p><button class="link" data-tpl="all">Toate șabloanele de întrebări</button></p></div>`;
@@ -612,7 +612,7 @@ async function admModels(el) {
     return (have && !l.includes(have) ? `<option value="${esc(now)}" selected>${esc(now)} (nu e descărcat)</option>` : "") + l.map((n) => `<option value="${esc(n)}" ${n === have ? "selected" : ""}>${esc(n)}</option>`).join("");
   };
   el.innerHTML = `
-    <div class="notice">Modelele se descarcă și se administrează din Server Manager → AI. Aici alegi doar ce folosește Hub-ul.</div>
+    <div class="notice">Modelele se descarcă și se administrează din Server Manager → eSurvey AI Hub. Aici alegi doar ce folosește Hub-ul.</div>
     <div class="grid2">
       <div class="form-row"><label>Model implicit</label><select id="sm"><option value="">(primul din listă)</option>${S.models.map((m) => `<option ${m.name === s.default_model ? "selected" : ""}>${esc(m.name)}</option>`).join("")}</select></div>
       <div class="form-row"><label>Memoria de lucru a modelului (context, tokeni)</label><input id="sc" type="number" min="2048" max="131072" step="1024" value="${s.context}"></div>

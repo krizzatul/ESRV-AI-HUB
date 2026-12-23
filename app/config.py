@@ -58,7 +58,7 @@ DEFAULT_CONFIG = {
     "ocr_model": "qwen3-vl:8b",
     # contextul folosit când conversația are fișiere atașate (imaginile și planurile cer mai mult loc)
     "attach_context": 16384,
-    # unde stau documentele și baza lor; „” = data\. Se schimbă din Server Manager → AI → Stocare, care le și mută.
+    # unde stau documentele și baza lor; „” = data\. Se schimbă din Server Manager → eSurvey AI Hub → Stocare, care le și mută.
     "docs_dir": "",
     "system_prompt": DEFAULT_SYSTEM_PROMPT,
     # copia de siguranță (Administrare → Setări → Copie de siguranță); valorile lipsă sunt în app/backup.py

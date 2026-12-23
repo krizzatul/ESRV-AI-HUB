@@ -32,7 +32,7 @@ def embed_model() -> str:
     want = CONFIG.get("embed_model") or "bge-m3"
     name = ollama.installed(want)
     if not name:
-        raise Wait(f"modelul de căutare „{want}” nu e descărcat (Server Manager → AI → Modele)")
+        raise Wait(f"modelul de căutare „{want}” nu e descărcat (Server Manager → eSurvey AI Hub → Modele)")
     return name
 
 
