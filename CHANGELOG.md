@@ -1,5 +1,10 @@
 # Noutăți eSurvey AI Hub
 
+## 0.11.3 — pictogramă nouă
+- Pictograma Hub-ului e acum un creier electronic, în stilul comun al aplicațiilor firmei: în browser, pe telefon și în interiorul Hub-ului. La autentificare rămâne logo-ul firmei.
+- Instalat ca aplicație din Chrome, Hub-ul apare pe desktop cu numele „eSurvey AI Hub” și cu pictograma lui.
+- Mesajele care trimit la Server Manager folosesc noul nume al aplicației din panou: „Server Manager → eSurvey AI Hub” în loc de „Server Manager → AI”.
+
 ## 0.11.2 — adresa din internet fără port
 - La **Cont**, adresa publică apare fără `:443` când Server Manager (de la 1.55.0) publică Hub-ul pe portul standard: `https://ai.esurvey.ro`. Cu alt port, adresa rămâne ca înainte.
 

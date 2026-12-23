@@ -20,7 +20,7 @@ serverul BLADE, alături de Server Manager, și folosește modelele AI locale di
 
 ## Instalare pe BLADE
 
-Ollama trebuie să fie deja instalat și pornit din **Server Manager → AI**, cu cel puțin un model de conversație.
+Ollama trebuie să fie deja instalat și pornit din **Server Manager → eSurvey AI Hub**, cu cel puțin un model de conversație.
 
 1. Pune codul pe server în `C:\eSurveyAIHub`, din arhivă sau direct din repository-ul privat
    [krizzatul/ESRV-AI-HUB](https://github.com/krizzatul/ESRV-AI-HUB):
@@ -45,8 +45,8 @@ Nu redirecționa portul 8600 din router: Hub-ul e gândit doar pentru birou.
 
 ## Documente
 
-- Implicit, fișierele stau în `data\documente` (alt dosar sau disc: Server Manager → AI → Stocare), iar textul, fragmentele și drepturile în `data\documente.db` (SQLite). Nu e nevoie de alt server de baze de date.
-- În Server Manager → AI → Modele trebuie descărcate **bge-m3** (căutare) și **qwen3-vl:8b** (citirea scanărilor).
+- Implicit, fișierele stau în `data\documente` (alt dosar sau disc: Server Manager → eSurvey AI Hub → Stocare), iar textul, fragmentele și drepturile în `data\documente.db` (SQLite). Nu e nevoie de alt server de baze de date.
+- În Server Manager → eSurvey AI Hub → Modele trebuie descărcate **bge-m3** (căutare) și **qwen3-vl:8b** (citirea scanărilor).
 - Un singur fir procesează documentele, în ordinea încărcării; starea se vede lângă fiecare document.
 
 ## Copia de siguranță

@@ -50,7 +50,7 @@ def api(path: str, data=None, timeout=20) -> dict:
             msg = None
         raise OllamaError(msg or f"Ollama a răspuns cu eroarea {e.code}.") from None
     except (urllib.error.URLError, OSError) as e:
-        raise OllamaError("Ollama nu răspunde. Verifică în Server Manager → AI → Ollama că serviciul rulează. "
+        raise OllamaError("Ollama nu răspunde. Verifică în Server Manager → eSurvey AI Hub → Ollama că serviciul rulează. "
                           f"({str(e)[:120]})") from None
 
 
@@ -218,7 +218,7 @@ def chat_stream(body: dict, first: dict | None = None, link: Link | None = None)
                                     "seconds": round((d.get("eval_duration") or 0) / 1e9, 1)})
             if not done:
                 yield line({"type": "error", "message": "Ollama a închis răspunsul înainte de final (posibil lipsă de "
-                                                       "memorie pe placa video). Vezi jurnalul în Server Manager → AI."})
+                                                       "memorie pe placa video). Vezi jurnalul în Server Manager → eSurvey AI Hub."})
             return
         except (http.client.HTTPException, OSError, OllamaError) as e:
             yield line({"type": "error", "message": "Ollama nu răspunde: " + str(e)[:200]})
