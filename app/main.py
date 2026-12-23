@@ -6,7 +6,6 @@ locală a biroului, cu conturi proprii (parolă + 2FA), separate de conturile de
 
 import ipaddress
 import json
-import re
 import subprocess  # nosec B404
 import sys
 import tempfile
@@ -134,9 +133,9 @@ def index(request: Request):
 def login_page(request: Request):
     if not external(request):
         return FileResponse(STATIC_DIR / "login.html")
-    h = (STATIC_DIR / "login.html").read_text(encoding="utf-8")         # din internet codul se cere de la început
-    h = h.replace('maxlength="7" hidden>', 'maxlength="7" required>')
-    return HTMLResponse(re.sub(r'<p class="login-foot">.*?</p>', '<p class="login-foot">Din afara biroului intră doar conturile cu 2FA activat.</p>', h))
+    # din internet codul se cere de la început, pe aceeași pagină: nimeni nu află dacă a ghicit parola
+    h = (STATIC_DIR / "login.html").read_text(encoding="utf-8")
+    return HTMLResponse(h.replace('maxlength="7" hidden>', 'maxlength="7" required>'))
 
 
 @app.get("/favicon.ico", include_in_schema=False)
