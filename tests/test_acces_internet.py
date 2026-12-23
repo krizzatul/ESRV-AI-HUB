@@ -105,6 +105,7 @@ def test_alt_nume_si_rute_interne(net):
     assert out().get("/ca.crt").status_code == 404 and out().get("/api/health").status_code == 404
     page = out().get("/login").text
     assert 'maxlength="7" required' in page and "ca.crt" not in page
+    assert "autentificare.css" in page and "login-foot" not in page
     assert 'maxlength="7" hidden' in office().get("/login").text
 
 

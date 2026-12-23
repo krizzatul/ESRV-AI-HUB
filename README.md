@@ -36,8 +36,8 @@ Ollama trebuie să fie deja instalat și pornit din **Server Manager → eSurvey
    automată la boot (sarcina Windows `eSurveyAIHub`).
 3. **Numele `hub.esurvey.ro`**: în ClouDNS adaugi o înregistrare `A`: `hub` → IP-ul local al serverului (192.168.50.101).
    E o adresă privată: din afara biroului nu duce nicăieri.
-4. **Certificatul firmei**, o singură dată pe fiecare calculator din birou: linkul „certificatul firmei” de pe pagina de
-   autentificare → deschizi fișierul → *Install Certificate* → *Local Machine* → *Trusted Root Certification Authorities*.
+4. **Certificatul firmei**, o singură dată pe fiecare calculator din birou: din Hub, **Cont → Certificatul firmei**
+   (sau direct `/ca.crt` la adresa din birou) → deschizi fișierul → *Install Certificate* → *Local Machine* → *Trusted Root Certification Authorities*.
    Apoi `https://hub.esurvey.ro:8600` se deschide fără avertisment.
 5. Sau din pictograma **eSurvey AI Hub** din Server Manager → Aplicații.
 

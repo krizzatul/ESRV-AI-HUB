@@ -466,7 +466,9 @@ $("#acctBtn").addEventListener("click", () => {
     ${S.me.totp && S.me.twofa ? '<div class="form-row"><label>Cod 2FA</label><input id="pk" inputmode="numeric" maxlength="7" autocomplete="one-time-code"></div>' : ""}
     ${two ? `<h4 style="margin:18px 0 8px">Autentificare în doi pași (2FA)</h4>
     <p class="muted" style="margin:0 0 8px">${S.me.public ? `${S.me.totp ? "Activă: poți intra și" : "Inactivă. Activează-o ca să poți intra"} din afara biroului, la <b>${esc(S.me.publicUrl)}</b>, cu parola și codul de pe telefon.${S.me.external ? "" : " În birou ajunge parola."}` : S.me.totp ? "Activă: la autentificare îți cere și codul de pe telefon." : "Inactivă. Opțională pentru utilizatori: la autentificare îți va cere și codul de pe telefon."}${admin && !S.me.public ? " Obligatorie pentru administratori." : ""}</p>
-    <button data-x="2fa">${S.me.totp ? "Mută pe alt telefon" : "Activează 2FA"}</button>${S.me.totp && !admin ? ' <button data-x="2off" class="danger">Dezactivează</button>' : ""}` : ""}`,
+    <button data-x="2fa">${S.me.totp ? "Mută pe alt telefon" : "Activează 2FA"}</button>${S.me.totp && !admin ? ' <button data-x="2off" class="danger">Dezactivează</button>' : ""}` : ""}
+    ${S.me.external ? "" : `<h4 style="margin:18px 0 8px">Certificatul firmei</h4>
+    <p class="muted" style="margin:0"><a href="/ca.crt">Descarcă-l</a> și instalează-l pe calculatoarele din birou, ca browserul să nu mai avertizeze la adresa Hub-ului.</p>`}`,
   `<button data-x="out" class="danger" style="margin-right:auto">Ieșire din cont</button><button data-x="no">Închide</button><button class="primary" data-x="pw">Schimbă parola</button>`);
   m.addEventListener("click", async (e) => {
     const x = e.target.dataset.x;

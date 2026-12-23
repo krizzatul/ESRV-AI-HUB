@@ -1,5 +1,10 @@
 # Noutăți eSurvey AI Hub
 
+## 0.11.4 — pagină de autentificare nouă
+- Autentificarea are aspectul comun al aplicațiilor firmei: pictograma, numele, câmpurile și un buton care arată parola.
+- Regulile rămân cele de până acum. Din internet, utilizatorul, parola și codul 2FA se cer împreună, pe aceeași pagină, deci nimeni nu află dacă a ghicit parola.
+- Certificatul firmei se descarcă acum de la **Cont**, când ești în birou.
+
 ## 0.11.3 — pictogramă nouă
 - Pictograma Hub-ului e acum un creier electronic, în stilul comun al aplicațiilor firmei: în browser, pe telefon și în interiorul Hub-ului. La autentificare rămâne logo-ul firmei.
 - Instalat ca aplicație din Chrome, Hub-ul apare pe desktop cu numele „eSurvey AI Hub” și cu pictograma lui.
