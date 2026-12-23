@@ -62,6 +62,14 @@ def main(step: str, base: Path):
         h = backup.run()
         assert h["status"] == "ok", h
         assert backup.copies({})["copies"][0]["name"] == h["file"]
+        r = backup.browse({})
+        print("  discuri:", [(f["name"], f["label"]) for f in r["folders"]])
+        assert "C:\\" in [f["name"] for f in r["folders"]]
+        assert "Windows" in [f["name"] for f in backup.browse({"dest": "C:\\"})["folders"]] and backup.browse({"dest": "C:\\"})["parent"] == ""
+        r = backup.browse({"dest": r"\\localhost\hubnas"})
+        assert [f["name"] for f in r["folders"]] == ["copii hub"] and r["parent"] == "", r
+        assert backup.browse({"dest": r"\\localhost\hubnas", "new": "Copii țară"})["path"].endswith("Copii țară")
+        expect(lambda: backup.browse({"dest": str(base), "new": "x"}), "icacls")
     elif step == "nou":                          # alt Windows: secretele criptate dincolo nu se pot citi aici
         secretbox._ENTROPY = b"alt calculator"
         auth.set_user("nou", "Parola-Test-12345", "", "admin")

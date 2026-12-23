@@ -50,6 +50,15 @@ async def api_backup_copies(request: Request, s=Depends(require_admin)):
     return await _do(backup.copies, await _body(request))
 
 
+@router.post(STATE_PATH + "/browse")
+async def api_backup_browse(request: Request, s=Depends(require_admin)):
+    d = await _body(request)
+    r = await _do(backup.browse, d)
+    if d.get("new"):
+        audit(s["user"], "dosar nou pe server", r["path"], s["ip_now"])
+    return r
+
+
 @router.post(STATE_PATH + "/inspect")
 async def api_backup_inspect(request: Request, s=Depends(require_admin)):
     return await _do(backup.inspect, await _body(request))

@@ -24,7 +24,7 @@ async function admBackup(el) {
       <div class="form-row two"><div><label for="bkTime">La ora</label><input id="bkTime" type="time" value="${esc(c.time)}"></div>
         <div><label for="bkKeep">Copii păstrate</label><input id="bkKeep" type="number" min="1" max="365" value="${c.keep}"></div></div>
     </div>
-    <div class="form-row"><label for="bkDest">Dosarul copiilor, pe server sau pe NAS</label><input id="bkDest" spellcheck="false" placeholder="E:\\Copii AI Hub   sau   \\\\nas\\copii\\hub" value="${esc(c.dest)}">
+    <div class="form-row"><label for="bkDest">Dosarul copiilor, pe server sau pe NAS</label><span class="pick"><input id="bkDest" spellcheck="false" placeholder="E:\\Copii AI Hub   sau   \\\\nas\\copii\\hub" value="${esc(c.dest)}"><button id="bkPick">Răsfoiește</button></span>
       <small class="muted">Alege alt disc decât cel cu datele, ideal un NAS. La salvare, Hub-ul verifică pe loc dacă poate scrie acolo.</small></div>
     <div class="grid2" id="bkNas" hidden>
       <div class="form-row"><label for="bkUser">Utilizator de pe NAS</label><input id="bkUser" autocomplete="off" spellcheck="false" value="${esc(c.nas_user)}"></div>
@@ -44,6 +44,8 @@ async function admBackup(el) {
     <div id="bkHist"></div>`;
   const nas = () => { $("#bkNas", el).hidden = !isNet($("#bkDest", el).value); };
   $("#bkDest", el).addEventListener("input", nas); nas();
+
+  $("#bkPick", el).addEventListener("click", () => pickFolder($("#bkDest", el), $("#bkUser", el), $("#bkNasPw", el)));
 
   let was = null;
   const paint = () => {
@@ -138,7 +140,7 @@ function restored() {
 // Pe o instalare nouă: copiile sunt într-un dosar care nu e încă în setări.
 function otherFolder(started) {
   const m = modal("Restaurează din alt dosar", `
-    <div class="form-row"><label for="ofDest">Dosarul în care sunt copiile</label><input id="ofDest" spellcheck="false" placeholder="E:\\Copii AI Hub   sau   \\\\nas\\copii\\hub"></div>
+    <div class="form-row"><label for="ofDest">Dosarul în care sunt copiile</label><span class="pick"><input id="ofDest" spellcheck="false" placeholder="E:\\Copii AI Hub   sau   \\\\nas\\copii\\hub"><button data-x="pick">Răsfoiește</button></span></div>
     <div class="grid2" id="ofNas" hidden><div class="form-row"><label for="ofUser">Utilizator de pe NAS</label><input id="ofUser" autocomplete="off"></div>
       <div class="form-row"><label for="ofPw">Parola lui</label><input id="ofPw" type="password" autocomplete="new-password"></div></div>
     <div id="ofList" aria-live="polite"></div>`, `<button data-x="no">Închide</button><button class="primary" data-x="find">Caută copii</button>`);
@@ -148,6 +150,7 @@ function otherFolder(started) {
   m.addEventListener("click", async (e) => {
     const t = e.target;
     if (t.dataset.x === "no") m.remove();
+    if (t.dataset.x === "pick") pickFolder($("#ofDest", m), $("#ofUser", m), $("#ofPw", m));
     if (t.dataset.copy) askRestore(t.dataset.copy, src(), () => { m.remove(); started(); });
     if (t.dataset.x === "find") {
       t.disabled = true; $("#ofList", m).innerHTML = `<p class="muted">Caut…</p>`;
@@ -187,4 +190,64 @@ function askRestore(name, src, started) {
       catch (err) { toast(err.message, true); e.target.disabled = false; }
     }
   });
+}
+
+// Dosarele serverului (nu ale calculatorului din fața ta), așa cum le vede Hub-ul. Completează câmpurile formularului.
+function pickFolder(dest, user, pw) {
+  const m = modal("Alege dosarul", `
+    <p class="muted" style="margin-top:0">Vezi discurile <b>serverului</b>. Pentru NAS, scrie sus \\\\nume-nas\\partajare și apasă Deschide.</p>
+    <div class="form-row"><span class="pick"><input id="pfPath" spellcheck="false" aria-label="Calea" value="${esc(dest.value)}"><button data-x="open">Deschide</button></span></div>
+    <div class="grid2" id="pfNas" hidden><div class="form-row"><label for="pfUser">Utilizator de pe NAS</label><input id="pfUser" autocomplete="off" spellcheck="false" value="${esc(user.value)}"></div>
+      <div class="form-row"><label for="pfPw">Parola lui</label><input id="pfPw" type="password" autocomplete="new-password" placeholder="${esc(pw.placeholder)}"></div></div>
+    <div id="pfErr" aria-live="polite"></div>
+    <div class="folders" id="pfList"></div>`,
+  `<button data-x="new" style="margin-right:auto" disabled>Dosar nou</button><button data-x="no">Anulează</button><button class="primary" data-x="ok" disabled>Alege acest dosar</button>`);
+  const inp = $("#pfPath", m), ok = $("[data-x=ok]", m), mk = $("[data-x=new]", m);
+  $("#pfPw", m).value = pw.value;
+  let cur = "", asked = 0;
+  const nas = () => { $("#pfNas", m).hidden = !isNet(inp.value); };
+  const go = async (path, extra = {}) => {
+    const mine = ++asked;
+    $("#pfErr", m).innerHTML = "";
+    ok.disabled = mk.disabled = true;
+    $("#pfList", m).innerHTML = `<p class="muted">Se deschide…</p>`;
+    try {
+      const r = await post(BAK + "/browse", { dest: path, nas_user: $("#pfUser", m).value, nas_password: $("#pfPw", m).value, ...extra });
+      if (mine !== asked) return;
+      cur = r.path; inp.value = cur; ok.disabled = mk.disabled = !cur;
+      const row = (p, name, label = "") => `<button data-go="${esc(p)}"><span>${esc(name)}</span><small class="muted">${esc(label)}</small></button>`;
+      $("#pfList", m).innerHTML = (r.parent === null ? "" : row(r.parent, r.parent ? "↑ Un nivel mai sus" : "↑ Discurile serverului")) + r.folders.map((f) => row(f.path, f.name, f.label)).join("")
+        + (r.copies ? `<p class="muted">Aici ${r.copies === 1 ? "e o copie" : `sunt ${r.copies} copii`} AI Hub.</p>` : cur && !r.folders.length ? `<p class="muted">Niciun dosar aici.</p>` : "");
+    } catch (e) {
+      if (mine !== asked) return;
+      $("#pfErr", m).innerHTML = `<div class="notice bad">${esc(e.message)}</div>`;
+      $("#pfList", m).innerHTML = `<button data-go="">↑ Discurile serverului</button>${cur && cur !== path ? `<button data-go="${esc(cur)}">Înapoi la ${esc(cur)}</button>` : ""}`;
+    }
+    nas();
+  };
+  inp.addEventListener("input", () => { nas(); ok.disabled = mk.disabled = true; });
+  m.addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target.tagName === "INPUT") go(inp.value); });
+  m.addEventListener("click", async (e) => {
+    const g = e.target.closest("[data-go]"), x = e.target.dataset.x;
+    if (g) go(g.dataset.go);
+    if (x === "no") m.remove();
+    if (x === "open") go(inp.value);
+    if (x === "new") {
+      const q = modal("Dosar nou", `<div class="form-row"><label for="nfName">Numele dosarului</label><input id="nfName" value="Copii AI Hub"></div>`, `<button data-x="no">Anulează</button><button class="primary" data-x="yes">Creează</button>`);
+      $("#nfName", q).select();
+      const name = await new Promise((res) => {
+        q.addEventListener("keydown", (ev) => { if (ev.key === "Enter") { ev.preventDefault(); res($("#nfName", q).value); } });
+        q.addEventListener("click", (ev) => { if (ev.target.dataset.x) res(ev.target.dataset.x === "yes" ? $("#nfName", q).value : ""); });
+      });
+      q.remove();
+      if (name.trim()) go(cur, { new: name });
+    }
+    if (x === "ok") {
+      dest.value = cur;
+      if (isNet(cur)) { user.value = $("#pfUser", m).value; pw.value = $("#pfPw", m).value; }
+      dest.dispatchEvent(new Event("input"));
+      m.remove();
+    }
+  });
+  go(dest.value);
 }

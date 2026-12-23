@@ -430,3 +430,23 @@ def test_document_mare_nu_sta_in_memorie(hub, monkeypatch):
     peak = tracemalloc.get_traced_memory()[1]
     tracemalloc.stop()
     assert peak < 40 * backup.MB, peak
+
+
+# ------------------------------------------------------------ alegerea dosarului
+def test_rasfoieste(admin, user, clean, tmp_path):
+    def go(**k):
+        return admin.post(URL + "/browse", json=k)
+    assert user.post(URL + "/browse", json={}).status_code == 403
+    top = go().json()
+    assert top["parent"] is None and top["folders"]
+    (tmp_path / "Zece").mkdir()
+    (tmp_path / "aihub_2026-01-01_020000.hubsafe").write_bytes(b"x")
+    r = go(dest=str(tmp_path)).json()
+    assert [f["name"] for f in r["folders"]] == ["Zece"] and r["copies"] == 1 and r["parent"] == str(tmp_path.parent)
+    r = go(dest=str(tmp_path), new="Copii țară").json()
+    assert r["path"] == str(tmp_path / "Copii țară") and (tmp_path / "Copii țară").is_dir()
+    assert "există deja" in go(dest=str(tmp_path), new="Zece").json()["detail"]
+    for bad in ("..", "a/b", "a\\b", "x:y"):
+        assert "nu e valid" in go(dest=str(tmp_path), new=bad).json()["detail"]
+    assert "nu există" in go(dest=str(tmp_path / "lipsa")).json()["detail"]
+    assert go(dest=str(tmp_path.anchor)).json()["parent"] == ""

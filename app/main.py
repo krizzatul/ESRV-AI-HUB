@@ -21,7 +21,8 @@ from starlette.concurrency import run_in_threadpool
 
 from . import attach, auth, backup, backuproutes, chats, docindex, docroutes, docs, docsearch, extras, jobs, ollama, sabloane, topo
 from .auth import (SESSION_COOKIE, audit, client_ip, external, get_session, require_admin, require_user)
-from .config import BASE_DIR, CONFIG, DATA_DIR, DEFAULT_SYSTEM_PROMPT, STATIC_DIR, VERSION, load_config, resolve_path, save_config
+from .config import (BASE_DIR, CONFIG, CONFIG_FILE, DATA_DIR, DEFAULT_SYSTEM_PROMPT, STATIC_DIR, VERSION, load_config, read_json, resolve_path,
+                     save_config)
 from .web import _body, _err
 
 app = FastAPI(title="eSurvey AI Hub", docs_url=None, redoc_url=None, openapi_url=None)
@@ -785,6 +786,8 @@ def run():
     faulthandler.enable(file=_fh, all_threads=True)
     try:
         backup.recover()
+        if not read_json(CONFIG_FILE, {}).get("text_ok"):
+            save_config(CONFIG)
     except Exception:  # noqa: BLE001
         traceback.print_exc()
     # la pornirea serverului rețeaua sau discurile pot să nu fie gata: reîncercăm înainte să renunțăm

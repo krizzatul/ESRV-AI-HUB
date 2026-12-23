@@ -1,5 +1,9 @@
 # Noutăți eSurvey AI Hub
 
+## 0.11.1 — diacritice în instrucțiuni și alegerea dosarului
+- Reparat: actualizarea strica diacriticele din instrucțiunile pentru model („EÈ™ti” în loc de „Ești”). Scriptul de instalare nu le mai atinge, iar textul deja stricat se reface singur la pornire, cu tot ce ai scris tu în el.
+- **Răsfoiește** la dosarul copiilor: discurile și dosarele serverului, partajările de pe NAS și „Dosar nou”. Merge și la „Restaurează din alt dosar”.
+
 ## 0.11.0 — copie de siguranță proprie
 - **Administrare → Setări → Copie de siguranță** (doar administratori): copie zilnică la ora aleasă, „Fă o copie acum” și numărul de copii păstrate. Intră conturile, conversațiile cu fișierele lor, documentele, șabloanele, setările și certificatul firmei, fără limita de 1 GB pentru documente din copia panoului.
 - **Destinația:** alt disc sau NAS. Hub-ul rulează ca LOCAL SERVICE, care în rețea nu are cont, deci pentru NAS se scriu un utilizator și o parolă de acolo. La salvare se scrie și se recitește un fișier de probă; dacă nu se poate, mesajul spune ce e de făcut.

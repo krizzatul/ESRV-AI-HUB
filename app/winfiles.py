@@ -62,3 +62,31 @@ def open_shared(path: Path):
     if h in (None, wintypes.HANDLE(-1).value):
         raise ctypes.WinError(ctypes.get_last_error())
     return os.fdopen(msvcrt.open_osfhandle(h, os.O_RDONLY | os.O_BINARY), "rb")
+
+
+def drives() -> list[dict]:
+    """Discurile pe care le vede serviciul, cu eticheta și spațiul liber."""
+    if not IS_WINDOWS:
+        return [{"name": "/", "path": "/", "label": ""}]
+    import shutil
+    k, out = ctypes.WinDLL("kernel32"), []
+    k.GetDriveTypeW.argtypes = [ctypes.c_wchar_p]
+    mask = k.GetLogicalDrives()
+    for i in range(26):
+        root = f"{chr(65 + i)}:\\"
+        if not mask >> i & 1 or k.GetDriveTypeW(root) not in (2, 3, 4):        # detașabil, fix, rețea; fără DVD
+            continue
+        try:
+            free = f"{shutil.disk_usage(root).free / 1024 ** 3:.0f} GB liberi"
+        except OSError:
+            continue                                 # cititor de carduri gol
+        name = ctypes.create_unicode_buffer(261)
+        k.GetVolumeInformationW(ctypes.c_wchar_p(root), name, 261, None, None, None, None, 0)
+        out.append({"name": root, "path": root, "label": ", ".join(x for x in (name.value, free) if x)})
+    return out
+
+
+def hidden(e: os.DirEntry) -> bool:
+    if not IS_WINDOWS:
+        return e.name.startswith(".")
+    return e.name.startswith("$") or bool(e.stat(follow_symlinks=False).st_file_attributes & 6)       # ascuns sau de sistem

@@ -59,9 +59,9 @@ if ($LASTEXITCODE -ne 0) { exit 1 }
 
 # 4. Port în config
 $cfgPath = Join-Path $dir "data\config.json"
-$cfg = Get-Content $cfgPath -Raw | ConvertFrom-Json
-$cfg.port = $Port
-$cfg | ConvertTo-Json -Depth 5 | Set-Content $cfgPath -Encoding UTF8
+# prin Python: Get-Content din PowerShell 5 citeste fisierul ca ANSI si strica diacriticele
+& $vpy configurare.py --port $Port
+if ($LASTEXITCODE -ne 0) { Write-Host "Portul nu a putut fi scris in config.json." -ForegroundColor Red; exit 1 }
 
 # 5. Drepturi Windows
 #    Codul: doar Administratorii și SYSTEM îl pot modifica; serviciul (LOCAL SERVICE) doar îl citește.
@@ -93,7 +93,7 @@ Start-ScheduledTask -TaskName "eSurveyAIHub"
 Write-Host "✔ Hub-ul pornește automat la boot și a fost pornit acum"
 
 $ip = (Get-NetIPAddress -AddressFamily IPv4 | Where-Object { $_.IPAddress -like "192.168.*" -or $_.IPAddress -like "10.*" } | Select-Object -First 1).IPAddress
-$name = (Get-Content $cfgPath -Raw | ConvertFrom-Json).name
+$name = (Get-Content $cfgPath -Raw -Encoding UTF8 | ConvertFrom-Json).name
 Write-Host ""
 Write-Host "Gata! Deschide în browser:  https://${name}:$Port   (sau https://${ip}:$Port)" -ForegroundColor Green
 Write-Host "Pentru numele ${name}: în ClouDNS, înregistrare A  '$($name.Split('.')[0])'  ->  $ip"

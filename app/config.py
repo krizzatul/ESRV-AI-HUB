@@ -1,6 +1,7 @@
 """Configurare și stocare date pentru eSurvey AI Hub."""
 import json
 import os
+import re
 import threading
 from pathlib import Path
 
@@ -83,11 +84,49 @@ def _write_json(path: Path, data):
     os.replace(tmp, path)
 
 
+_RUN = re.compile(r"[^\x00-\x7f]{2,}")
+
+
+def _unmangle(m) -> str:
+    """„È™” înapoi în „ș”: caracterele redevin octeții din care au fost citite greșit. Ce nu e un astfel de text rămâne cum e."""
+    try:
+        return b"".join(ch.encode("cp1252") if ord(ch) > 0x9f or ch.encode("cp1252", "ignore") else bytes([ord(ch)]) for ch in m.group()).decode("utf-8")
+    except (UnicodeError, ValueError):
+        return m.group()
+
+
+def repair_text(v):
+    """Până la 0.11.0, instalare.ps1 citea config.json ca ANSI și îl scria ca UTF-8: fiecare actualizare strica diacriticele încă o dată."""
+    if isinstance(v, dict):
+        return {k: repair_text(x) for k, x in v.items()}
+    if isinstance(v, list):
+        return [repair_text(x) for x in v]
+    if isinstance(v, str):
+        for _ in range(12):
+            new = _RUN.sub(_unmangle, v)
+            if new == v:
+                break
+            v = new
+    return v
+
+
 def load_config() -> dict:
     from . import secretbox
+    raw = _read_json(CONFIG_FILE, {})
+    if not raw.get("text_ok"):                 # o singură dată: după prima salvare, textul e lăsat exact cum l-a scris omul
+        raw = {**repair_text(raw), "text_ok": True}
     cfg = dict(DEFAULT_CONFIG)
-    cfg.update(secretbox.config_from_disk(_read_json(CONFIG_FILE, {})))
+    cfg.update(secretbox.config_from_disk(raw))
     return cfg
+
+
+def set_port(port: int):
+    """Pentru instalare.ps1. Lucrează pe fișierul brut, ca secretele criptate să rămână neatinse."""
+    raw = json.loads(CONFIG_FILE.read_text(encoding="utf-8-sig"))
+    if not raw.get("text_ok"):
+        raw = {**repair_text(raw), "text_ok": True}
+    raw["port"] = port
+    write_json(CONFIG_FILE, raw)
 
 
 def save_config(cfg: dict):

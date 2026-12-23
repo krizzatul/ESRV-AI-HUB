@@ -2,6 +2,7 @@
 
 Rulează:  python configurare.py               (prima dată sau pentru a adăuga / reseta un administrator)
           python configurare.py --cert        (doar regenerează certificatul)
+          python configurare.py --port 8600   (doar schimbă portul)
           python configurare.py --fara-cont   (la reinstalare: nu cere cont nou dacă există deja unul)
           python configurare.py --admin NUME  (fără întrebări, din instalarea pornită din Server Manager: parola vine
                                                din variabila HUB_ADMIN_PASSWORD; 2FA se configurează la prima autentificare)
@@ -13,7 +14,7 @@ import sys
 import pyotp
 
 from app.auth import MIN_PASSWORD, check_new_password, check_username, get_users, new_totp, set_user
-from app.config import CONFIG, CONFIG_FILE, save_config
+from app.config import CONFIG, CONFIG_FILE, save_config, set_port
 
 
 def make_cert():
@@ -83,6 +84,9 @@ def main():
     if not CONFIG_FILE.exists():
         save_config(CONFIG)
         print(f"✔ Configurare creată: {CONFIG_FILE}")
+    if "--port" in sys.argv:
+        set_port(int(sys.argv[sys.argv.index("--port") + 1]))
+        return
     if "--cert" in sys.argv:
         make_cert()
         return
