@@ -1,5 +1,8 @@
 # Noutăți eSurvey AI Hub
 
+## 0.11.2 — adresa din internet fără port
+- La **Cont**, adresa publică apare fără `:443` când Server Manager (de la 1.55.0) publică Hub-ul pe portul standard: `https://ai.esurvey.ro`. Cu alt port, adresa rămâne ca înainte.
+
 ## 0.11.1 — diacritice în instrucțiuni și alegerea dosarului
 - Reparat: actualizarea strica diacriticele din instrucțiunile pentru model („EÈ™ti” în loc de „Ești”). Scriptul de instalare nu le mai atinge, iar textul deja stricat se reface singur la pornire, cu tot ce ai scris tu în el.
 - **Răsfoiește** la dosarul copiilor: discurile și dosarele serverului, partajările de pe NAS și „Dosar nou”. Merge și la „Restaurează din alt dosar”.
