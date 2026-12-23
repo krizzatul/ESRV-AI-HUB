@@ -185,8 +185,10 @@ def public_domain() -> str:
 
 
 def public_url() -> str:
+    """Adresa afișată la Cont; portul 443 e cel implicit la https, deci nu se scrie."""
     d = public_domain()
-    return f"https://{d}:{_public['port']}" if d else ""
+    port = "" if _public.get("port") == 443 else f":{_public.get('port')}"
+    return f"https://{d}{port}" if d else ""
 
 
 def _peer(request: Request) -> str:

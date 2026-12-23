@@ -13,8 +13,8 @@ from .conftest import PASSWORD, USER_SECRET
 HOST = "ai.esurvey.ro"
 
 
-def _pub(domain=HOST):
-    auth.PUBLIC_FILE.write_text(json.dumps({"domain": domain, "port": 8443}))
+def _pub(domain=HOST, port=8443):
+    auth.PUBLIC_FILE.write_text(json.dumps({"domain": domain, "port": port}))
     auth._public["mtime"] = None
 
 
@@ -58,6 +58,15 @@ def test_din_internet_parola_si_cod(net):
     assert login(c, now()).status_code == 200
     me = c.get("/api/me").json()
     assert me["external"] and me["twofa"] and me["publicUrl"] == "https://ai.esurvey.ro:8443"
+
+
+def test_portul_443_nu_apare_in_adresa(net):
+    _pub(port=443)
+    c = out(host=HOST)
+    assert login(c, now()).status_code == 200
+    assert c.get("/api/me").json()["publicUrl"] == "https://ai.esurvey.ro"
+    _pub("", 443)
+    assert auth.public_url() == ""
 
 
 def test_cont_fara_2fa_nu_intra(net):
