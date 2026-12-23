@@ -28,12 +28,17 @@ jobs:
         run: python -m pip install pytest httpx pip-audit bandit
       - name: Teste
         run: python -m pytest -q tests
+      - name: Copia de siguranță ca LOCAL SERVICE, cu DPAPI și partajare de rețea reale
+        if: matrix.os == 'windows-latest'
+        shell: pwsh
+        run: ./tests/serviciu_windows.ps1
       - name: Sintaxă JavaScript
         run: |
           node --check static/app.js
           node --check static/docs.js
           node --check static/attach.js
           node --check static/tools.js
+          node --check static/backup.js
           node --check static/login.js
           node --check static/markdown.js
       - name: Vulnerabilități cunoscute în pachete

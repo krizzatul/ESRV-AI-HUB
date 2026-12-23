@@ -49,6 +49,15 @@ Nu redirecționa portul 8600 din router: Hub-ul e gândit doar pentru birou.
 - În Server Manager → AI → Modele trebuie descărcate **bge-m3** (căutare) și **qwen3-vl:8b** (citirea scanărilor).
 - Un singur fir procesează documentele, în ordinea încărcării; starea se vede lângă fiecare document.
 
+## Copia de siguranță
+
+- **Administrare → Setări → Copie de siguranță.** Codul e în `app/backup.py`, fișierul criptat în `app/sealed.py`, conectarea la NAS în `app/winfiles.py`.
+- Un fișier `aihub_AAAA-LL-ZZ_HHMMSS.hubsafe` e o copie completă. Fără parola copiilor nu poate fi deschis; ține parola și în afara serverului.
+- **Pe alt disc**, dacă Hub-ul nu are drept de scriere: `icacls "E:\Copii AI Hub" /grant "*S-1-5-19:(OI)(CI)M"`, în PowerShell ca Administrator.
+- **După o reinstalare:** instalezi Hub-ul cu un administrator oarecare, apoi „Restaurează din alt dosar”. Conturile devin cele din copie; adresa, portul și dosarul documentelor rămân cele noi.
+- `data\backup_history.json` ține ultimele rulări (prima e cea mai nouă: `kind`, `status`, `ts`, `error`). Îl poate citi Server Manager pentru alerte.
+- Datele înlocuite la restaurare rămân în `inainte_de_restaurare`, până la ștergerea din aplicație sau la următoarea restaurare.
+
 ## Fișiere atașate în chat
 
 - Se citesc în procesul separat `app.attwork`. Stau în dosarul documentelor, la `_atasamente`, și sunt vizibile doar celui care le-a încărcat.

@@ -59,6 +59,7 @@ async function start() {
   $("#ver").textContent = "versiunea " + S.me.version;
   $("#adminBtn").hidden = S.me.role !== "admin";
   if (S.me.needs_2fa_setup) return setup2fa(true);
+  showBackupAlert(S.me.backup_alert);
   showPrevious();
   await Promise.all([loadModels(), loadChats(), loadCollections(), loadTemplates()]);
   let wait = ""; try { wait = localStorage.getItem("hub_wait") || ""; } catch { /* */ }
@@ -501,13 +502,13 @@ $("#acctBtn").addEventListener("click", () => {
 // ------------------------------------------------------------ administrare
 $("#adminBtn").addEventListener("click", () => openAdmin("users"));
 
-function openAdmin(tab) {
+function openAdmin(tab, part) {
   const m = modal("Administrare", `<div id="adm"></div>`, `<button data-x="no">Închide</button>`, "wide");
   const mb = $(".mb", m);
   mb.insertAdjacentHTML("beforebegin", `<div class="tabs"><a data-t="users">Utilizatori</a><a data-t="settings">Setări</a><a data-t="audit">Jurnal</a></div>`);
   const show = (t) => {
     m.querySelectorAll("[data-t]").forEach((a) => a.classList.toggle("on", a.dataset.t === t));
-    ({ users: admUsers, settings: admSettings, audit: admAudit })[t]($("#adm", m));
+    ({ users: admUsers, settings: admSettings, audit: admAudit })[t]($("#adm", m), t === tab ? part : undefined);
   };
   m.addEventListener("click", (e) => {
     if (e.target.dataset.x === "no") m.remove();
@@ -589,7 +590,19 @@ async function admUsers(el) {
   });
 }
 
-async function admSettings(el) {
+function admSettings(el, part = "ai") {
+  el.innerHTML = `<div class="tabs2 sub" role="tablist"><button role="tab" data-p="ai">Modele și instrucțiuni</button><button role="tab" data-p="bak">Copie de siguranță</button></div><div></div>`;
+  const open = (p) => {
+    el.querySelectorAll("[data-p]").forEach((b) => { b.classList.toggle("on", b.dataset.p === p); b.setAttribute("aria-selected", b.dataset.p === p); });
+    const box = document.createElement("div");          // cutie nouă: un răspuns întârziat al celeilalte pagini nu mai scrie aici
+    el.lastElementChild.replaceWith(box);
+    (p === "bak" ? admBackup : admModels)(box);
+  };
+  el.firstElementChild.addEventListener("click", (e) => { if (e.target.dataset.p) open(e.target.dataset.p); });
+  open(part);
+}
+
+async function admModels(el) {
   el.innerHTML = `<p class="muted">Se încarcă…</p>`;
   let s;
   try { s = await api("/api/admin/settings"); } catch (e) { el.innerHTML = `<div class="notice">${esc(e.message)}</div>`; return; }

@@ -355,3 +355,16 @@ button.link { border: 0; background: none; color: var(--brand); padding: 4px; }
 .cfc details > div { color: var(--muted); font-size: 13px; }
 .notice.warnl { background: #fff6e5; border-color: #f0d9a8; }
 .notice.warnl ul { margin: 4px 0 0; padding-left: 18px; }
+
+/* ---------- copia de siguranță ---------- */
+.tabs2.sub { margin: 4px 0 14px; }
+.notice.ok { background: #e2f3ea; color: #17513a; }
+.notice.bad { background: #fbe6e4; color: #8f231a; }
+.notice progress { display: block; width: 100%; margin-top: 8px; }
+.form-row.two { grid-template-columns: 1fr 1fr; gap: 0 12px; }
+.form-row.two div { display: grid; gap: 4px; }
+.form-row label.check { display: flex; align-items: center; gap: 8px; font-size: 15px; color: var(--text); align-self: center; }
+.form-row label.check input { width: auto; }
+.mb h4 { margin: 20px 0 8px; }
+.banner button { padding: 3px 10px; font-size: 13px; margin-left: 8px; }
+.side .foot button.alert { border-color: #ff8b80; color: #ffb4ac; }

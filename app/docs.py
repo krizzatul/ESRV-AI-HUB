@@ -22,6 +22,7 @@ DB_FILE = ROOT / "documente.db"
 FILES_DIR = ROOT / "documente"
 STATE_FILE = DATA_DIR / "stare_documente.json"      # pentru Server Manager: se poate lucra în dosarul ales?
 problem = ""                                        # de ce nu sunt disponibile documentele (ex. discul lipsește)
+closed = ""                                         # cât se restaurează o copie, nimeni nu atinge baza
 MAX_FILE = 200 * 1024 * 1024
 MIN_FREE = 2 * 1024 ** 3
 IMG_EXT = {".jpg", ".jpeg", ".png", ".tif", ".tiff"}
@@ -75,8 +76,8 @@ class Forbidden(DocError):
 @contextmanager
 def db():
     """O conexiune pe operație; confirmă la ieșire, anulează la eroare."""
-    if problem:
-        raise DocError(problem)
+    if closed or problem:
+        raise DocError(closed or problem)
     path = str(DB_FILE)
     con = sqlite3.connect(path, timeout=30)
     try:
@@ -97,6 +98,8 @@ def check() -> str:
     """Verifică dosarul documentelor (există, se poate scrie, baza se deschide). Nu îl creează: dacă lipsește discul,
     Hub-ul nu trebuie să o ia de la zero cu o bază goală. Restul Hub-ului merge și fără documente."""
     global problem
+    if closed:
+        return closed
     problem = ""
     try:
         if not ROOT.is_dir():
