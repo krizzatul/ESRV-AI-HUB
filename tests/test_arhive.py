@@ -31,7 +31,7 @@ def left():
 
 
 WORK = {"Lucrare țară/Memoriu [Ordin 600].txt": "memoriu", "Lucrare țară/Dosar/PAD.txt": "nesemnat", "Lucrare țară/Dosar/Semnate/PAD.txt": "semnat",
-        "Lucrare țară/CP/x.cpxml": "<a/>", "Lucrare țară/gol.txt": "", "Lucrare țară/Thumbs.db": "x"}
+        "Lucrare țară/CP/x.bak": "<a/>", "Lucrare țară/gol.txt": "", "Lucrare țară/Thumbs.db": "x"}
 
 
 @pytest.mark.parametrize("make,name", [(zipped, "a.zip"), (lambda f: rar({k: v.encode() for k, v in f.items()}), "a.rar")])
@@ -42,8 +42,8 @@ def test_cuprins_si_alegere(user, make, name):
     assert r.status_code == 200, r.text
     d = r.json()
     f = {x["path"]: x for x in d["files"]}
-    assert set(f) == {"Memoriu [Ordin 600].txt", "Dosar/PAD.txt", "Dosar/Semnate/PAD.txt", "CP/x.cpxml", "gol.txt"}
-    assert f["CP/x.cpxml"]["why"] == "tip neacceptat" and f["gol.txt"]["why"] == "gol"
+    assert set(f) == {"Memoriu [Ordin 600].txt", "Dosar/PAD.txt", "Dosar/Semnate/PAD.txt", "CP/x.bak", "gol.txt"}
+    assert f["CP/x.bak"]["why"] == "tip neacceptat" and f["gol.txt"]["why"] == "gol"
     assert f["Dosar/PAD.txt"]["pick"] and not f["Dosar/Semnate/PAD.txt"]["pick"]
     pick = [i for i, x in enumerate(d["files"]) if not x["why"]]
     out = user.post(f"{URL}/{d['id']}", json={"pick": pick}).json()["files"]

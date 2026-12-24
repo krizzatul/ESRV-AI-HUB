@@ -155,6 +155,8 @@ const ATT_TYPES = [
     i: svg(`<g stroke="none">${[[4, 11], [6.2, 9.3], [8, 7.7], [10, 6], [12, 4.4], [14, 6], [16, 7.7], [17.8, 9.3], [20, 11]].map(([x, y]) => `<circle cx="${x}" cy="${y}" r="1.15" fill="#7a4fd0"/>`).join("")}${[13.4, 16, 18.6].flatMap((y) => [[5.8, y], [18.2, y]]).map(([x, y]) => `<circle cx="${x}" cy="${y}" r="1.15" fill="#9a78e0"/>`).join("")}${[5.8, 8.3, 15.7, 18.2].map((x) => `<circle cx="${x}" cy="20.6" r="1.15" fill="#b89df0"/>`).join("")}${[[10.2, 14], [13.8, 14], [12, 13.6], [10.2, 17], [13.8, 17], [10.2, 20.6], [13.8, 20.6]].map(([x, y]) => `<circle cx="${x}" cy="${y}" r=".95" fill="#2aa7b8"/>`).join("")}</g>`) },
   { t: "Word și text", d: "DOCX, TXT, CSV, RTF, HTML", ext: ".docx,.txt,.md,.csv,.rtf,.html,.htm",
     i: svg('<path d="M6 2.8h8.2L19 7.6v13.6H6z" fill="#e8edf5" stroke="#4a6289"/><path d="M14 2.8v5h5" stroke="#4a6289"/><path d="M8.6 12l1.4 5.6 2.2-4.6 2.2 4.6 1.6-5.6" stroke="#4a6289" stroke-width="1.5"/>') },
+  { t: "CP și măsurători", d: "CPXML, RW5, CRD · suprafețe, puncte, precizii", ext: ".cpxml,.rw5,.crd",
+    i: svg('<circle cx="12" cy="7" r="3.4" fill="#fde3df" stroke="#c03a2b"/><path d="M12 3.6v6.8M8.6 7h6.8" stroke="#c03a2b" stroke-width="1.3"/><path d="M12 10.6v3M12 13.2 6.4 21M12 13.2 17.6 21M12 13.2V21" stroke="#5a6675"/>') },
   { t: "Arhivă", d: "ZIP, RAR · alegi ce fișiere se citesc", ext: ".zip,.rar",
     i: svg('<path d="M3 7.2V5.6c0-.9.7-1.6 1.6-1.6h4.6l2 2.4h8.2c.9 0 1.6.7 1.6 1.6v10.4c0 .9-.7 1.6-1.6 1.6H4.6c-.9 0-1.6-.7-1.6-1.6z" fill="#fff0c9" stroke="#b9801a"/><path d="M15 6.6v2M15 10.2v1.6M15 13.4v1.4" stroke="#b9801a" stroke-width="2"/><rect x="13.4" y="15.4" width="3.2" height="3" rx=".8" fill="#fff" stroke="#b9801a" stroke-width="1.3"/>') },
 ];
