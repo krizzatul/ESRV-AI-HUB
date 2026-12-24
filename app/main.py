@@ -667,7 +667,7 @@ def _read_act(path: Path, name: str, rol: str = "") -> dict:
         d = {"error": "Fișierul nu a putut fi citit."}
     if d.get("error") and rol == "extras":                       # în Dosar sunt și alte PDF-uri numite la fel, de ex. declarația
         return {"tip": "gol", "nume": name}
-    if d.get("error") and rol in ("pad", "dupa", "atasamente"):
+    if d.get("error") and rol in ("pad", "dupa", "atasamente", "padpdf", "cereri"):
         return {"tip": "eroare", "rol": rol, "nume": name, "text": d["error"]}
     return d
 

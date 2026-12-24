@@ -17,8 +17,8 @@ def _t(s) -> str:
     return escape(re.sub(r"[^\t\n\x20-\ud7ff\ue000-\ufffd\U00010000-\U0010ffff]", " ", str(s)))
 
 
-def _run(text, bold=False, italic=False, under=False, size=None, color="") -> str:
-    pr = ("<w:b/><w:bCs/>" if bold else "") + ("<w:i/><w:iCs/>" if italic else "") + (f'<w:color w:val="{color}"/>' if color else "")
+def _run(text, bold=False, italic=False, under=False, size=None, color="", font="", strike=False) -> str:
+    pr = (f'<w:rFonts w:ascii="{font}" w:hAnsi="{font}" w:cs="{font}" w:eastAsia="{font}"/>' if font else "") + ("<w:b/><w:bCs/>" if bold else "") + ("<w:i/><w:iCs/>" if italic else "") + ("<w:strike/>" if strike else "") + (f'<w:color w:val="{color}"/>' if color else "")
     pr += (f'<w:sz w:val="{round(size * 2)}"/><w:szCs w:val="{round(size * 2)}"/>' if size else "") + ('<w:u w:val="single"/>' if under else "")
     body = "<w:tab/>".join(f'<w:t xml:space="preserve">{_t(x)}</w:t>' for x in str(text).replace("\n", " ").split("\t"))
     return f"<w:r>{f'<w:rPr>{pr}</w:rPr>' if pr else ''}{body}</w:r>"
@@ -61,6 +61,22 @@ class Doc:
             out.append(f"<w:tr>{tr}" + "".join(cell(c, w[k], i < head, al=None if isinstance(align, str) or i < head else align[k]) for k, c in enumerate(r)) + "</w:tr>")
         if last:
             out.append(f'<w:tr>{cell(last, sum(w), True, len(w), "left")}</w:tr>')
+        self.body.append("".join(out) + "</w:tbl>")
+
+    def cells(self, rows, widths, border=False):
+        """Tabel cu conținut liber: fiecare celulă e o funcție care scrie paragrafe cu p()."""
+        w, kind = [round(x * 567) for x in widths], "single" if border else "nil"
+        side = "".join(f'<w:{k} w:val="{kind}" w:sz="4" w:space="0" w:color="auto"/>' for k in ("top", "left", "bottom", "right", "insideH", "insideV"))
+        grid = "".join(f'<w:gridCol w:w="{x}"/>' for x in w)
+        out, keep = [f'<w:tbl><w:tblPr><w:tblW w:w="{sum(w)}" w:type="dxa"/><w:jc w:val="center"/><w:tblBorders>{side}</w:tblBorders><w:tblLayout w:type="fixed"/></w:tblPr><w:tblGrid>{grid}</w:tblGrid>'], self.body
+        for r in rows:
+            out.append('<w:tr><w:trPr><w:cantSplit/></w:trPr>')
+            for k, f in enumerate(r):
+                self.body = []
+                f()
+                out.append(f'<w:tc><w:tcPr><w:tcW w:w="{w[k]}" w:type="dxa"/></w:tcPr>{"".join(self.body) or "<w:p/>"}</w:tc>')
+            out.append("</w:tr>")
+        self.body = keep
         self.body.append("".join(out) + "</w:tbl>")
 
     def _sect(self, cols=1, cont=False) -> str:

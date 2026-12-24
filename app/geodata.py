@@ -103,7 +103,7 @@ def cp_tables(path: Path) -> dict:
 
 
 def cp_data(path: Path) -> dict:
-    """Terenul și construcțiile din CP, ca date (fără persoane și acte)."""
+    """Terenul, construcțiile, persoanele și actele din CP, ca date."""
     t = cp_tables(path)
     addr, points, warn = {_val(a, "ADDRESSID"): a for a in t.get("Address", [])}, t.get("Points", []), []
     lands = [{"cad": _val(l, "PAPERCADNO"), "cf": _val(l, "PAPERLANDBOOKNO"), "mp": _num(_val(l, "MEASUREDAREA")), "acte": _num(_val(l, "PARCELLEGALAREA")),
@@ -111,7 +111,14 @@ def cp_data(path: Path) -> dict:
     blds = [{"nr": _val(b, "BUILDNO"), "destinatie": _val(b, "BUILDINGDESTINATION"), "acte": _val(b, "ISLEGAL") == "true", "niveluri": _val(b, "LEVELSNO"),
              "mp": _num(_val(b, "MEASUREDAREA")), "desfasurata": _num(_val(b, "TOTALAREA")), "strada": _val(addr.get(_val(b, "ADDRESSID"), {}), "STREETTYPE"),
              "note": _val(b, "NOTES"), "puncte": _contour(points, "BUILDINGID", _val(b, "BUILDINGID"), "C" + _val(b, "BUILDNO"), warn)[0]} for b in t.get("Building", [])]
-    return {"terenuri": lands, "constructii": blds}
+    people = []
+    for x in t.get("Person", []):                             # FIRSTNAME ține numele de familie
+        a = addr.get(_val(x, "ADDRESSID"), {})
+        people.append({"nume": " ".join(v for v in (_val(x, "FIRSTNAME"), _val(x, "LASTNAME")) if v), "fizica": _val(x, "ISPHYSICAL") != "false", "cnp": _val(x, "IDCODE"), "serie": _val(x, "IDCARDSERIALNO"),
+                       "nrci": _val(x, "IDCARDNUMBER"), "tel": _val(x, "PHONE"), "email": _val(x, "EMAIL"), "siruta": _val(a, "SIRUTA"), "strada": _val(a, "STREETNAME"),
+                       "nr": ", ".join([_val(a, "POSTALNUMBER"), *(f"{p} {_val(a, k)}" for k, p in (("BLOCK", "bl."), ("ENTRY", "sc."), ("FLOOR", "et."), ("APNO", "ap.")) if _val(a, k))]).strip(", ")})
+    deeds = [{"nr": _val(x, "DEEDNUMBER"), "data": re.sub(r"^(\d{4})-(\d\d)-(\d\d).*", r"\3.\2.\1", _val(x, "DEEDDATE")), "tip": _val(x, "DEEDTYPE"), "emitent": _val(x, "AUTHORITY")} for x in t.get("Deed", [])]
+    return {"terenuri": lands, "constructii": blds, "persoane": people, "acte": deeds, "siruta": next((_val(addr.get(_val(l, "ADDRESSID"), {}), "SIRUTA") for l in t.get("Land", [])), "")}
 
 
 def cpxml(path: Path) -> tuple:

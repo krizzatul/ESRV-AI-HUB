@@ -183,7 +183,7 @@ def topo_sides(files):
 def test_piesele(files):
     d = act.build(files, form(files, acte="Extras nr. 100\nDeclarație <b>&\x01", imprejmuire="împrejmuit", executant="Ing. Test"))
     z = zipfile.ZipFile(io.BytesIO(act.archive(d, act.check(d))))
-    assert z.namelist() == ["Documente/Memoriu Tehnic [Ordin 600].docx", "Documente/Inventare si calcul analitic.docx", "Documente/Carnet de masuratori GPS.docx", "Documente/Carnet de masuratori TS.docx", "Raport de verificare (intern).docx"]
+    assert z.namelist() == ["Documente/Cerere de receptie si inscriere [Anexa 13].docx", "Documente/Declaratie proprietar [Anexa 14].docx", "Documente/Memoriu Tehnic [Ordin 600].docx", "Documente/Inventare si calcul analitic.docx", "Documente/Carnet de masuratori GPS.docx", "Documente/Carnet de masuratori TS.docx", "Raport de verificare (intern).docx"]
     t = {n.replace("Documente/", "").replace(" [Ordin 600]", ""): body(z.read(n)) for n in z.namelist()}
     m = t["Memoriu Tehnic.docx"]
     assert "cu radierea construcțiilor C1, C2 (edificate fără acte), notarea construcției C3 (edificate fără acte) și modificarea suprafeței imobilului." in m
@@ -247,7 +247,7 @@ def test_alegerea_dupa_foldere():
     for root in ("", "Lucrare/", "2026\\Lucrare\\"):
         t = act.tree([{"path": root + n, "size": 1} for n in NAMES])
         got = {(x["rol"], x["path"].replace(root.replace("\\", "/"), "", 1)) for x in act.choose(t)}
-        assert got == {("cp", "CP/RO 1.cpxml"), ("extras", "Dosar/50-01032026.pdf"), ("extras", "Dosar/13-01022026.pdf"), ("atasamente", "Dosar/CP, DXF, Masuratori.pdf"), ("gps", "Masuratori/GPS/P.rw5"),
+        assert got == {("cp", "CP/RO 1.cpxml"), ("extras", "Dosar/50-01032026.pdf"), ("extras", "Dosar/13-01022026.pdf"), ("padpdf", "Dosar/PAD.pdf"), ("cereri", "Dosar/Cereri si Anexe.pdf"), ("atasamente", "Dosar/CP, DXF, Masuratori.pdf"), ("gps", "Masuratori/GPS/P.rw5"),
                        ("ts", "Masuratori/TS/P_600.TXT"), ("dupa", "OCPI/Extras informare.pdf"), ("plan", "Planuri/DXF Test.dxf"), ("eterra", "Planuri/eTerra Test.dxf"), ("pad", "Planuri/PAD.dwg")}
     assert act.tree([{"path": "L/Măsurători/GPS/P.rw5"}])[0]["rel"] == "Măsurători/GPS/P.rw5"
     with pytest.raises(act.ActError, match="2 lucrări"):
@@ -313,7 +313,7 @@ def test_arhiva_lucrarii_cu_nepotriviri(user, tmp_path):
 
 def test_rutele_folderului(user):
     r = user.post("/api/actualizare/alege", json={"lista": [{"path": "L/" + n, "size": 1, "data": "2026-01-01 10:00"} for n in NAMES]})
-    assert r.status_code == 200 and len(r.json()["alese"]) == 10
+    assert r.status_code == 200 and len(r.json()["alese"]) == 12
     for bad in ({}, {"lista": []}, {"lista": [1]}, {"lista": [{"path": "x.txt"}]}, {"lista": [{"path": "CP/a.cpxml", "size": "x"}]}):
         assert user.post("/api/actualizare/alege", json=bad).status_code == 400
     assert user.post("/api/actualizare/fisier?name=a.pdf&rol=altul", content=b"%PDF-").status_code == 400
@@ -329,3 +329,71 @@ def test_extrasul_din_ocpi_are_rolul_lui(files):
     assert d["ex"]["cerere"] == "100" and d["dupa"]["cerere"] == "99"
     assert "CAS" in results([new, *files])["C3: destinația din cartea funciară"]["text"]
     assert act._pick([new])["ex"] is None
+
+
+# ------------------------------------------------------------ PDF-urile din Dosar, cererea și declarația
+def text_pdf(path, pages) -> None:
+    """PDF cu text, câte o listă de rânduri pe pagină; o pagină goală ține loc de scanare."""
+    objs, kids = ["", "", "<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>"], []
+    for rows in pages:
+        body = "BT /F1 9 Tf 12 TL 30 800 Td " + " ".join(f"({x.replace('(', chr(92) + '(').replace(')', chr(92) + ')')}) Tj T*" for x in rows) + " ET"
+        objs += [f"<</Length {len(body)}>>stream\n{body}\nendstream", f"<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]/Resources<</Font<</F1 3 0 R>>>>/Contents {len(objs) + 1} 0 R>>"]
+        kids.append(f"{len(objs)} 0 R")
+    objs[0], objs[1] = "<</Type/Catalog/Pages 2 0 R>>", f"<</Type/Pages/Count {len(kids)}/Kids[{' '.join(kids)}]>>"
+    out, at = "%PDF-1.4\n", []
+    for i, o in enumerate(objs, 1):
+        at.append(len(out))
+        out += f"{i} 0 obj{o}endobj\n"
+    x = len(out)
+    out += f"xref\n0 {len(objs) + 1}\n0000000000 65535 f \n" + "".join(f"{a:010d} 00000 n \n" for a in at) + f"trailer<</Size {len(objs) + 1}/Root 1 0 R>>\nstartxref\n{x}\n%%EOF"
+    path.write_bytes(out.encode("latin-1"))
+
+
+PAD = ["PLAN DE AMPLASAMENT SI DELIMITARE A IMOBILULUI Scara 1:500", "Suprafata totala masurata a imobilului = 600 mp", "Suprafata din acte a imobilului = 610 mp",
+       "C3 CL 100 Constructie locuinta (P+1E), supraf. constr. desf. = 200 mp. Fara acte."]
+FIELD = "pentru imobilul situat in UAT TEST, Loc. Test, Str. Test Nr. 7"
+CERERI = [[], [], ["ANEXA NR. 15 MEMORIU TEHNIC", "supraf. teren = 600 mp, supraf. corp C3 = 100 mp."], ["Piese scrise: Memoriu tehnic; Inventar de coordonate puncte de contur; Calcul analitic al suprafetei;"],
+          ["Inventar de coordonate puncte de contur " + FIELD], ["Sistem de proiectie", "Calculul analitic al suprafetei " + FIELD], ["Inventar de coordonate puncte masurate " + FIELD],
+          ["Carnet de masuratori GPS " + FIELD], ["Carnet de masuratori TS " + FIELD], []]
+
+
+def dosar(tmp_path, files, pad=None, cer=None, **k):
+    for n, rol, pages in (("PAD.pdf", "padpdf", pad), ("Cereri.pdf", "cereri", cer)):
+        if pages:
+            text_pdf(tmp_path / n, pages)
+            files = [*files, act.read(tmp_path / n, n, rol)]
+    return files, results(files, **k)
+
+
+def test_pdfurile_din_dosar(tmp_path, files):
+    got, r = dosar(tmp_path, files, [PAD], CERERI)
+    assert r["PAD.pdf la fel cu planul"]["nivel"] == "bine" and r["„Cereri.pdf”"]["nivel"] == "bine"
+    p = act.propose(got)
+    assert p["scara"] == "500" and (p["constructii"][0]["destinatie"], p["constructii"][0]["regim"]) == ("construcție locuință", "P+1E")
+    _, r = dosar(tmp_path, files, [[PAD[0], PAD[1].replace("600", "590"), PAD[2], "C1 CAS 80.5 Constructie"]], [x for i, x in enumerate(CERERI) if i not in (1, 5, 9)], releveu=True)
+    t = r["PAD.pdf diferit de plan"]["text"]
+    assert "590 mp" in t and "C3 lipsește" in t and "C1 e doar în PAD" in t and "Relevee lipsă din PAD.pdf" in r
+    t = r["Lipsesc din „Cereri.pdf”"]["text"]
+    assert "calculul analitic" in t and "cererea și declarația" in t and "actelor de identitate" in t and "carnetul GPS" not in t
+    old = [*CERERI[:2], ["MEMORIU TEHNIC", "supraf. teren = 610 mp, supraf. corp C1 = 100.0 mp"], *CERERI[3:]]
+    t = dosar(tmp_path, files, None, old)[1]["Memoriul din „Cereri.pdf” diferă de plan"]["text"]
+    assert "610 mp" in t and "sunt C1, iar în plan C3" in t
+    cas = [*PAD[:3], PAD[3].replace("CL", "CAS").replace("locuinta", "speciala")]
+    assert "C3: destinația din CP față de PAD" in dosar(tmp_path, files, [cas])[1]
+    assert dosar(tmp_path, files, [[]], [[], []])[1]["„Cereri.pdf” nu a fost verificat"]["nivel"] == "info"
+
+
+def test_cererea_si_declaratia(files):
+    p = act.propose(files)
+    assert (p["c_nume"], p["c_localitate"], p["c_strada"], p["c_nr"], p["c_cnp"]) == ("POPESCU ION", "Test", "Fântânii", "7", "1")
+    assert "Act notarial nr. 5 din 03.02.2026 – BNP Test" in p["acte"]
+    d = act.build(files, form(files, executant="Ing. Test Unu", autorizatie="Aut. Seria RO-B-F Nr. 0000", op=["repoziționare", "ceva inventat"], decl=["limite"], comunicare="online"))
+    t = body(act.cerere(d))
+    rows = t.split("\n")
+    on = [x[2:] for x in rows if x.startswith("☒ ")]
+    assert on == ["actualizare informații cadastrale", "înscriere construcții", "extindere / radiere construcții", "modificarea suprafeței imobilului", "repoziționare", "online"]
+    assert "POPESCU ION" in t and "TEST UNU" in t and "100 / 01.03.2026; 5 / 03.02.2026" in t and "Str. Fântânii" in rows and "ceva inventat" not in t
+    t = body(act.declaratie(d))
+    assert [x[2:22] for x in t.split("\n") if x.startswith("☒ ")] == ["am indicat persoanei"] and " 600 mp" in t and "RO-B-F nr. 0000)" in t
+    empty = act.build(files, form(files, **{f"c_{k}": "" for k in act.WHO}))
+    assert "....................." in body(act.cerere(empty)) and "☒" not in body(act.declaratie(empty))      # nimic bifat în numele proprietarului

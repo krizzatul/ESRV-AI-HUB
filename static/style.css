@@ -377,6 +377,11 @@ button.link { border: 0; background: none; color: var(--brand); padding: 4px; }
 .act .agrid.four { grid-template-columns: repeat(4, 1fr); }
 .act .agrid > *, .act .form-row { min-width: 0; }
 .act .scroll { overflow-x: auto; }
+.act fieldset { border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px 10px; margin: 0 0 12px; display: grid; gap: 6px; align-content: start; }
+.act legend { font-weight: 600; font-size: 14px; padding: 0 4px; }
+.act fieldset small { color: var(--muted); }
+.act fieldset label { display: flex; align-items: center; gap: 8px; font-size: 14px; }
+.act fieldset input { width: auto; }
 .act td input:not([type=checkbox]), .act td select { width: 100%; min-width: 64px; }
 .act td input[data-k=destinatie], .act td select { min-width: 190px; }
 .act .acts2 { display: flex; flex-wrap: wrap; gap: 8px; margin: 18px 0; }

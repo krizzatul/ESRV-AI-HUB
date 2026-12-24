@@ -4,9 +4,10 @@
 - În **Unelte** există tabul **Actualizare**. Alegi folderul lucrării (sau arhiva lui ZIP ori RAR), iar Hub-ul ia singur din CP, Dosar, Masuratori, OCPI și Planuri ce îi trebuie și completează ce găsește: proprietarii, suprafețele, construcțiile, vecinătățile scrise în plan și ordinea stațiilor.
 - **Verificarea** compară fișierele între ele: planul cu CP-ul, construcțiile cu punctele măsurate, vizele recalculate, datele măsurătorilor, seria GPS-ului, construcțiile vechi care trebuie radiate. Cu extrasul din OCPI, vezi și ce nu a ajuns în cartea funciară.
 - Compară și cele trei planuri (PAD.dwg, DXF-ul pentru OCPI, DXF-ul pentru eTerra), verifică dacă fișierele atașate în „CP, DXF, Masuratori.pdf” sunt cele din foldere și dacă PAD.pdf sau CP-ul au rămas în urmă. Pentru PAD.dwg e nevoie de ODA File Converter pe server.
-- **Descarcă piesele** face memoriul tehnic, inventarele, calculul analitic și carnetele în Word, plus un raport de verificare intern. Ce lipsește apare cu roșu în memoriu, ca loc de completat.
+- Verifică și PDF-urile din Dosar: „PAD.pdf” să aibă aceleași suprafețe, construcții și destinații ca planul și CP-ul, iar „Cereri si Anexe Lucrare.pdf” să aibă toate piesele, în ordine.
+- **Descarcă piesele** face cererea (Anexa 13), declarația (Anexa 14), memoriul tehnic, inventarele, calculul analitic și carnetele în Word, plus un raport de verificare intern. Cererea și declarația se completează cu datele proprietarului din CP. Ce lipsește apare cu roșu în memoriu, ca loc de completat.
 - Cifrele le calculează programul, nu modelul AI. Fișierele lucrării nu se păstrează pe server.
-- Nu face încă: cererea, declarația, PAD-ul și CP-ul. Ștampila și semnătura le pui tu.
+- Nu face încă: PAD-ul, CP-ul și PDF-urile finale. Ștampila și semnătura le pui tu.
 
 ## 0.12.0 — arhive, CP și măsurători în chat
 - În meniul „+” există **Arhivă**; ZIP și RAR se pot și trage peste conversație. Hub-ul le desface pe server și îți arată cuprinsul pe dosare.
