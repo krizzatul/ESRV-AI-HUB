@@ -1,5 +1,19 @@
 # Noutăți eSurvey AI Hub
 
+## 0.13.1 — actualizări cu acte, adresă și categorie de folosință
+- La construcțiile **cu acte**, scopul lucrării devine „înscrierea corpului de construcție”, iar mențiunile din PAD (anul edificării, certificatul energetic) ajung în memoriu.
+- Construcțiile **fără acte** nu mai cer bifele „înscriere construcții” și „extindere / radiere construcții”: sunt doar figurate pe PAD și introduse grafic în eTerra. După avizare se verifică dacă cele vechi apar barate în extras.
+- **Textul barat din extrasele de carte funciară** se recunoaște: construcțiile și înscrierile radiate sunt marcate ca atare în chat, în Unelte → Extrase CF, în Excel și în Actualizare. Până acum erau citite ca active.
+- În extrase, cotele de proprietate se adună separat pentru teren și pentru fiecare construcție, deci nu mai apare greșit „însumează 2, nu 1/1”.
+- Când adresa din CP nu e cea din extras, Hub-ul o propune pe cea nouă și adaugă **notarea adresei**. La fel cu **schimbarea categoriei de folosință**. Amândouă apar și la ce ai de bifat în cerere, iar după avizare se verifică dacă au ajuns în cartea funciară.
+- **Actele** din CP se compară cu fișierele din Dosar, după număr și dată. Felul fiecărui act se alege din listă, pentru că CP-ul nu îl spune.
+- Împrejmuirea se ia din CP, iar vecinătățile de tip „Lot 1, Cvartal 3” se citesc din plan.
+- Executantul și autorizația sunt completate din start, aceleași la toate lucrările.
+- **Cererea și declarația** se fac doar dacă bifezi opțiunea lor.
+- Stațiile din fișierul GPS care nu apar în carnetul stației totale (ale altei lucrări) nu mai intră în inventar.
+- Opțiune nouă: interioarele măsurate cu distomatul, fără relevee atașate. Tipul lucrării se poate schimba.
+- Mai puține alarme: numerotarea diferită din CP e doar informativă, la fel colțurile de construcție aflate la mai puțin de 10 cm de punctul măsurat.
+
 ## 0.13.0 — documentația de actualizare
 - În **Unelte** există tabul **Actualizare**. Alegi folderul lucrării (sau arhiva lui ZIP ori RAR), iar Hub-ul ia singur din CP, Dosar, Masuratori, OCPI și Planuri ce îi trebuie și completează ce găsește: proprietarii, suprafețele, construcțiile, vecinătățile scrise în plan și ordinea stațiilor.
 - **Verificarea** compară fișierele între ele: planul cu CP-ul, construcțiile cu punctele măsurate, vizele recalculate, datele măsurătorilor, seria GPS-ului, construcțiile vechi care trebuie radiate. Cu extrasul din OCPI, vezi și ce nu a ajuns în cartea funciară.

@@ -765,7 +765,7 @@ async def api_act_propose(request: Request, s=Depends(require_user)):
 async def api_act_check(request: Request, s=Depends(require_user)):
     def work(files, form):
         d = actualizare.build(files, form)
-        return {"rezultate": actualizare.check(d), "scop": actualizare.scope(d), "bife": actualizare.ticks(d)}
+        return {"rezultate": actualizare.check(d), "scop": actualizare.scope(d), "bife": actualizare.ticks(d) + (["partea II, notarea: adresa"] if actualizare.new_address(d) else [])}
     return await _act(request, work)
 
 

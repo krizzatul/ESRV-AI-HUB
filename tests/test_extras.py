@@ -20,7 +20,8 @@ class Pdf:
         t = t.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
         self.pages[-1].append(f"BT /F1 9 Tf {x} {842 - y} Td ({t}) Tj ET")
 
-    def row(self, y, xs, cells, h=None):
+    def row(self, y, xs, cells, h=None, cut=()):
+        """cut: coloanele cu text barat, ca la construcțiile radiate."""
         n = max(len(c) if isinstance(c, list) else 1 for c in cells)
         h = h or 6 + 10 * n
         for x in xs:
@@ -31,6 +32,8 @@ class Pdf:
             for i, ln in enumerate(c if isinstance(c, list) else [c]):
                 if ln:
                     self.text(x + 3, y + 11 + 10 * i, ln)
+                    if cells.index(c) in cut:
+                        self.pages[-1].append(f"0.7 w {x + 3} {842 - y - 8 - 10 * i} m {x + 3 + 5.2 * len(ln)} {842 - y - 8 - 10 * i} l S")
         return y + h
 
     def new(self):
@@ -53,7 +56,7 @@ class Pdf:
         return out + f"trailer << /Size {len(obj) + 1} /Root 1 0 R >>\nstartxref\n{x}\n%%EOF".encode()
 
 
-def form(cota2="1/4", acte="", charges=True) -> bytes:
+def form(cota2="1/4", acte="", charges=True, extra=()) -> bytes:
     p = Pdf()
     for i, (a, b) in enumerate((("Nr. cerere", "12345"), ("Ziua", "05"), ("Luna", "11"), ("Anul", "2026"))):
         p.row(40 + 16 * i, [460, 510, 560], [a, b])
@@ -103,15 +106,18 @@ def form(cota2="1/4", acte="", charges=True) -> bytes:
     p.text(65, 275, "Date referitoare la constructii")
     xc = [64, 100, 170, 260, 330, 400, 560]
     p.row(280, xc, ["Crt", "Numar", ["Destinatie", "constructie"], "Supraf. (mp)", ["Situatie", "juridica"], "Observatii / Referinte"])
-    p.row(307, xc, ["A1.1", "900001-C1", ["constructii de", "locuinte"], "88", ["Fara", "acte"], "S. construita la sol:88 mp"])
-    p.text(65, 350, "Lungime Segmente")
+    y = p.row(307, xc, ["A1.1", "900001-C1", ["constructii de", "locuinte"], "88", ["Fara", "acte"], "S. construita la sol:88 mp"], cut=range(6) if extra else ())
+    for cells, cut in extra:
+        y = p.row(y, xc, cells, cut=cut)
+    k = y - 333 if extra else 0
+    p.text(65, 350 + k, "Lungime Segmente")
     xs = [100, 200, 300, 420]
-    p.row(360, xs, [["Punct", "inceput"], ["Punct", "sfarsit"], ["Lungime segment", "(m)"]])
+    p.row(360 + k, xs, [["Punct", "inceput"], ["Punct", "sfarsit"], ["Lungime segment", "(m)"]])
     for i, (a, b, m) in enumerate((("1", "2", "25.0"), ("2", "3", "50.005"), ("3", "4", "25.01"), ("4", "1", "50.0"))):
-        p.row(387 + 16 * i, xs, [a, b, m])
-    p.text(65, 480, "Extrasul de carte funciara generat prin sistemul informatic")
-    p.text(65, 492, "Data si ora generarii,")
-    p.text(65, 504, "05/11/2026, 10:20")
+        p.row(387 + k + 16 * i, xs, [a, b, m])
+    p.text(65, 480 + k, "Extrasul de carte funciara generat prin sistemul informatic")
+    p.text(65, 492 + k, "Data si ora generarii,")
+    p.text(65, 504 + k, "05/11/2026, 10:20")
     return p.bytes()
 
 
@@ -172,3 +178,40 @@ def test_extras_atasat_in_chat(user, ollama):
     user.post("/api/chat", json={"model": "llama3.1:8b", "messages": [{"role": "user", "content": "Cine e proprietar?", "attachments": [{"id": a["id"]}]}]})
     sent = json.dumps(ollama.last_chat, ensure_ascii=False)
     assert "FICTIV ION" in sent and "cota actuala 3/4" in sent
+
+
+def test_text_barat_inseamna_radiat(tmp_path, user):
+    """Construcțiile radiate rămân în extras cu textul barat; una activă și una barată în parte nu se confundă cu ele."""
+    f = tmp_path / "x.pdf"
+    f.write_bytes(form(extra=((["A1.2", "900001-C2", ["constructii", "anexa"], "20", ["Cu", "acte"], "anexa"], ()), (["A1.3", "900001-C3", ["constructii", "anexa"], "30", ["Cu", "acte"], "garaj"], (3,)))))
+    d = extras.read(f)
+    assert [(c["numar"][-2:], c["radiat"], c["barat_partial"]) for c in d["constructii"]] == [("C1", True, False), ("C2", False, False), ("C3", False, True)]
+    assert "Construcția radiată (text barat): 900001-C1." in d["atentie"] and any("în parte la 900001-C3" in a for a in d["atentie"])
+    assert not any("C1 e fără acte" in a for a in d["atentie"]) and not d["teren"][0]["radiat"] and not any(e["radiat"] for e in d["proprietari"])
+    t = extras.summary(d)
+    assert "900001-C1: RADIATĂ" in t and "900001-C2: constructii anexa" in t
+    d = user.post("/api/cf", content=f.read_bytes()).json()
+    ws = openpyxl.load_workbook(io.BytesIO(user.post("/api/cf/xlsx", json={"items": [d]}).content))
+    assert [r[5].value for r in ws["Construcții"].iter_rows(min_row=2)] == ["RADIATĂ; Fara acte", "Cu acte", "Cu acte"]
+    assert dict(zip([c.value for c in ws["Sinteză"][1]], [c.value for c in ws["Sinteză"][2]]))["Construcții"] == 2
+
+
+def test_inscrieri_radiate():
+    cut = extras.Cut
+    e = {"cad": "1", "nr": "A1", "obs": "", "suprafata": {"acte": None, "masurata": None, "mp": 10.0}}
+    base = {"persoane": [], "teren_apartament": False, "valoare": "", "text": ""}
+    d = {"imobil": [e], "teren": [], "constructii": [], "segmente": [], "fel": "", "proprietari": [{**base, "nr": "B1", "tip": "proprietate", "cota": "1/1", **extras._cut([cut("B1"), cut("x")])},
+         {**base, "nr": "B2", "tip": "proprietate", "cota": "1/1", **extras._cut(["B2", "x"])}], "sarcini": [{**base, "nr": "C1", "tip": "ipoteca", "cota": "", **extras._cut([cut("C1"), cut("x"), ""])}]}
+    w = extras.warnings(d)
+    assert [x["nr"] for x in extras.owners(d)] == ["B2"] and w == ["Înscrieri radiate (text barat): B1, C1."]
+
+
+def test_cotele_terenului_si_ale_constructiei_nu_se_aduna():
+    e = {"persoane": [], "teren_apartament": False, "valoare": "", "text": "", "tip": "proprietate"}
+    d = {"imobil": [{"suprafata": {"acte": None, "masurata": None, "mp": 10.0}}], "teren": [], "constructii": [], "segmente": [], "fel": "", "sarcini": [],
+         "proprietari": [{**e, "nr": "B1", "cota": "1/1", "ref": "A1"}, {**e, "nr": "B2", "cota": "1/1", "ref": "A1.1"}]}
+    assert extras.warnings(d) == []
+    d["proprietari"][1]["cota"] = "1/2"
+    assert extras.warnings(d) == ["Cotele de proprietate pentru A1.1 însumează 1/2, nu 1/1."]
+    d["proprietari"] = [{**e, "nr": "B1", "cota": "1/2", "ref": "A1, A1.1"}, {**e, "nr": "B2", "cota": "1/2", "ref": "A1 A1.1"}]
+    assert extras.warnings(d) == []
