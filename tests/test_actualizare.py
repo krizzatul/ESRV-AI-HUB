@@ -183,7 +183,7 @@ def topo_sides(files):
 def test_piesele(files):
     d = act.build(files, form(files, acte="Extras nr. 100\nDeclarație <b>&\x01", imprejmuire="împrejmuit", executant="Ing. Test"))
     z = zipfile.ZipFile(io.BytesIO(act.archive(d, act.check(d))))
-    assert z.namelist() == ["Documente/Cerere de receptie si inscriere [Anexa 13].docx", "Documente/Declaratie proprietar [Anexa 14].docx", "Documente/Memoriu Tehnic [Ordin 600].docx", "Documente/Inventare si calcul analitic.docx", "Documente/Carnet de masuratori GPS.docx", "Documente/Carnet de masuratori TS.docx", "Raport de verificare (intern).docx"]
+    assert z.namelist() == ["Documente/Memoriu Tehnic [Ordin 600].docx", "Documente/Inventare si calcul analitic.docx", "Documente/Carnet de masuratori GPS.docx", "Documente/Carnet de masuratori TS.docx", "Raport de verificare (intern).docx"]
     t = {n.replace("Documente/", "").replace(" [Ordin 600]", ""): body(z.read(n)) for n in z.namelist()}
     m = t["Memoriu Tehnic.docx"]
     assert "cu radierea construcțiilor C1, C2 (edificate fără acte), notarea construcției C3 (edificate fără acte) și modificarea suprafeței imobilului." in m
@@ -192,7 +192,9 @@ def test_piesele(files):
     i = t["Inventare si calcul analitic.docx"]
     assert "S = 600 mp" in i and "10.13" in i                                             # 10.125 se rotunjește ca în Excel
     assert "SD      " in t["Carnet de masuratori TS.docx"]
-    d = act.build(files, form(files, verificat=True, prezenta=True))
+    assert "Fără acte" in m and "din măsurători de 600 mp și din acte de 610 mp" in m
+    d = act.build(files, form(files, verificat=True, prezenta=True, anexe=True))
+    assert len(zipfile.ZipFile(io.BytesIO(act.archive(d, []))).namelist()) == 7
     assert "Geoportal" in body(act.memoriu(d)) and "solicitată proprietarului" in body(act.memoriu(d))
 
 
@@ -387,7 +389,7 @@ def test_cererea_si_declaratia(files):
     p = act.propose(files)
     assert (p["c_nume"], p["c_localitate"], p["c_strada"], p["c_nr"], p["c_cnp"]) == ("POPESCU ION", "Test", "Fântânii", "7", "1")
     assert "Act notarial nr. 5 din 03.02.2026 – BNP Test" in p["acte"]
-    d = act.build(files, form(files, executant="Ing. Test Unu", autorizatie="Aut. Seria RO-B-F Nr. 0000", op=["repoziționare", "ceva inventat"], decl=["limite"], comunicare="online"))
+    d = act.build(files, form(files, executant="Ing. Test Unu", autorizatie="Aut. Seria RO-B-F Nr. 0000", op=["repoziționare", "ceva inventat"], anexe=True, decl=["limite"], comunicare="online"))
     t = body(act.cerere(d))
     rows = t.split("\n")
     on = [x[2:] for x in rows if x.startswith("☒ ")]
@@ -397,3 +399,53 @@ def test_cererea_si_declaratia(files):
     assert [x[2:22] for x in t.split("\n") if x.startswith("☒ ")] == ["am indicat persoanei"] and " 600 mp" in t and "RO-B-F nr. 0000)" in t
     empty = act.build(files, form(files, **{f"c_{k}": "" for k in act.WHO}))
     assert "....................." in body(act.cerere(empty)) and "☒" not in body(act.declaratie(empty))      # nimic bifat în numele proprietarului
+
+
+def test_constructie_cu_acte_adresa_si_categorie_noi(tmp_path, files):
+    """Actualizare cu înscrierea unei construcții cu acte, notarea adresei și schimbarea categoriei."""
+    old = extras(builds=(), mp={"text": "600", "acte": None, "masurata": None, "mp": 600.0})
+    old.update(adresa="Jud. Test, UAT Test, Loc. Satul Nou, Lot 2 Cvartal 3", teren=[{"categorie": "arabil"}])
+    x = cp3().replace("<ISLEGAL>false", "<ISLEGAL>true").replace("<INTRAVILAN>true</INTRAVILAN></Parcel>", "<INTRAVILAN>true</INTRAVILAN><NOTES>Imprejmuit pe toate laturile cu gard din plasa metalica.</NOTES></Parcel>")
+    (tmp_path / "n.cpxml").write_text(x, encoding="utf-8")
+    text_pdf(tmp_path / "P.pdf", [[*PAD[:2], PAD[2].replace("610", "600"), "C3 CL 100 Constructie locuinta (P), supraf. constr. desf. = 100 mp, edificata in anul 2026. Detine certificat de performanta energetica."]])
+    got = [old, files[1], act.read(tmp_path / "n.cpxml", "n.cpxml"), *files[3:], act.read(tmp_path / "P.pdf", "P.pdf", "padpdf")]
+    p = act.propose(got)
+    assert p["adresa"] == "UAT TEST, Loc. Satul Nou, Str. Fântânii Nr. 7" and p["imprejmuire"] == "împrejmuit pe toate laturile cu gard din plasă metalică"
+    assert p["constructii"][0]["mentiuni"] == "edificată în anul 2026. Deține certificat de performanță energetică" and p["constructii"][0]["acte"] is True
+    f = {**form(got), "op": []}
+    d = act.build(got, f)
+    assert act.scope(d) == "cu înscrierea corpului de construcție C3, notarea adresei și schimbarea categoriei de folosință a terenului"
+    assert act.ticks(d) == ["actualizare informații cadastrale", "înscriere construcții", "actualizare categorii de folosință / destinații"]
+    m = body(act.memoriu(d))
+    assert "atât din măsurători, cât și din acte de 600 mp" in m and "supraf. constr. desf. = 100 mp, edificată în anul 2026. Deține certificat de performanță energetică." in m and "Fără acte" not in m
+    assert "arabil → curți construcții" in {x["titlu"]: x for x in act.check(d)}["Categoria de folosință se schimbă"]["text"]
+    assert "distomat" not in m and "planurile releveu nu au fost atașate" in body(act.memoriu(act.build(got, {**f, "interior": True, "aparat_disto": "distomat"})))
+    late = {**extras("200", "10/04/2026", ((3, 100.0),), old["imobil"][0]["suprafata"]), "rol": "dupa", "adresa": old["adresa"], "teren": [{"categorie": "arabil"}]}
+    late["constructii"][0]["destinatie"] = "constructii de locuinte"
+    r = {x["titlu"]: x["nivel"] for x in act.check(act.build([*got, late], f))}
+    assert r["Adresa din cartea funciară"] == r["Categoria de folosință din cartea funciară"] == "grav"
+    late.update(adresa="Jud. Test, UAT Test, Loc. Satul Nou, Str Fantanii, Nr. 7", teren=[{"categorie": "curţi construcţii"}])
+    r = {x["titlu"]: x["nivel"] for x in act.check(act.build([*got, late], f))}
+    assert r["Adresa din cartea funciară"] == "bine" and "Categoria de folosință din cartea funciară" not in r
+
+
+def test_actele_din_cp_si_din_dosar(files):
+    def go(*names):
+        got = [*files, {"tip": "dosar", "nume": "x", "lista": act.tree([{"path": "L/" + n} for n in ("CP/a.cpxml", *names)])}]
+        return {x["titlu"]: x for x in act.check(act.build(got, form(got)))}
+    assert go("Dosar/5-03022026.pdf", "Dosar/PAD.pdf", "Dosar/Semnate/9-01012026.pdf")["Actele"]["nivel"] == "bine"
+    r = go("Dosar/6-03022026.pdf")
+    assert "5 / 03.02.2026" in r["Acte din CP fără fișier în Dosar"]["text"] and "6-03022026.pdf" in r["Acte din Dosar care nu sunt în CP"]["text"]
+    r = results(files, acte="Act nr. 9 din 01.01.2026 – Primăria\nAutorizație de construire nr. 8 din 01.01.2026")
+    assert "9 / 01.01.2026" in r["Felul actelor"]["text"] and "8 /" not in r["Felul actelor"]["text"]
+    assert "Actele" not in r                                       # fără folder nu se știe ce e în Dosar
+
+
+def test_statiile_gps_ale_altei_lucrari_nu_intra_in_inventar(files):
+    gps = next(f for f in files if f["tip"] == "gps")
+    gps["puncte"] += [{"n": "S9", "x": N0 + 90, "y": E0 + 90, "z": 5.0, "cod": "ST", "fix": True}, {"n": "77", "x": N0 + 1, "y": E0 + 1, "z": 5.0, "cod": "GARD", "fix": True}]
+    d = act._pick(files)
+    names = [p["n"] for p in d["puncte"]]
+    assert "S9" not in names and "77" in names and "S1" in names and d["nefolosite"] == ["S9"]
+    assert "S9" in results(files)["Stații GPS nefolosite"]["text"]
+    assert "S9" in [p["n"] for p in act._pick([f for f in files if f["tip"] != "ts"])["puncte"]]      # doar cu GPS, toate sunt măsurate

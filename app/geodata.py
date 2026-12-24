@@ -107,7 +107,9 @@ def cp_data(path: Path) -> dict:
     t = cp_tables(path)
     addr, points, warn = {_val(a, "ADDRESSID"): a for a in t.get("Address", [])}, t.get("Points", []), []
     lands = [{"cad": _val(l, "PAPERCADNO"), "cf": _val(l, "PAPERLANDBOOKNO"), "mp": _num(_val(l, "MEASUREDAREA")), "acte": _num(_val(l, "PARCELLEGALAREA")),
-              "strada": _val(addr.get(_val(l, "ADDRESSID"), {}), "STREETTYPE"), "puncte": _contour(points, "IMMOVABLEID", _val(l, "LANDID"), "Teren", warn)[0]} for l in t.get("Land", [])]
+              "strada": _val(addr.get(_val(l, "ADDRESSID"), {}), "STREETTYPE"), "strada_nume": _val(addr.get(_val(l, "ADDRESSID"), {}), "STREETNAME"),
+              "strada_nr": _val(addr.get(_val(l, "ADDRESSID"), {}), "POSTALNUMBER"), "categorii": [_val(x, "USECATEGORY") for x in t.get("Parcel", []) if _val(x, "LANDID") == _val(l, "LANDID")],
+              "mentiuni": next((_val(x, "NOTES") for x in t.get("Parcel", []) if _val(x, "LANDID") == _val(l, "LANDID") and _val(x, "NOTES")), ""), "puncte": _contour(points, "IMMOVABLEID", _val(l, "LANDID"), "Teren", warn)[0]} for l in t.get("Land", [])]
     blds = [{"nr": _val(b, "BUILDNO"), "destinatie": _val(b, "BUILDINGDESTINATION"), "acte": _val(b, "ISLEGAL") == "true", "niveluri": _val(b, "LEVELSNO"),
              "mp": _num(_val(b, "MEASUREDAREA")), "desfasurata": _num(_val(b, "TOTALAREA")), "strada": _val(addr.get(_val(b, "ADDRESSID"), {}), "STREETTYPE"),
              "note": _val(b, "NOTES"), "puncte": _contour(points, "BUILDINGID", _val(b, "BUILDINGID"), "C" + _val(b, "BUILDNO"), warn)[0]} for b in t.get("Building", [])]
