@@ -71,7 +71,7 @@ async def security_headers(request: Request, call_next):
     if (no := refused(request)) is not None:
         return no
     limit = {docroutes.UPLOAD_PATH: docs.MAX_FILE, docroutes.ATTACH_PATH: attach.MAX_LIMIT,
-             docroutes.ARCHIVE_PATH: archive.MAX_FILE, ACT_PATH + "/fisier": ACT_FILE}.get(request.url.path, BODY_LIMIT)
+             docroutes.ARCHIVE_PATH: archive.MAX_FILE, ACT_PATH + "/fisier": ACT_FILE, ACT_PATH + "/arhiva": archive.MAX_FILE}.get(request.url.path, BODY_LIMIT)
     if request.method not in ("GET", "HEAD", "OPTIONS") and cl and cl.isdigit() and int(cl) > limit:
         resp = JSONResponse({"detail": f"Cererea depășește limita de {limit // _MB} MB."}, status_code=413)
     elif backup.gate["closed"] and request.url.path.startswith("/api/") and (request.method, request.url.path) not in OPEN_IN_RESTORE:
@@ -658,31 +658,41 @@ ACT_PATH = "/api/actualizare"
 ACT_FILE = 150 * _MB
 
 
-def _read_act(path: Path, name: str) -> dict:
+def _read_act(path: Path, name: str, rol: str = "") -> dict:
     try:
-        r = subprocess.run([sys.executable, "-m", "app.actualizare", str(path), name], cwd=BASE_DIR, capture_output=True, timeout=300,
+        r = subprocess.run([sys.executable, "-m", "app.actualizare", str(path), name, rol], cwd=BASE_DIR, capture_output=True, timeout=300,
                            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-        return json.loads(r.stdout.decode("utf-8")) if r.returncode == 0 else {"error": "Fișierul nu a putut fi citit."}
+        d = json.loads(r.stdout.decode("utf-8")) if r.returncode == 0 else {"error": "Fișierul nu a putut fi citit."}
     except (subprocess.TimeoutExpired, ValueError):
-        return {"error": "Fișierul nu a putut fi citit."}
+        d = {"error": "Fișierul nu a putut fi citit."}
+    if d.get("error") and rol == "extras":                       # în Dosar sunt și alte PDF-uri numite la fel, de ex. declarația
+        return {"tip": "gol", "nume": name}
+    if d.get("error") and rol in ("pad", "dupa", "atasamente"):
+        return {"tip": "eroare", "rol": rol, "nume": name, "text": d["error"]}
+    return d
+
+
+async def _receive_act(request: Request, tmp: Path, limit: int):
+    size = 0
+    with open(tmp, "wb") as f:
+        async for part in request.stream():
+            size += len(part)
+            if size > limit:
+                _err(ValueError(f"Fișierul depășește {limit // _MB} MB."), 413)
+            await run_in_threadpool(f.write, part)
 
 
 @app.post(ACT_PATH + "/fisier")
-async def api_act_file(request: Request, name: str, s=Depends(require_user)):
+async def api_act_file(request: Request, name: str, rol: str = "", s=Depends(require_user)):
     """Un fișier al lucrării: se citește și se șterge. Datele rămân în pagina utilizatorului, nu pe server."""
     name = re.sub(r"[\x00-\x1f]", " ", name)[-200:]
-    if Path(name).suffix.lower() not in actualizare.EXT:
+    if Path(name).suffix.lower() not in actualizare.EXT or rol not in actualizare.ROLES:
         _err(ValueError("Alege extrasul CF (PDF), planul (DXF sau DWG), CP-ul (.cpxml) sau măsurătorile (.rw5, .crd, .txt, .csv, .dat)."))
-    work, size = Path(tempfile.mkdtemp(dir=DATA_DIR, prefix="_act")), 0
+    work = Path(tempfile.mkdtemp(dir=DATA_DIR, prefix="_act"))
     try:
         tmp = work / ("fisier" + Path(name).suffix.lower())
-        with open(tmp, "wb") as f:
-            async for part in request.stream():
-                size += len(part)
-                if size > ACT_FILE:
-                    _err(ValueError(f"Fișierul depășește {ACT_FILE // _MB} MB."), 413)
-                await run_in_threadpool(f.write, part)
-        r = await run_in_threadpool(_read_act, tmp, name)
+        await _receive_act(request, tmp, ACT_FILE)
+        r = await run_in_threadpool(_read_act, tmp, name, rol)
     finally:
         await run_in_threadpool(shutil.rmtree, work, True)
     if r.get("error"):
@@ -690,10 +700,52 @@ async def api_act_file(request: Request, name: str, s=Depends(require_user)):
     return r
 
 
+@app.post(ACT_PATH + "/alege")
+async def api_act_choose(request: Request, s=Depends(require_user)):
+    """Din cuprinsul folderului (doar căi, mărimi și date), ce fișiere trebuie încărcate."""
+    items = (await _body(request)).get("lista")
+    if not isinstance(items, list) or not 1 <= len(items) <= 5000 or not all(isinstance(i, dict) and i.get("path") for i in items):
+        _err(ValueError("Folderul e gol sau are prea multe fișiere."))
+    try:
+        t = actualizare.tree(items)
+        return {"lista": t, "alese": actualizare.choose(t)}
+    except (ValueError, TypeError) as e:
+        _err(e if isinstance(e, actualizare.ActError) else ValueError("Date incomplete."))
+
+
+def _act_archive(tmp: Path, work: Path, name: str) -> list:
+    """Arhiva lucrării: se desface, se citesc fișierele de care e nevoie și se șterge tot."""
+    items, dates = archive.unpack(tmp, work, name)
+    t = actualizare.tree([{"path": i["path"], "size": i["size"], "data": dates.get(i["path"], "")} for i in items])
+    at, out = {i["path"]: i["file"] for i in items}, [{"tip": "dosar", "nume": name, "lista": t}]
+    for c in actualizare.choose(t):
+        p = at.get(c["path"]) or ""
+        r = _read_act(work / p, c["path"].rsplit("/", 1)[-1], c["rol"]) if p else {"error": "Fișierul e gol sau nu poate fi citit."}
+        out.append(r if not r.get("error") else {"tip": "eroare", "rol": c["rol"], "nume": c["path"].rsplit("/", 1)[-1], "text": r["error"]})
+    return [x for x in out if x["tip"] != "gol"]
+
+
+@app.post(ACT_PATH + "/arhiva")
+async def api_act_archive(request: Request, name: str, s=Depends(require_user)):
+    cl = request.headers.get("content-length", "")
+    try:
+        name, ext, limit = await run_in_threadpool(archive.check, name, int(cl) if cl.isdigit() else 0)
+    except docs.DocError as e:
+        _err(e)
+    work = await run_in_threadpool(archive.workdir)
+    try:
+        await _receive_act(request, work / ("arhiva" + ext), limit)
+        return {"fisiere": await run_in_threadpool(_act_archive, work / ("arhiva" + ext), work, name)}
+    except (docs.DocError, actualizare.ActError) as e:
+        _err(e)
+    finally:
+        await run_in_threadpool(shutil.rmtree, work, True)
+
+
 async def _act(request: Request, work):
     d = await _body(request)
     files = d.get("fisiere")
-    if not isinstance(files, list) or not 1 <= len(files) <= 30:
+    if not isinstance(files, list) or not 1 <= len(files) <= 60:
         _err(ValueError("Încarcă întâi fișierele lucrării."))
     form = d.get("date") if isinstance(d.get("date"), dict) else {}
     try:

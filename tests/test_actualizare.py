@@ -1,5 +1,6 @@
 """Documentația de actualizare: date inventate, în forma fișierelor reale."""
 import copy
+import ctypes
 import io
 import math
 import re
@@ -7,6 +8,8 @@ import zipfile
 from xml.etree import ElementTree
 
 import ezdxf
+import pypdfium2
+import pypdfium2.raw as R
 import pytest
 
 from app import actualizare as act
@@ -180,8 +183,8 @@ def topo_sides(files):
 def test_piesele(files):
     d = act.build(files, form(files, acte="Extras nr. 100\nDeclarație <b>&\x01", imprejmuire="împrejmuit", executant="Ing. Test"))
     z = zipfile.ZipFile(io.BytesIO(act.archive(d, act.check(d))))
-    assert z.namelist() == ["Memoriu Tehnic.docx", "Inventare si calcul analitic.docx", "Carnet de masuratori GPS.docx", "Carnet de masuratori TS.docx", "Raport de verificare (intern).docx"]
-    t = {n: body(z.read(n)) for n in z.namelist()}
+    assert z.namelist() == ["Documente/Memoriu Tehnic [Ordin 600].docx", "Documente/Inventare si calcul analitic.docx", "Documente/Carnet de masuratori GPS.docx", "Documente/Carnet de masuratori TS.docx", "Raport de verificare (intern).docx"]
+    t = {n.replace("Documente/", "").replace(" [Ordin 600]", ""): body(z.read(n)) for n in z.namelist()}
     m = t["Memoriu Tehnic.docx"]
     assert "cu radierea construcțiilor C1, C2 (edificate fără acte), notarea construcției C3 (edificate fără acte) și modificarea suprafeței imobilului." in m
     assert "supraf. teren = 600 mp, supraf. corp C3 = 100 mp" in m and "[DE COMPLETAT: autorizația]" in m and "&lt;b&gt;&amp;" in m
@@ -215,8 +218,114 @@ def test_rutele(user, tmp_path, files):
     f = {**p.json(), "teren": 0}
     assert user.post("/api/actualizare/verifica", json={"fisiere": files[1:], "date": f}).json()["bife"][0] == "actualizare informații cadastrale"
     z = user.post("/api/actualizare/zip", json={"fisiere": files[1:], "date": f})
-    assert z.status_code == 200 and "Memoriu Tehnic.docx" in zipfile.ZipFile(io.BytesIO(z.content)).namelist()
+    assert z.status_code == 200 and "Documente/Memoriu Tehnic [Ordin 600].docx" in zipfile.ZipFile(io.BytesIO(z.content)).namelist()
     for bad in ({}, {"fisiere": []}, {"fisiere": [{"tip": "plan"}]}, {"fisiere": [1]}, {"fisiere": files[1:], "date": {"teren": 99}}, {"fisiere": files[1:], "date": {"teren": 0, "constructii": [1]}}):
         assert user.post("/api/actualizare/zip", json=bad).status_code == 400
     user.cookies.clear()
     assert user.post("/api/actualizare/zip", json={}).status_code == 401
+
+
+# ------------------------------------------------------------ folderul lucrării
+NAMES = ["CP/RO 1.cpxml", "Documente/Memoriu.docx", "Documente/CF 1.pdf", "Dosar/50-01032026.pdf", "Dosar/13-01022026.pdf", "Dosar/PAD.pdf", "Dosar/Cereri si Anexe.pdf", "Dosar/CP, DXF, Masuratori.pdf",
+         "Dosar/Semnate/50-01032026.pdf", "Masuratori/GPS/P.rw5", "Masuratori/GPS/P.crd", "Masuratori/TS/P_300.TXT", "Masuratori/TS/P_600.TXT", "OCPI/Extras informare.pdf", "OCPI/Incheiere.pdf",
+         "OCPI/PAD Avizat.pdf", "Planuri/DXF Test.dxf", "Planuri/eTerra Test.dxf", "Planuri/PAD.dwg", "Planuri/DXF Test.dwg"]
+
+
+def pdf_with(tmp_path, items) -> bytes:
+    pdf = pypdfium2.PdfDocument.new()
+    pdf.new_page(200, 200)
+    for name, data in items:
+        w = ctypes.create_string_buffer((name + "\0").encode("utf-16-le"))
+        a = R.FPDFDoc_AddAttachment(pdf, ctypes.cast(w, ctypes.POINTER(R.FPDF_WCHAR)))
+        assert R.FPDFAttachment_SetFile(a, pdf, ctypes.create_string_buffer(data, len(data)), len(data))
+    pdf.save(tmp_path / "at.pdf")
+    pdf.close()
+    return (tmp_path / "at.pdf").read_bytes()
+
+
+def test_alegerea_dupa_foldere():
+    for root in ("", "Lucrare/", "2026\\Lucrare\\"):
+        t = act.tree([{"path": root + n, "size": 1} for n in NAMES])
+        got = {(x["rol"], x["path"].replace(root.replace("\\", "/"), "", 1)) for x in act.choose(t)}
+        assert got == {("cp", "CP/RO 1.cpxml"), ("extras", "Dosar/50-01032026.pdf"), ("extras", "Dosar/13-01022026.pdf"), ("atasamente", "Dosar/CP, DXF, Masuratori.pdf"), ("gps", "Masuratori/GPS/P.rw5"),
+                       ("ts", "Masuratori/TS/P_600.TXT"), ("dupa", "OCPI/Extras informare.pdf"), ("plan", "Planuri/DXF Test.dxf"), ("eterra", "Planuri/eTerra Test.dxf"), ("pad", "Planuri/PAD.dwg")}
+    assert act.tree([{"path": "L/Măsurători/GPS/P.rw5"}])[0]["rel"] == "Măsurători/GPS/P.rw5"
+    with pytest.raises(act.ActError, match="2 lucrări"):
+        act.tree([{"path": f"{x}/CP/a.cpxml"} for x in "AB"])
+    with pytest.raises(act.ActError, match="Nu recunosc"):
+        act.tree([{"path": "poze/a.jpg"}])
+
+
+def work_dir(tmp_path, house2=HOUSE, attached=None) -> dict:
+    """O lucrare inventată, în folderele ei: {cale: octeți}."""
+    d = {}
+    for n, h in (("DXF Test.dxf", HOUSE), ("eTerra Test.dxf", house2)):
+        dxf(tmp_path / n, house=h)
+        d["Planuri/" + n] = (tmp_path / n).read_bytes()
+    d["CP/RO 1.cpxml"] = cp3().encode()
+    d["Masuratori/TS/P_600.TXT"] = ts_text().encode()
+    d["Masuratori/GPS/P.rw5"] = RW5.format(n=N0 - 5, e=E0 - 5).encode()
+    m = io.BytesIO()
+    with zipfile.ZipFile(m, "w") as z:
+        for k in ("Masuratori/TS/P_600.TXT", "Masuratori/GPS/P.rw5"):
+            z.writestr(k, d[k])
+    items = {"RO 1.cpxml": d["CP/RO 1.cpxml"], "DXF Test.dxf": d["Planuri/DXF Test.dxf"], "Masuratori.zip": m.getvalue(), **(attached or {})}
+    d["Dosar/CP, DXF, Masuratori.pdf"] = pdf_with(tmp_path, [x for x in items.items() if x[1]])
+    d["Dosar/13-01022026.pdf"] = b"%PDF-1.4 nu e extras"
+    d["Dosar/PAD.pdf"], d["Planuri/PAD.dwg"] = b"%PDF-1.4", b"AC1032"
+    return d
+
+
+def zipped(d, dates=None) -> bytes:
+    f = io.BytesIO()
+    with zipfile.ZipFile(f, "w") as z:
+        for k, v in d.items():
+            z.writestr(zipfile.ZipInfo("Lucrare de probă/" + k, (dates or {}).get(k, (2026, 3, 20, 10, 0, 0))), v)
+    return f.getvalue()
+
+
+def checked(user, d, dates=None) -> dict:
+    r = user.post("/api/actualizare/arhiva?name=lucrare.zip", content=zipped(d, dates))
+    assert r.status_code == 200, r.text
+    files = r.json()["fisiere"]
+    assert "gol" not in {f["tip"] for f in files}
+    p = user.post("/api/actualizare/propune", json={"fisiere": files}).json()
+    return {x["titlu"]: x for x in user.post("/api/actualizare/verifica", json={"fisiere": files, "date": {**p, "teren": 0}}).json()["rezultate"]}
+
+
+def test_arhiva_lucrarii(user, tmp_path):
+    r = checked(user, work_dir(tmp_path))
+    assert "CP-ul, DXF-ul, măsurătorile" in r["„CP, DXF, Masuratori.pdf”"]["text"]
+    assert r["DXF-ul pentru eTerra la fel cu DXF-ul pentru OCPI"]["nivel"] == "bine" and r["PAD.dwg nu a fost comparat"]["nivel"] == "info"
+    assert "PAD.pdf mai vechi decât PAD.dwg" not in r
+    from app import archive
+    assert not list(archive._inbox().glob("arh_*"))
+
+
+def test_arhiva_lucrarii_cu_nepotriviri(user, tmp_path):
+    d = work_dir(tmp_path, [(5, 5), (15, 5), (15, 15.1), (5, 15)], {"RO 1.cpxml": cp3(c1=99).encode(), "DXF Test.dxf": None, "Masuratori.zip": None})
+    r = checked(user, d, {"Planuri/PAD.dwg": (2026, 4, 1, 9, 0, 0), "Planuri/eTerra Test.dxf": (2026, 4, 1, 9, 0, 0)})
+    assert "C3 (până la 0.100 m)" in r["DXF-ul pentru eTerra diferit de DXF-ul pentru OCPI"]["text"] and "terenul" not in r["DXF-ul pentru eTerra diferit de DXF-ul pentru OCPI"]["text"]
+    assert {"CP-ul atașat e altul", "DXF-ul lipsește din „CP, DXF, Masuratori.pdf”", "Măsurătorile lipsesc din „CP, DXF, Masuratori.pdf”", "PAD.pdf mai vechi decât PAD.dwg", "CP mai vechi decât DXF-ul pentru eTerra"} <= set(r)
+    d = work_dir(tmp_path, attached={"Masuratori.zip": zipped({"altceva.txt": b"1"})})
+    assert "P_600.TXT" in checked(user, d)["Măsurătorile atașate sunt altele"]["text"]
+
+
+def test_rutele_folderului(user):
+    r = user.post("/api/actualizare/alege", json={"lista": [{"path": "L/" + n, "size": 1, "data": "2026-01-01 10:00"} for n in NAMES]})
+    assert r.status_code == 200 and len(r.json()["alese"]) == 10
+    for bad in ({}, {"lista": []}, {"lista": [1]}, {"lista": [{"path": "x.txt"}]}, {"lista": [{"path": "CP/a.cpxml", "size": "x"}]}):
+        assert user.post("/api/actualizare/alege", json=bad).status_code == 400
+    assert user.post("/api/actualizare/fisier?name=a.pdf&rol=altul", content=b"%PDF-").status_code == 400
+    assert user.post("/api/actualizare/fisier?name=a.pdf&rol=extras", content=b"%PDF-1.4 x").json()["tip"] == "gol"
+    assert user.post("/api/actualizare/arhiva?name=a.zip", content=b"nu e zip").status_code == 400
+
+
+def test_extrasul_din_ocpi_are_rolul_lui(files):
+    """Data nu hotărăște când se știe folderul; destinația din CP se compară și cu cartea funciară."""
+    new = {**extras("99", "01/01/2026", ((3, 100.0),)), "rol": "dupa"}
+    new["constructii"][0]["destinatie"] = "constructii administrative si social culturale"
+    d = act._pick([new, *files])
+    assert d["ex"]["cerere"] == "100" and d["dupa"]["cerere"] == "99"
+    assert "CAS" in results([new, *files])["C3: destinația din cartea funciară"]["text"]
+    assert act._pick([new])["ex"] is None

@@ -3,11 +3,14 @@
 Cifrele și verificările le face programul, nu modelul AI. Ce nu se poate afla din fișiere (vecinătăți, destinații, ce s-a constatat pe teren)
 se completează de om; nimic nu se afirmă în memoriu fără să fi fost bifat. Datele nu se păstrează pe server.
 """
+import ctypes
+import hashlib
 import io
 import math
 import re
 import zipfile
-from datetime import date
+import zlib
+from datetime import date, datetime
 from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
 
@@ -15,6 +18,7 @@ from . import cad, extras, geodata, topo, word
 
 EXT = {".pdf", ".dxf", ".dwg", ".cpxml", ".rw5", ".crd", ".txt", ".csv", ".dat", ".asc"}
 MAX_POINTS = 5000
+ROLES = {"", "extras", "dupa", "plan", "eterra", "pad", "cp", "gps", "ts", "atasamente"}
 LUNI = "ianuarie februarie martie aprilie mai iunie iulie august septembrie octombrie noiembrie decembrie".split()
 DEST = {"CL": "construcție locuință", "CAS": "construcție administrativă și social-culturală", "CIE": "construcție industrială și edilitară", "CA": "construcție anexă"}
 COLT, STATIE = 0.05, 0.02            # peste atâția metri, un colț „nu e măsurat”, respectiv două determinări ale stației „nu se potrivesc”
@@ -181,8 +185,117 @@ def _near(q: dict, p: list) -> float:
     return _side(q, p)[0]
 
 
-def read(path: Path, name: str) -> dict:
+# ============================================================ folderul lucrării
+# La toate lucrările: CP, Documente, Dosar (ce se depune), Masuratori/GPS și TS, OCPI (ce vine după avizare), Planuri.
+# PAD.dwg → PAD.pdf; „DXF …” se atașează în „CP, DXF, Masuratori.pdf”; „eTerra …” dă CP-ul și limitele încărcate în eTerra.
+FOLDERS = {"cp", "documente", "dosar", "masuratori", "ocpi", "planuri"}
+
+
+def _key(s: str) -> str:
+    return ro(s).lower().translate(str.maketrans("ășțâî", "astai"))
+
+
+def tree(items: list) -> list:
+    """[{path, size, data}] cu căile pornind din folderul lucrării, indiferent ce folder a fost ales sau arhivat."""
+    out, roots = [], set()
+    for i in items:
+        parts = str(i["path"]).replace("\\", "/").strip("/").split("/")
+        k = next((k for k, x in enumerate(parts[:-1]) if _key(x) in FOLDERS), None)
+        if k is not None:
+            roots.add("/".join(parts[:k]))
+            out.append({"path": "/".join(parts), "rel": "/".join(parts[k:]), "size": int(i.get("size") or 0), "data": str(i.get("data") or "")[:19]})
+    if not out:
+        raise ActError("Nu recunosc folderul: ar trebui să conțină CP, Documente, Dosar, Masuratori, OCPI și Planuri.")
+    if len(roots) > 1:
+        raise ActError(f"Aici sunt {len(roots)} lucrări. Alege folderul unei singure lucrări.")
+    return out
+
+
+def choose(items: list) -> list:
+    """Ce fișiere se citesc și cu ce rol: [{path, rol}]."""
+    out, pdfs = [], []
+    for i in items:
+        p = [_key(x) for x in i["rel"].split("/")]
+        top, name, ext = p[0], p[-1], Path(p[-1]).suffix
+        rol = ""
+        if name.startswith("~$"):
+            continue
+        if top == "cp" and ext == ".cpxml":
+            rol = "cp"
+        elif top == "planuri" and ext == ".dxf":
+            rol = "eterra" if name.startswith("eterra") else "plan"
+        elif top == "planuri" and ext == ".dwg" and name.startswith("pad"):
+            rol = "pad"
+        elif top == "masuratori" and ext == ".rw5":
+            rol = "gps"
+        elif top == "masuratori" and ext == ".txt" and re.search(r"_600\.txt$", name):
+            rol = "ts"
+        elif top == "ocpi" and ext == ".pdf" and "extras" in name:
+            rol = "dupa"
+        elif top == "dosar" and ext == ".pdf" and len(p) == 2:            # „Semnate” are aceleași piese, semnate
+            if re.match(r"cp\b.*masuratori", name):
+                rol = "atasamente"
+            elif not re.match(r"(pad|cereri|cerere|memoriu|releveu|planuri?)\b", name):
+                pdfs.append(i)
+        if rol:
+            out.append({"path": i["path"], "rol": rol})
+    named = [i for i in pdfs if re.search(r"/\d+-\d{6,8}\.pdf$", i["rel"]) or "extras" in _key(i["rel"])]
+    return [{"path": i["path"], "rol": "extras"} for i in (named or pdfs)[:8]] + out[:40]
+
+
+def _attached(path: Path) -> dict:
+    """Fișierele atașate în PDF („CP, DXF, Masuratori.pdf”), citite în memorie: numele din PDF nu ajung căi pe disc."""
+    import tempfile
+
+    import pypdfium2
+    import pypdfium2.raw as R
+
+    from . import archive
+    pdf, out, total = pypdfium2.PdfDocument(path), [], 0
+    try:
+        found = [R.FPDFDoc_GetAttachment(pdf, i) for i in range(min(R.FPDFDoc_GetAttachmentCount(pdf), 50))]
+        pages = [pdf[i] for i in range(min(len(pdf), 50))]
+        for pg in pages:
+            for i in range(min(R.FPDFPage_GetAnnotCount(pg), 200)):
+                a = R.FPDFPage_GetAnnot(pg, i)
+                if R.FPDFAnnot_GetSubtype(a) == R.FPDF_ANNOT_FILEATTACHMENT:
+                    found.append(R.FPDFAnnot_GetFileAttachment(a))
+        for f in found:
+            n, size = R.FPDFAttachment_GetName(f, None, 0), ctypes.c_ulong()
+            b = ctypes.create_string_buffer(max(n, 2))
+            R.FPDFAttachment_GetName(f, ctypes.cast(b, ctypes.POINTER(R.FPDF_WCHAR)), n)
+            R.FPDFAttachment_GetFile(f, None, 0, size)
+            total += size.value
+            if total > 300 * 1024 ** 2:
+                raise ActError("Atașamentele din PDF sunt prea mari.")
+            data = ctypes.create_string_buffer(size.value or 1)
+            R.FPDFAttachment_GetFile(f, data, size.value, size)
+            raw = data.raw[:size.value]
+            one = {"nume": b.raw.decode("utf-16-le", "replace").rstrip("\0")[-200:], "sha": hashlib.sha256(raw).hexdigest(), "cuprins": None}
+            try:
+                if raw[:2] == b"PK":
+                    one["cuprins"] = [[i.file_size, i.CRC] for i in zipfile.ZipFile(io.BytesIO(raw)).infolist() if not i.is_dir()][:3000]
+                elif raw[:6] == b"Rar!\x1a\x07":
+                    with tempfile.TemporaryDirectory(dir=path.parent) as w:
+                        (Path(w) / "a.bin").write_bytes(raw)
+                        one["cuprins"] = [list(x) for x in archive._rar_toc(Path(w) / "a.bin")[0]][:3000]
+            except (zipfile.BadZipFile, ValueError):
+                one["cuprins"] = []
+            out.append(one)
+    finally:
+        pdf.close()
+    return {"tip": "atasamente", "fisiere": out}
+
+
+def read(path: Path, name: str, rol: str = "") -> dict:
+    raw = path.read_bytes()
+    return {**_read(path, name, rol), "nume": name, "rol": rol, "sha": hashlib.sha256(raw).hexdigest(), "crc": [len(raw), zlib.crc32(raw)]}
+
+
+def _read(path: Path, name: str, rol: str) -> dict:
     ext = Path(name).suffix.lower()
+    if rol == "atasamente":
+        return _attached(path)
     if ext == ".pdf":
         r = {"tip": "extras", **extras.read(path)}
     elif ext == ".cpxml":
@@ -202,7 +315,7 @@ def read(path: Path, name: str) -> dict:
         r = _text(path)
     else:
         raise ActError("Tipul acesta de fișier nu se folosește aici.")
-    return {**r, "nume": name}
+    return r
 
 
 # ============================================================ punerea laolaltă
@@ -219,11 +332,14 @@ def _fmt(d: date | None) -> str:
 
 
 def _pick(files: list) -> dict:
-    """Fișierele pe feluri. Extrasul cu cererea cea mai veche e cel de lucru; cel mai nou, dacă există, e cel de după recepție."""
+    """Fișierele pe feluri. Extrasul din Dosar e cel de lucru, cel din OCPI e cel de după avizare; încărcate fără folder, le desparte data."""
     by: dict = {}
     for f in files:
         by.setdefault(f["tip"], []).append(f)
     ex = sorted(by.get("extras", []), key=lambda e: _day(e.get("data", "")) or date.min)
+    late = [e for e in ex if e.get("rol") == "dupa"]
+    first = [e for e in ex if e.get("rol") != "dupa"]
+    plans = {p.get("rol") or "plan": p for p in reversed(by.get("plan", []))}
     pts, clash = {}, []
     for f in (*by.get("ts", []), *by.get("puncte", []), *by.get("gps", [])):
         for p in f["puncte"]:
@@ -233,7 +349,8 @@ def _pick(files: list) -> dict:
                 clash.append(p["n"])
     known = {s["n"] for f in by.get("ts", []) for s in f["statii"]} | {p["n"] for f in by.get("gps", []) for p in f["puncte"]}
     pts = sorted(pts.values(), key=lambda p: p["n"] not in known)       # stațiile întâi, restul în ordinea din carnet
-    return {"ex": ex[0] if ex else None, "dupa": ex[-1] if len(ex) > 1 else None, "plan": (by.get("plan") or [None])[0], "cp": (by.get("cp") or [None])[0],
+    return {"ex": first[0] if first else None, "dupa": late[-1] if late else first[-1] if len(first) > 1 else None, "plan": plans.get("plan") or plans.get("pad") or plans.get("eterra"),
+            "planuri": plans, "atasamente": (by.get("atasamente") or [None])[0], "lista": (by.get("dosar") or [{}])[0].get("lista") or [], "erori": by.get("eroare", []), "cp": (by.get("cp") or [None])[0],
             "ts": (by.get("ts") or [None])[0], "gps": (by.get("gps") or [None])[0], "puncte": pts, "dublate": sorted(set(clash))}
 
 
@@ -305,7 +422,7 @@ def propose(files: list) -> dict:
     acts = [f"Extras de carte funciară pentru informare nr. {ex['cerere']} din {ex['data'].replace('/', '.')}" + (f" – B.C.P.I. {ro(ex['birou'])}" if ex.get("birou") else "")] if ex else []
     return {"adresa": adr, "ie": (ex or {}).get("cf", "") or ((cp or {}).get("terenuri") or [{}])[0].get("cad", ""), "proprietari": ", ".join(ro(q["nume"]) for e in (extras.owners(ex) if ex else []) for q in e["persoane"]),
             "mp_acte": _legal(ex), "acte": "\n".join(acts), "vechi": old, "contururi": outlines, "constructii": blds, "vecini": {k: ", ".join(v) for k, v in near.items()},
-            "job_gps": (gps or {}).get("job", ""), "job_ts": (ts or {}).get("job", ""), "data_gps": when_gps, "data_ts": (ts or {}).get("data", ""),
+            "rol": d["plan"].get("rol", "") if plan else "", "job_gps": (gps or {}).get("job", ""), "job_ts": (ts or {}).get("job", ""), "data_gps": when_gps, "data_ts": (ts or {}).get("data", ""),
             "aparat_gps": f"sistemul GPS {gps['aparat']} cu SN: {gps['sn']}" if gps and gps["aparat"] else "", "statii": _stations(ts), "fisiere": {k: d[k]["nume"] if d[k] else "" for k in ("ex", "dupa", "plan", "cp", "ts", "gps")},
             "puncte": len(d["puncte"]), "scara": "200", "imprejmuire": "", "data": f"{date.today():%d.%m.%Y}"}
 
@@ -488,6 +605,7 @@ def check(d: dict) -> list:
     else:
         add("atentie", "Puncte măsurate", "Nu e niciun fișier cu puncte măsurate, deci inventarul punctelor măsurate și carnetele lipsesc.")
     _field(d, add)
+    _files(d, add)
     # --- extrasul de după recepție
     if d["dupa"]:
         _after(d, add)
@@ -568,9 +686,70 @@ def _field(d: dict, add) -> None:
             add("atentie", f"Data măsurătorilor {what}", "Nu e completată în memoriu.")
 
 
+PLANS = {"plan": "DXF-ul pentru OCPI", "eterra": "DXF-ul pentru eTerra", "pad": "PAD.dwg"}
+
+
+def _files(d: dict, add) -> None:
+    """Planurile între ele, atașamentele din PDF-ul depus și datele fișierelor."""
+    main = d["plan"]
+    for rol, other in d["planuri"].items():
+        if other is main:
+            continue
+        a, b = PLANS.get(main.get("rol") or "plan", "planul"), PLANS.get(rol, rol)
+        bad = []
+        for what, pts in (("terenul", d["teren"]), *((f"C{x['nr']}", x["puncte"]) for x in d["constructii"])):
+            near = [max(min(topo.dist(p, q) for q in c["puncte"]) for p in pts) for c in other["contururi"] if len(c["puncte"]) == len(pts)]
+            if not near or min(near) > 0.0015:
+                bad.append(what + (f" (până la {min(near):.3f} m)" if near and min(near) < 5 else " (conturul lipsește)"))
+        if bad:
+            add("grav", f"{b} diferit de {a}", "Nu coincid: " + ", ".join(bad) + ".")
+        else:
+            add("bine", f"{b} la fel cu {a}", "Terenul și construcțiile au aceleași coordonate.")
+    for e in d["erori"]:
+        add("info", f"{e['nume']} nu a fost comparat", e["text"])
+    if att := d["atasamente"]:
+        have, inside = {f["sha"] for f in att["fisiere"]}, {tuple(x) for f in att["fisiere"] for x in f["cuprins"] or []}
+        packs = [f for f in att["fisiere"] if f["cuprins"] is not None]
+        ends = [f["nume"].lower().rsplit(".", 1)[-1] for f in att["fisiere"]]
+        good = []
+        for what, f, ext, where in (("CP-ul", d["cp"], "cpxml", "CP"), ("DXF-ul", d["planuri"].get("plan"), "dxf", "Planuri")):
+            if ext not in ends:
+                add("grav", f"{what} lipsește din „{att['nume']}”", "Atașează-l înainte de depunere.")
+            elif f and f["sha"] not in have:
+                add("grav", f"{what} atașat e altul", f"În „{att['nume']}” e altă variantă decât „{f['nume']}” din {where}. Refă PDF-ul.")
+            elif f:
+                good.append(what)
+        if not packs:
+            add("grav", f"Măsurătorile lipsesc din „{att['nume']}”", "Nu e nicio arhivă cu fișierele brute atașată.")
+        else:
+            lost = [f["nume"] for f in (d["gps"], d["ts"]) if f and tuple(f["crc"]) not in inside]
+            if lost:
+                add("grav", "Măsurătorile atașate sunt altele", f"În arhiva din „{att['nume']}” lipsesc sau diferă: {', '.join(lost)}.")
+            elif d["gps"] or d["ts"]:
+                good.append("măsurătorile")
+        if good:
+            add("bine", f"„{att['nume']}”", "Atașate și identice cu cele din foldere: " + ", ".join(good) + ".")
+
+    def when(rx):
+        t = [x for x in (_stamp(i.get("data")) for i in d["lista"] if re.search(rx, _key(str(i.get("rel", ""))))) if x]
+        return max(t) if t else None
+    dwg, pdf, dx, cp = when(r"^planuri/pad[^/]*\.dwg$"), when(r"^dosar/pad\.pdf$"), when(r"^planuri/eterra[^/]*\.dxf$"), when(r"^cp/[^/]*\.cpxml$")
+    if dwg and pdf and (dwg - pdf).total_seconds() > 7200:               # DWG-ul se salvează de obicei imediat după ce se scoate PDF-ul
+        add("atentie", "PAD.pdf mai vechi decât PAD.dwg", f"PDF-ul e din {pdf:%d.%m.%Y %H:%M}, iar DWG-ul a fost salvat în {dwg:%d.%m.%Y %H:%M}. Dacă ai schimbat ceva în plan, scoate din nou PDF-ul.")
+    if dx and cp and (dx - cp).total_seconds() > 300:
+        add("atentie", "CP mai vechi decât DXF-ul pentru eTerra", f"CP-ul e din {cp:%d.%m.%Y %H:%M}, iar DXF-ul din {dx:%d.%m.%Y %H:%M}. Generează din nou CP-ul.")
+
+
+def _stamp(s) -> datetime | None:
+    try:
+        return datetime.strptime(str(s or "")[:16].replace("T", " "), "%Y-%m-%d %H:%M")
+    except ValueError:
+        return None
+
+
 def _after(d: dict, add) -> None:
     new = d["dupa"]
-    if new["cf"] != (d["ex"] or {}).get("cf"):
+    if d["ex"] and new["cf"] != d["ex"]["cf"]:
         add("grav", "Extrase pentru imobile diferite", f"{d['ex']['cf']} și {new['cf']}.")
         return
     left = {_no(c["numar"]): c for c in new["constructii"]}
@@ -585,6 +764,10 @@ def _after(d: dict, add) -> None:
             add("grav", f"C{b['nr']} nu e în cartea funciară", f"Lipsește din extrasul nr. {new['cerere']}.")
         elif c["mp"] and abs(c["mp"] - b["mp"]) > 0.51:
             add("atentie", f"C{b['nr']} în cartea funciară", f"E înscrisă cu {mp1(c['mp'])} mp, iar în plan are {b['mp']:.1f} mp.")
+    for b in (d["cp"] or {}).get("constructii", []):
+        c = left.get(int(b["nr"])) if str(b["nr"]).isdigit() else None
+        if c and b["destinatie"] in DEST and (code := _dest(ro(c["destinatie"]))) and code != b["destinatie"]:
+            add("atentie", f"C{b['nr']}: destinația din cartea funciară", f"E înscrisă la {code} („{ro(c['destinatie'])}”), iar în CP e {b['destinatie']} ({DEST[b['destinatie']]}).")
     s = (new["imobil"][0].get("suprafata") or {})
     if s.get("mp") and round(s["mp"]) != round(d["mp"]):
         add("grav", "Suprafața din cartea funciară", f"După recepție e {mp1(s['mp'])} mp, iar în plan {round(d['mp'])} mp.")
@@ -762,11 +945,11 @@ def raport(d: dict, res: list) -> bytes:
 def archive(d: dict, res: list) -> bytes:
     f = io.BytesIO()
     with zipfile.ZipFile(f, "w", zipfile.ZIP_DEFLATED) as z:
-        z.writestr("Memoriu Tehnic.docx", memoriu(d))
-        z.writestr("Inventare si calcul analitic.docx", inventare(d))
+        z.writestr("Documente/Memoriu Tehnic [Ordin 600].docx", memoriu(d))
+        z.writestr("Documente/Inventare si calcul analitic.docx", inventare(d))
         for k, n in (("gps", "GPS"), ("ts", "TS")):
             if d[k]:
-                z.writestr(f"Carnet de masuratori {n}.docx", carnet(d, k))
+                z.writestr(f"Documente/Carnet de masuratori {n}.docx", carnet(d, k))
         z.writestr("Raport de verificare (intern).docx", raport(d, res))
     return f.getvalue()
 
@@ -775,7 +958,7 @@ if __name__ == "__main__":                                       # proces separa
     import json
     import sys
     try:
-        res = read(Path(sys.argv[1]), sys.argv[2])
+        res = read(Path(sys.argv[1]), sys.argv[2], sys.argv[3] if len(sys.argv) > 3 else "")
     except (ActError, extras.ExtrasError, geodata.GeoError, cad.CadError) as e:
         res = {"error": str(e)}
     sys.stdout.reconfigure(encoding="utf-8")

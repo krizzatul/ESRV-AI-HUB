@@ -2,32 +2,70 @@
 // Fișierele citite stau doar în pagină. În browser se țin minte numai datele firmei (aparate, executant), nu ale lucrării.
 const U = { files: [], busy: 0, p: null, touched: new Set() };
 const ACT_KEEP = ["aparat_gps", "aparat_ts", "aparat_disto", "corectii", "executant", "autorizatie", "scara"];
-const ACT_KIND = { extras: "extras CF", plan: "plan", cp: "CP", gps: "carnet GPS", ts: "carnet stație totală", puncte: "puncte" };
+const ACT_KIND = { extras: "extras CF", dupa: "extras de după avizare", plan: "plan pentru OCPI", eterra: "plan pentru eTerra", pad: "PAD", cp: "CP", gps: "carnet GPS", ts: "carnet stație totală", puncte: "puncte", atasamente: "atașamentele depuse", eroare: "necitit" };
 const actKept = () => { try { return JSON.parse(localStorage.getItem("hub.actualizare") || "{}"); } catch { return {}; } };
 
+async function actSend(url, file) {
+  const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/octet-stream", "x-hub-request": "1" }, body: file });
+  if (r.status === 401) { location.href = "/login"; throw new Error("Sesiunea a expirat."); }
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(d.detail || `Eroare ${r.status}`);
+  return d;
+}
+function actAdd(d) {
+  if (d.tip === "gol") return;
+  const one = ["plan", "cp", "gps", "ts", "atasamente", "dosar"].includes(d.tip);              // cel nou îl înlocuiește pe cel vechi de același fel
+  U.files = U.files.filter((x) => (one ? x.tip !== d.tip || (x.rol || "plan") !== (d.rol || "plan") : !(x.tip === d.tip && (x.nume === d.nume || (d.tip === "extras" && x.cerere === d.cerere)))));
+  U.files.push(d);
+}
+const actTime = (f) => { const d = new Date(f.lastModified - new Date(f.lastModified).getTimezoneOffset() * 60000); return d.toISOString().slice(0, 16).replace("T", " "); };
+async function actFolder(l) {                                              // [{path, file}]: se trimite cuprinsul, apoi doar fișierele alese
+  U.busy++; actFiles();
+  try {
+    const r = await post("/api/actualizare/alege", { lista: l.map((x) => ({ path: x.path, size: x.file.size, data: actTime(x.file) })) });
+    U.files = []; U.p = null; U.touched.clear();                           // alt folder înseamnă altă lucrare
+    $("#actForm").innerHTML = $("#actOut").innerHTML = "";
+    U.files.push({ tip: "dosar", nume: "folderul lucrării", lista: r.lista });
+    const at = new Map(l.map((x) => [x.path.replace(/^\/+/, ""), x.file]));
+    U.busy += r.alese.length;
+    for (const c of r.alese) {
+      const f = at.get(c.path);
+      try { if (f) actAdd(await actSend(`/api/actualizare/fisier?name=${encodeURIComponent(f.name)}&rol=${c.rol}`, f)); } catch (e) { toast(`${f.name}: ${e.message}`, true); }
+      U.busy--; actFiles();
+    }
+  } catch (e) { toast(e.message, true); }
+  U.busy--; actFiles();
+  await actPropose();
+}
 async function actRead(list) {
   const files = [...list];
   U.busy += files.length; actFiles();
   for (const f of files) {
     try {
-      const r = await fetch("/api/actualizare/fisier?name=" + encodeURIComponent(f.name), { method: "POST", headers: { "Content-Type": "application/octet-stream", "x-hub-request": "1" }, body: f });
-      if (r.status === 401) { location.href = "/login"; return; }
-      const d = await r.json().catch(() => ({}));
-      if (!r.ok) throw new Error(d.detail || `Eroare ${r.status}`);
-      const one = ["plan", "cp", "gps", "ts"].includes(d.tip);              // un singur plan, CP și carnet: cel nou îl înlocuiește pe cel vechi
-      U.files = U.files.filter((x) => (one ? x.tip !== d.tip : !(x.tip === d.tip && (x.nume === d.nume || (d.tip === "extras" && x.cerere === d.cerere)))));
-      U.files.push(d);
+      if (/\.(zip|rar)$/i.test(f.name)) {
+        const d = await actSend("/api/actualizare/arhiva?name=" + encodeURIComponent(f.name), f);
+        U.p = null; U.touched.clear(); U.files = d.fisiere; $("#actForm").innerHTML = $("#actOut").innerHTML = "";
+      } else actAdd(await actSend("/api/actualizare/fisier?name=" + encodeURIComponent(f.name), f));
     } catch (e) { toast(`${f.name}: ${e.message}`, true); }
     U.busy--; actFiles();
   }
   await actPropose();
 }
+async function actWalk(entry, path, out) {                                 // un folder tras cu mouse-ul
+  if (entry.isFile) { out.push({ path: path + entry.name, file: await new Promise((ok, no) => entry.file(ok, no)) }); return; }
+  const rd = entry.createReader();
+  for (;;) {
+    const l = await new Promise((ok, no) => rd.readEntries(ok, no));
+    if (!l.length || out.length > 5000) return;
+    for (const e of l) await actWalk(e, path + entry.name + "/", out);
+  }
+}
 function actFiles() {
-  $("#actFiles").innerHTML = (U.files.length ? `<div class="chips2">${U.files.map((f, i) => `<span class="pill">${esc(ACT_KIND[f.tip])}: ${esc(f.nume)} <button data-rm="${i}" title="Scoate" aria-label="Scoate ${esc(f.nume)}">✕</button></span>`).join("")}</div>` : "")
+  $("#actFiles").innerHTML = (U.files.length ? `<div class="chips2">${U.files.map((f, i) => f.tip === "dosar" ? "" : `<span class="pill">${esc(ACT_KIND[f.tip === "plan" || f.rol === "dupa" ? f.rol || "plan" : f.tip] || f.tip)}: ${esc(f.nume)} <button data-rm="${i}" title="Scoate" aria-label="Scoate ${esc(f.nume)}">✕</button></span>`).join("")}</div>` : "")
     + (U.busy ? `<p class="muted">Se citesc fișierele… (${U.busy})</p>` : "");
 }
 async function actPropose() {
-  if (!U.files.length) { U.p = null; U.touched.clear(); $("#actForm").innerHTML = $("#actOut").innerHTML = ""; return; }
+  if (!U.files.some((f) => f.tip !== "dosar" && f.tip !== "eroare")) { U.p = null; U.touched.clear(); $("#actForm").innerHTML = $("#actOut").innerHTML = ""; return; }
   const old = U.p ? actData() : null;
   let p;
   try { p = await post("/api/actualizare/propune", { fisiere: U.files }); } catch (e) { return toast(e.message, true); }
@@ -120,12 +158,18 @@ async function actZip() {
   } catch (e) { toast(e.message, true); }
   b.disabled = false;
 }
+$("#actDir").addEventListener("click", () => $("#actDirIn").click());
+$("#actDirIn").addEventListener("change", (e) => { const l = [...e.target.files].map((f) => ({ path: f.webkitRelativePath || f.name, file: f })); e.target.value = ""; if (l.length) actFolder(l); });
 $("#actPick").addEventListener("click", () => $("#actFile").click());
 $("#actFile").addEventListener("change", (e) => { const l = [...e.target.files]; e.target.value = ""; if (l.length) actRead(l); });
 for (const ev of ["dragover", "dragleave", "drop"]) $("#actDrop").addEventListener(ev, (e) => {
   e.preventDefault(); e.stopPropagation();
   $("#actDrop").classList.toggle("over", ev === "dragover");
-  if (ev === "drop" && e.dataTransfer.files.length) actRead(e.dataTransfer.files);
+  if (ev !== "drop" || !e.dataTransfer.files.length) return;
+  const files = [...e.dataTransfer.files], dirs = [...e.dataTransfer.items].map((i) => i.webkitGetAsEntry?.()).filter((x) => x?.isDirectory);
+  if (!dirs.length) return actRead(files);
+  const out = [];
+  (async () => { for (const d of dirs) await actWalk(d, "", out); await actFolder(out); })().catch(() => toast("Folderul nu a putut fi citit.", true));
 });
 $("#actFiles").addEventListener("click", (e) => { const i = e.target.dataset.rm; if (i === undefined) return; U.files.splice(+i, 1); actFiles(); actPropose(); });
 $("#actForm").addEventListener("click", (e) => {

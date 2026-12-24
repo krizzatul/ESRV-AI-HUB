@@ -311,6 +311,25 @@ def _suggest(files: list):
             seen.add(name)
 
 
+def workdir() -> Path:
+    to = _inbox() / f"arh_{docs._new_id()}"                       # același prefix: dacă Hub-ul se oprește la mijloc, îl șterge curățenia din check()
+    to.mkdir(parents=True)
+    return to
+
+
+def unpack(src: Path, to: Path, name: str) -> tuple:
+    """(fișierele desfăcute în `to`, {cale: „AAAA-LL-ZZ OO:MM”}). RAR nu dă datele."""
+    ext = src.suffix.lower()
+    with open(src, "rb") as f:
+        if not f.read(8).startswith(_MAGIC[ext]):
+            raise DocError(f"„{name}” nu e o arhivă {ext[1:].upper()} sau e stricată.")
+    files, dates = (_zip if ext == ".zip" else _rar)(src, to), {}
+    if ext == ".zip":
+        with zipfile.ZipFile(src) as z:
+            dates = {_zip_name(i): "{:04d}-{:02d}-{:02d} {:02d}:{:02d}".format(*i.date_time[:5]) for i in z.infolist()}
+    return files, dates
+
+
 def open_(user: str, name: str, ext: str, tmp: Path) -> dict:
     with open(tmp, "rb") as f:
         if not f.read(8).startswith(_MAGIC[ext]):
