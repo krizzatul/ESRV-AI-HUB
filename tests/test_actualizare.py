@@ -498,3 +498,43 @@ def test_executantul_e_completat_din_start(files):
     assert "PFA" not in body(act.cerere(d)) and name.removeprefix("PFA ").upper() in body(act.cerere(d))
     t = body(act.declaratie(d))
     assert "PFA" not in t and f"seria {seria} nr. {nr})" in t
+
+
+def test_aparatura_dupa_foldere(tmp_path, files):
+    """GPS dacă există Masuratori/GPS, stația totală dacă există Masuratori/TS, distomatul doar cu relevee atașate."""
+    gps, ts, disto = "sistemul GPS South G1 cu SN", "stație totală South N6+", "Leica Disto D2"
+
+    def memo(got, **k):
+        return body(act.memoriu(act.build(got, form(got, **k))))
+
+    def tree(*names):
+        return {"tip": "dosar", "nume": "x", "lista": act.tree([{"path": "L/" + n} for n in names])}
+    plain = [f for f in files if f["tip"] not in ("gps", "ts")]
+    m = memo(files)
+    assert gps in m and ts in m and disto not in m
+    m = memo([*plain, tree("Masuratori/GPS/P.jat")])
+    assert gps in m and "ROMPOS" in m and ts not in m and "Carnet măsurători GPS" not in m
+    m = memo([*plain, tree("Măsurători/TS/P.DAT")])
+    assert ts in m and gps not in m and "ROMPOS" not in m
+    got = [*files, tree("CP/a.cpxml", "Dosar/Releveu C3.pdf")]
+    assert act.propose(got)["releveu"] is True and disto in memo(got)
+    assert act.propose([*files, tree("CP/a.cpxml", "Dosar/PAD.pdf")])["releveu"] is False
+    assert "Masuratori/TS" in {x["titlu"] for x in act.check(act.build([*plain, tree("Masuratori/TS/P.DAT")], form(plain)))}
+
+
+def test_corectiile_din_rw5(tmp_path, files):
+    raw = RW5.format(n=N0 - 5, e=E0 - 5)
+    assert "RTK Method" not in raw
+    assert next(f for f in files if f["tip"] == "gps")["retea"] == [] and "Corecțiile RTK" in results(files)
+    (tmp_path / "r.rw5").write_text(raw + "--RTK Method: RTCM V3.0, Device: Internal GSM, Network: NTRIP Nearest_4G\n" * 2, encoding="utf-8")
+    got = [f for f in files if f["tip"] != "gps"] + [act.read(tmp_path / "r.rw5", "r.rw5")]
+    text = "utilizând serviciul de poziționare în timp real ROMPOS, având corecții de la stația permanentă virtuală NTRIP Nearest_4G"
+    assert act.propose(got)["corectii"] == text and f"prin metoda RTK, {text}." in body(act.memoriu(act.build(got, form(got))))
+    assert "Corecțiile RTK" not in results(got)
+
+
+def test_seria_scurtata_in_carnet_nu_e_nepotrivire(files):
+    gps = next(f for f in files if f["tip"] == "gps")
+    assert "Alt GPS decât cel obișnuit" in results(files)             # carnetul de probă are seria TEST
+    gps["sn"] = act.APARATE["aparat_gps"].split("SN: ")[1].split(",")[0][:-3]
+    assert "Alt GPS decât cel obișnuit" not in results(files)
