@@ -1,5 +1,10 @@
 # Noutăți eSurvey AI Hub
 
+## 0.13.2 — aparatura în memoriu
+- GPS-ul, stația totală și distomatul sunt completate din start, cu serie și precizie. GPS-ul se trece în memoriu dacă lucrarea are folderul `Masuratori/GPS`, stația totală dacă are `Masuratori/TS`, iar distomatul dacă se atașează relevee.
+- Sistemul de poziționare este ROMPOS, iar corecțiile se citesc din fișierul .rw5 (rândul „RTK Method … Network”).
+- Dacă GPS-ul din carnet are altă serie decât cea din memoriu, apare la verificare.
+
 ## 0.13.1 — actualizări cu acte, adresă și categorie de folosință
 - La construcțiile **cu acte**, scopul lucrării devine „înscrierea corpului de construcție”, iar mențiunile din PAD (anul edificării, certificatul energetic) ajung în memoriu.
 - Construcțiile **fără acte** nu mai cer bifele „înscriere construcții” și „extindere / radiere construcții”: sunt doar figurate pe PAD și introduse grafic în eTerra. După avizare se verifică dacă cele vechi apar barate în extras.

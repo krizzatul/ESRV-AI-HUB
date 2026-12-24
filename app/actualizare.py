@@ -22,6 +22,11 @@ EXECUTANT = {"executant": "PFA Ionescu Gabriel Mihai", "autorizatie": "RO-B-F 21
 ROLES = {"", "extras", "dupa", "plan", "eterra", "pad", "cp", "gps", "ts", "atasamente", "padpdf", "cereri"}
 LUNI = "ianuarie februarie martie aprilie mai iunie iulie august septembrie octombrie noiembrie decembrie".split()
 DEST = {"CL": "construcție locuință", "CAS": "construcție administrativă și social-culturală", "CIE": "construcție industrială și edilitară", "CA": "construcție anexă"}
+# aparatura firmei, aceeași la toate lucrările; fiecare aparat se trece în memoriu doar dacă a fost folosit (vezi _used)
+APARATE = {"aparat_gps": "sistemul GPS South G1 cu SN: SG1397126313416EDN, care asigură o precizie de ± 20 mm + 1 ppm RMS",
+           "aparat_ts": "stație totală South N6+ cu SN: S160260, care asigură o precizie de măsurare a distanțelor de ±2 mm + 2 ppm * D și o precizie unghiulară de 2’’",
+           "aparat_disto": "distomat electronic Leica Disto D2, care asigură o precizie de măsurare a distanțelor de ±1.5 mm / 100 m"}
+POZITIONARE = "utilizând serviciul de poziționare în timp real ROMPOS"
 COLT, STATIE = 0.05, 0.02            # peste atâția metri, un colț „nu e măsurat”, respectiv două determinări ale stației „nu se potrivesc”
 CATEG = {"A": "arabil", "CC": "curti constructii", "V": "vie", "VN": "vie", "VH": "vie", "L": "livada", "P": "pasune", "F": "faneata", "DR": "drum", "N": "neproductiv", "PD": "padure", "HR": "ape curgatoare", "HB": "ape statatoare"}
 
@@ -124,7 +129,9 @@ def _gps(path: Path) -> dict:
             pts.append({"n": n, "x": p["x"], "y": p["y"], "z": p.get("z"), "cod": p.get("code", ""), "fix": p["s"].get("STATUS", "FIXED") == "FIXED" and (not fx or fx[0] == fx[1])})
     head = "\n".join(d["head"])
     job, day, eq = re.search(r"Lucrarea ([^,\n]+)", head), re.search(r"data din aparat (\d\d\.\d\d\.\d{4})", head), re.search(r"Equipment:\s*([^,]+),\s*([^,]+),\s*SN:\s*([^,\s]+)", head)
-    return {"tip": "gps", "job": job[1].strip() if job else "", "data": day[1] if day else "", "aparat": f"{eq[1].strip()} {eq[2].strip()}" if eq else "", "sn": eq[3] if eq else "",
+    # „--RTK Method: RTCM V3.0, Device: Internal GSM, Network: NTRIP Nearest_4G”; poate apărea de mai multe ori
+    net = list(dict.fromkeys(x.strip() for x in re.findall(r"RTK Method:[^\n]*?Network:\s*([^,\n]+)", _raw(path)) if x.strip()))
+    return {"tip": "gps", "retea": net[:5], "job": job[1].strip() if job else "", "data": day[1] if day else "", "aparat": f"{eq[1].strip()} {eq[2].strip()}" if eq else "", "sn": eq[3] if eq else "",
             "metri": d["metres"], "puncte": pts[:MAX_POINTS], "linii": [x.rstrip() for x in _raw(path).splitlines() if x.strip()]}
 
 
@@ -433,6 +440,14 @@ def _who(p: dict) -> dict:
     return {f"c_{k}": p.get(k, "") for k in WHO}
 
 
+def _used(d: dict) -> dict:
+    """Ce aparate s-au folosit: folderele GPS și TS din Masuratori, respectiv releveele atașate. Fără folder, hotărăsc fișierele încărcate."""
+    rel = [_key(str(i.get("rel", ""))) for i in d["lista"]]
+    pad = d["padpdf"] or {}
+    return {"are_gps": bool(d["gps"]) or any(x.startswith("masuratori/gps/") for x in rel), "are_ts": bool(d["ts"]) or any(x.startswith("masuratori/ts/") for x in rel),
+            "relevee": bool(pad.get("releveu")) or any(re.match(r"(planuri|dosar)/(?!semnate/).*relev", x) for x in rel)}
+
+
 def propose(files: list) -> dict:
     """Ce se poate completa singur; omul corectează în pagină."""
     d = _pick(files)
@@ -498,8 +513,8 @@ def propose(files: list) -> dict:
     return {"adresa": adr, "ie": (ex or {}).get("cf", "") or ((cp or {}).get("terenuri") or [{}])[0].get("cad", ""), "proprietari": ", ".join(dict.fromkeys(ro(q["nume"]) for e in (extras.owners(ex) if ex else []) for q in e["persoane"])),
             "mp_acte": _legal(ex), "acte": "\n".join(acts), "persoane": people, "ocpi": ro((ex or {}).get("ocpi", "")), "bcpi": ro((ex or {}).get("birou", "")), **_who(people[0] if people else {}), "vechi": old, "contururi": outlines, "constructii": blds, "vecini": {k: ", ".join(v) for k, v in near.items()},
             "rol": d["plan"].get("rol", "") if plan else "", "job_gps": (gps or {}).get("job", ""), "job_ts": (ts or {}).get("job", ""), "data_gps": when_gps, "data_ts": (ts or {}).get("data", ""),
-            "aparat_gps": f"sistemul GPS {gps['aparat']} cu SN: {gps['sn']}" if gps and gps["aparat"] else "", "statii": _stations(ts), "fisiere": {k: d[k]["nume"] if d[k] else "" for k in ("ex", "dupa", "plan", "cp", "ts", "gps")},
-            "puncte": len(d["puncte"]), "scara": (d["padpdf"] or {}).get("scara") or "200", "releveu": bool((d["padpdf"] or {}).get("releveu")), **EXECUTANT, "imprejmuire": fence.rstrip(".") if re.match(r"(ne)?împrejmuit", fence) else "", "op": [OPS[-1]], "tip": "Documentație cadastrală de actualizare informații tehnice", "data": f"{date.today():%d.%m.%Y}"}
+            **APARATE, **(use := _used(d)), "corectii": POZITIONARE + (f", având corecții de la stația permanentă virtuală {' și '.join(gps['retea'])}" if gps and gps.get("retea") else ""), "statii": _stations(ts), "fisiere": {k: d[k]["nume"] if d[k] else "" for k in ("ex", "dupa", "plan", "cp", "ts", "gps")},
+            "puncte": len(d["puncte"]), "scara": (d["padpdf"] or {}).get("scara") or "200", "releveu": use["relevee"], **EXECUTANT, "imprejmuire": fence.rstrip(".") if re.match(r"(ne)?împrejmuit", fence) else "", "op": [OPS[-1]], "tip": "Documentație cadastrală de actualizare informații tehnice", "data": f"{date.today():%d.%m.%Y}"}
 
 
 def _dia(s: str) -> str:
@@ -568,7 +583,7 @@ def build(files: list, form: dict) -> dict:
         if n in ex:
             old.append({"nr": n, "mp": ex[n]["mp"], "act": o.get("act") if o.get("act") in ("radiere", "ramane", "modificare") else "", "acte": "fara" not in ro(ex[n]["situatie"]).lower().replace("ă", "a")})
     v = form.get("vecini") if isinstance(form.get("vecini"), dict) else {}
-    return {**d, "teren": land, "mp": abs(topo.area(land)), "arce": outlines[lands[0]].get("arce"), "constructii": blds, "vechi": old, "mp_acte": number(form.get("mp_acte")),
+    return {**d, **_used(d), "teren": land, "mp": abs(topo.area(land)), "arce": outlines[lands[0]].get("arce"), "constructii": blds, "vechi": old, "mp_acte": number(form.get("mp_acte")),
             "vecini": {k: ro(str(v.get(k) or ""))[:300] for k in "NSEV"}, "verificat": form.get("verificat") is True, "prezenta": form.get("prezenta") is True, "releveu": form.get("releveu") is True, "interior": form.get("interior") is True, "anexe": form.get("anexe") is True,
             **{k: s(k) for k in ("tip", "adresa", "ie", "imprejmuire", "job_gps", "job_ts", "data_gps", "data_ts", "aparat_gps", "aparat_ts", "aparat_disto", "corectii", "scara", "data", "executant", "autorizatie", "categorie", "ocpi", "bcpi", "contract", "data_contract",
                               "comunicare", "plata", "suma", "cod", "notarea", "radierea", *(f"c_{x}" for x in WHO))},
@@ -732,7 +747,7 @@ def check(d: dict) -> list:
         _after(d, add)
     # --- ce mai trebuie completat
     miss = [n for n, v in (("vecinătățile", all(d["vecini"].values())), ("împrejmuirea", d["imprejmuire"]), ("proprietarii", d["proprietari"]), ("adresa", d["adresa"]), ("executantul", d["executant"]), ("autorizația", d["autorizatie"]),
-                         ("GPS-ul", d["aparat_gps"] or not d["gps"]), ("corecțiile RTK", d["corectii"] or not d["gps"]), ("stația totală", d["aparat_ts"] or not d["ts"]),
+                         ("GPS-ul", d["aparat_gps"] or not d["are_gps"]), ("corecțiile RTK", d["corectii"] or not d["are_gps"]), ("stația totală", d["aparat_ts"] or not d["are_ts"]),
                          ("distomatul", d["aparat_disto"] or not (d["releveu"] or d["interior"]))) if not v]
     if miss:
         add("atentie", "De completat în memoriu", "Lipsesc: " + ", ".join(miss) + ". În document apar ca loc de completat.")
@@ -781,13 +796,18 @@ def _acts(d: dict, add) -> None:
 
 def _field(d: dict, add) -> None:
     ts, gps = d["ts"], d["gps"]
+    for on, f, folder, need in ((d["are_gps"], gps, "GPS", "fișierul .rw5"), (d["are_ts"], ts, "TS", "exportul _600.TXT")):
+        if on and not f:
+            add("atentie", f"Masuratori/{folder}", f"Folderul există, dar {need} lipsește sau nu s-a citit. Aparatul e trecut în memoriu, însă fără carnet și fără puncte.")
+    if gps and not gps.get("retea"):
+        add("atentie", "Corecțiile RTK", "Fișierul .rw5 nu are rândul „RTK Method … Network”, deci nu se știe de unde au venit corecțiile. Completează în pagină.")
     if gps:
         if not gps["metri"]:
             add("grav", "Unitățile din carnetul GPS", "Fișierul e în picioare, nu în metri.")
         if bad := [p["n"] for p in gps["puncte"] if not p["fix"]]:
             add("grav", "Puncte GPS fără soluție fixă", ", ".join(bad))
-        if gps["sn"] and d["aparat_gps"] and (m := re.search(r"SN:?\s*([A-Z0-9]+)", d["aparat_gps"], re.I)) and m[1].upper() != gps["sn"].upper():
-            add("atentie", "Seria GPS-ului", f"În memoriu e {m[1]}, iar în carnet {gps['sn']}.")
+        if gps["sn"] and d["aparat_gps"] and (m := re.search(r"SN:?\s*([A-Z0-9]+)", d["aparat_gps"], re.I)) and not m[1].upper().startswith(gps["sn"].upper()):      # carnetul scurtează seria
+            add("atentie", "Alt GPS decât cel obișnuit", f"În memoriu e seria {m[1]}, iar în carnet {gps['aparat']}, seria {gps['sn']}. Dacă ai măsurat cu alt aparat, schimbă-l în pagină.")
     if ts:
         by, worst, n = {p["n"]: p for p in ts["puncte"]}, (0.0, ""), 0
         for v in ts["vize"]:
@@ -1068,12 +1088,12 @@ def memoriu(d: dict) -> bytes:
     else:
         w.p("Pe teren nu există construcții.", **body)
     h("Operațiuni de specialitate realizate:")
-    tools = [(d[k], what) for k, what, on in (("aparat_gps", "GPS-ul", d["gps"]), ("aparat_ts", "stația totală", d["ts"]), ("aparat_disto", "distomatul", d["releveu"] or d["interior"])) if on]
+    tools = [(d[k], what) for k, what, on in (("aparat_gps", "GPS-ul", d["are_gps"]), ("aparat_ts", "stația totală", d["are_ts"]), ("aparat_disto", "distomatul", d["releveu"] or d["interior"])) if on]
     w.p("Pentru întocmirea planului de amplasament și delimitare" + (" și a planurilor releveu" if d["releveu"] or d["interior"] else "") + " s-au executat măsurători topografice cu următoarea aparatură:", keep=True, **body)
     for i, (x, what) in enumerate(tools or [("", "aparatura")], 1):
         li(_or(x.rstrip(";. "), what), "." if i >= len(tools) else ";")
     jobs = [f"nume JOB {k}: „{n_}”" + (f" din {t}" if t else "") for k, n_, t in (("GPS", d["job_gps"], d["data_gps"]), ("stație totală", d["job_ts"], d["data_ts"])) if n_]
-    if d["gps"]:
+    if d["are_gps"]:
         w.p("Determinările cinematice s-au realizat prin metoda RTK, ", _or(d["corectii"].rstrip(". "), "serviciul de poziționare folosit"), ".", before=6, **body)
     if jobs:
         w.p((", ".join(jobs) + ".")[0].upper() + (", ".join(jobs) + ".")[1:], **body)
