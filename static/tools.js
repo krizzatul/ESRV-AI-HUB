@@ -116,7 +116,7 @@ document.addEventListener("click", (e) => {
 $("#calcView .tabs2").addEventListener("click", (e) => {
   const t = e.target.dataset.tool; if (!t) return;
   document.querySelectorAll("[data-tool]").forEach((b) => b.classList.toggle("on", b.dataset.tool === t));
-  $("#toolCalc").hidden = t !== "calc"; $("#toolCf").hidden = t !== "cf";
+  $("#toolCalc").hidden = t !== "calc"; $("#toolCf").hidden = t !== "cf"; $("#toolAct").hidden = t !== "act";
 });
 
 // ------------------------------------------------------------ extrase de carte funciară

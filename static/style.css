@@ -369,3 +369,17 @@ button.link { border: 0; background: none; color: var(--brand); padding: 4px; }
 .arch span { flex: 1; overflow-wrap: anywhere; }
 .arch small { color: var(--muted); text-align: right; }
 .arch .off { color: var(--muted); cursor: default; }
+.act h3 { font-size: 15px; margin: 22px 0 8px; }
+.act .chips2 { display: flex; flex-wrap: wrap; gap: 6px; margin: 12px 0; }
+.act .chips2 .pill { display: inline-flex; align-items: center; gap: 6px; }
+.act .chips2 button { border: 0; background: none; padding: 0 2px; font-size: 12px; cursor: pointer; }
+.act .agrid { display: grid; grid-template-columns: 1fr 1fr; gap: 0 14px; }
+.act .agrid.four { grid-template-columns: repeat(4, 1fr); }
+.act .agrid > *, .act .form-row { min-width: 0; }
+.act .scroll { overflow-x: auto; }
+.act td input:not([type=checkbox]), .act td select { width: 100%; min-width: 64px; }
+.act td input[data-k=destinatie], .act td select { min-width: 190px; }
+.act .acts2 { display: flex; flex-wrap: wrap; gap: 8px; margin: 18px 0; }
+.act .notice ul { margin: 6px 0 0; padding-left: 18px; }
+.act .notice li { margin: 3px 0; overflow-wrap: anywhere; }
+@media (max-width: 900px) { .act .agrid, .act .agrid.four { grid-template-columns: 1fr; } }

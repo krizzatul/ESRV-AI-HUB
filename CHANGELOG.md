@@ -1,5 +1,12 @@
 # Noutăți eSurvey AI Hub
 
+## 0.13.0 — documentația de actualizare
+- În **Unelte** există tabul **Actualizare**. Încarci extrasul CF, planul (DXF sau DWG), CP-ul și carnetele GPS și de stație totală, iar Hub-ul completează singur ce găsește în ele: proprietarii, suprafețele, construcțiile, vecinătățile scrise în plan și ordinea stațiilor.
+- **Verificarea** compară fișierele între ele: planul cu CP-ul, construcțiile cu punctele măsurate, vizele recalculate, datele măsurătorilor, seria GPS-ului, construcțiile vechi care trebuie radiate. Dacă încarci și extrasul de după recepție, vezi ce nu a ajuns în cartea funciară.
+- **Descarcă piesele** face memoriul tehnic, inventarele, calculul analitic și carnetele în Word, plus un raport de verificare intern. Ce lipsește apare cu roșu în memoriu, ca loc de completat.
+- Cifrele le calculează programul, nu modelul AI. Fișierele lucrării nu se păstrează pe server.
+- Nu face încă: cererea, declarația, PAD-ul și CP-ul. Ștampila și semnătura le pui tu.
+
 ## 0.12.0 — arhive, CP și măsurători în chat
 - În meniul „+” există **Arhivă**; ZIP și RAR se pot și trage peste conversație. Hub-ul le desface pe server și îți arată cuprinsul pe dosare.
 - Dacă arhiva are mai multe fișiere decât încap într-o conversație (10), alegi ce se citește. Documentele și planurile sunt bifate din start; pozele și a doua variantă a aceluiași fișier (de ex. dosarul „Semnate”), nu.

@@ -6,6 +6,8 @@ locală a biroului, cu conturi proprii (parolă + 2FA), separate de conturile de
 
 import ipaddress
 import json
+import re
+import shutil
 import subprocess  # nosec B404
 import sys
 import tempfile
@@ -18,7 +20,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Redirect
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 
-from . import archive, attach, auth, backup, backuproutes, chats, docindex, docroutes, docs, docsearch, extras, jobs, ollama, sabloane, topo
+from . import actualizare, archive, attach, auth, backup, backuproutes, chats, docindex, docroutes, docs, docsearch, extras, jobs, ollama, sabloane, topo
 from .auth import (SESSION_COOKIE, audit, client_ip, external, get_session, require_admin, require_user)
 from .config import (BASE_DIR, CONFIG, CONFIG_FILE, DATA_DIR, DEFAULT_SYSTEM_PROMPT, STATIC_DIR, VERSION, load_config, read_json, resolve_path,
                      save_config)
@@ -69,7 +71,7 @@ async def security_headers(request: Request, call_next):
     if (no := refused(request)) is not None:
         return no
     limit = {docroutes.UPLOAD_PATH: docs.MAX_FILE, docroutes.ATTACH_PATH: attach.MAX_LIMIT,
-             docroutes.ARCHIVE_PATH: archive.MAX_FILE}.get(request.url.path, BODY_LIMIT)
+             docroutes.ARCHIVE_PATH: archive.MAX_FILE, ACT_PATH + "/fisier": ACT_FILE}.get(request.url.path, BODY_LIMIT)
     if request.method not in ("GET", "HEAD", "OPTIONS") and cl and cl.isdigit() and int(cl) > limit:
         resp = JSONResponse({"detail": f"Cererea depășește limita de {limit // _MB} MB."}, status_code=413)
     elif backup.gate["closed"] and request.url.path.startswith("/api/") and (request.method, request.url.path) not in OPEN_IN_RESTORE:
@@ -649,6 +651,80 @@ async def api_cf_xlsx(request: Request, s=Depends(require_user)):
     except (KeyError, TypeError, IndexError, AttributeError):
         _err(ValueError("Date incomplete."))
     return Response(b, media_type="application/octet-stream", headers={"Content-Disposition": 'attachment; filename="extrase CF.xlsx"'})
+
+
+# ============================ DOCUMENTAȚIE DE ACTUALIZARE ============================
+ACT_PATH = "/api/actualizare"
+ACT_FILE = 150 * _MB
+
+
+def _read_act(path: Path, name: str) -> dict:
+    try:
+        r = subprocess.run([sys.executable, "-m", "app.actualizare", str(path), name], cwd=BASE_DIR, capture_output=True, timeout=300,
+                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        return json.loads(r.stdout.decode("utf-8")) if r.returncode == 0 else {"error": "Fișierul nu a putut fi citit."}
+    except (subprocess.TimeoutExpired, ValueError):
+        return {"error": "Fișierul nu a putut fi citit."}
+
+
+@app.post(ACT_PATH + "/fisier")
+async def api_act_file(request: Request, name: str, s=Depends(require_user)):
+    """Un fișier al lucrării: se citește și se șterge. Datele rămân în pagina utilizatorului, nu pe server."""
+    name = re.sub(r"[\x00-\x1f]", " ", name)[-200:]
+    if Path(name).suffix.lower() not in actualizare.EXT:
+        _err(ValueError("Alege extrasul CF (PDF), planul (DXF sau DWG), CP-ul (.cpxml) sau măsurătorile (.rw5, .crd, .txt, .csv, .dat)."))
+    work, size = Path(tempfile.mkdtemp(dir=DATA_DIR, prefix="_act")), 0
+    try:
+        tmp = work / ("fisier" + Path(name).suffix.lower())
+        with open(tmp, "wb") as f:
+            async for part in request.stream():
+                size += len(part)
+                if size > ACT_FILE:
+                    _err(ValueError(f"Fișierul depășește {ACT_FILE // _MB} MB."), 413)
+                await run_in_threadpool(f.write, part)
+        r = await run_in_threadpool(_read_act, tmp, name)
+    finally:
+        await run_in_threadpool(shutil.rmtree, work, True)
+    if r.get("error"):
+        _err(ValueError(r["error"]))
+    return r
+
+
+async def _act(request: Request, work):
+    d = await _body(request)
+    files = d.get("fisiere")
+    if not isinstance(files, list) or not 1 <= len(files) <= 30:
+        _err(ValueError("Încarcă întâi fișierele lucrării."))
+    form = d.get("date") if isinstance(d.get("date"), dict) else {}
+    try:
+        return await run_in_threadpool(work, files, form)
+    except actualizare.ActError as e:
+        _err(e)
+    except (KeyError, TypeError, IndexError, AttributeError, ValueError, ArithmeticError):
+        _err(ValueError("Date incomplete."))
+
+
+@app.post(ACT_PATH + "/propune")
+async def api_act_propose(request: Request, s=Depends(require_user)):
+    return await _act(request, lambda files, _: actualizare.propose(files))
+
+
+@app.post(ACT_PATH + "/verifica")
+async def api_act_check(request: Request, s=Depends(require_user)):
+    def work(files, form):
+        d = actualizare.build(files, form)
+        return {"rezultate": actualizare.check(d), "scop": actualizare.scope(d), "bife": actualizare.ticks(d)}
+    return await _act(request, work)
+
+
+@app.post(ACT_PATH + "/zip")
+async def api_act_zip(request: Request, s=Depends(require_user)):
+    def work(files, form):
+        d = actualizare.build(files, form)
+        return d["ie"], actualizare.archive(d, actualizare.check(d))
+    ie, b = await _act(request, work)
+    audit(s["user"], "piese de actualizare", f"IE {ie}"[:60], s["ip_now"])
+    return Response(b, media_type="application/octet-stream", headers={"Content-Disposition": 'attachment; filename="actualizare.zip"'})
 
 
 @app.get("/api/templates")
