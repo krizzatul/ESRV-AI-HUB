@@ -125,7 +125,7 @@ def test_lucrare_fara_nepotriviri(files):
     grav = [k for k, v in r.items() if v["nivel"] == "grav"]
     assert grav == ["Puncte GPS fără soluție fixă"]                 # carnetul de probă are dinadins 290 din 300 de citiri fixe
     assert "2: numărul" in r["Același număr la puncte diferite"]["text"]                  # punctul 2 din GPS nu e colțul 2 al casei
-    assert [p["n"] for p in act._pick(files)["puncte"]].count("2") == 2
+    assert {"2", "GPS2"} <= {p["n"] for p in act._pick(files)["puncte"]}
     assert r["C3"]["nivel"] == r["Vizele recalculate"]["nivel"] == r["Terenul: CP la fel cu planul"]["nivel"] == "bine"
 
 

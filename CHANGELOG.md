@@ -8,6 +8,11 @@
 - La un CP deja făcut, Hub-ul compară localitatea și felul arterei cu adresa imobilului, inclusiv la fiecare construcție.
 - Verificarea spune dinainte ce ar semnala „Validare” din Generare CP: valoarea de impozitare lipsă, construcții în extravilan, diferența de suprafață peste 2% și 5%.
 - Datele persoanelor nu se păstrează în Hub.
+- Tabelele A și B, adresa și scara se citesc direct din planșa „PAD OCPI” a desenului. **Mențiunile construcțiilor se copiază întocmai** din tabelul B, iar „Fără acte” de acolo debifează „Cu acte”.
+- **Valoarea de impozitare** se scrie ca în certificatul fiscal și se rotunjește în sus. Suprafața din acte a construcției are câmp separat.
+- **Punctele GPS și ale stației totale**: la cel mult 5 cm în plan rămâne punctul stației, orice nume ar avea cel din GPS. Același nume la altă poziție devine GPS1, GPS2 și așa mai departe.
+- La clădirile mici, cu numărul scris lângă contur, numărul se dă celei mai apropiate, cu atenționare.
+- Layerele din DXF-uri au culorile și grosimile din șablonul eSurvey.
 - CP-ul se deschide și se validează în Generare CP înainte de depunere.
 
 ## 0.13.3 — construcții pe stratul greșit

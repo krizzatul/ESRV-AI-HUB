@@ -6,9 +6,10 @@ Aici doar se scrie fișierul; se deschide, se verifică și se salvează în pro
 import base64
 import gzip
 import io
+import math
 import re
 import unicodedata
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import ROUND_CEILING, ROUND_HALF_UP, Decimal, InvalidOperation
 from xml.sax.saxutils import escape
 
 VERSIUNE = "2.78.14.0"
@@ -27,6 +28,20 @@ def plain(s: str) -> str:
 
 def whole(v) -> str:
     return str(Decimal(str(round(float(v), 4))).quantize(Decimal(1), ROUND_HALF_UP))
+
+
+def tax(s: str) -> str:
+    """Valoarea din certificatul fiscal, rotunjită mereu în sus: „45.538,12” → „45539”."""
+    s = re.sub(r"(?i)[\s\u00a0]|lei|ron", "", str(s or ""))
+    if "," in s:
+        s = s.replace(".", "").replace(",", ".")
+    elif re.fullmatch(r"\d{1,3}(\.\d{3})+", s):                    # „45.538”: punctul desparte miile
+        s = s.replace(".", "")
+    try:
+        v = Decimal(s)
+    except InvalidOperation:
+        return ""
+    return str(v.to_integral_value(ROUND_CEILING)) if v.is_finite() and 0 < v < 10 ** 12 else ""
 
 
 def cnp_ok(s: str) -> bool:
@@ -116,7 +131,9 @@ def missing(d: dict) -> list:
 
 
 def note(b: dict) -> str:
-    """Mențiunea construcției, scrisă ca în PAD."""
+    """Mențiunea construcției: copiată întocmai din tabelul B al PAD-ului; fără PAD, alcătuită la fel."""
+    if b.get("nota"):
+        return b["nota"]
     s = f"{b['destinatie'][:1].upper()}{b['destinatie'][1:]} ({b['regim']}), supraf. constr. desf. = {b['desf']:.1f} mp".replace(".0 mp", " mp")
     s += f", {b['mentiuni']}" if b["mentiuni"] else ""
     return plain(s + "." + ("" if b["acte"] else " Fara acte."))
@@ -155,13 +172,13 @@ def cpxml(d: dict) -> bytes:
         address(i, d["sirsup"], d["siruta"], yes, s["tip"] if s["nume"] else "", s["nume"], s["nr"])
     for i, b in enumerate(blds, 1):
         row("Building", ("BUILDINGID", i), ("LANDID", 1), ("ADDRESSID", n + 1 + i), ("BUILDNO", b["nr"]), ("MEASUREDAREA", whole(b["mp"])), ("TOTALAREA", whole(b["mp"] if abs(b["desf"] - b["mp"]) < 0.051 else b["desf"])), ("BUILDINGDESTINATION", b["cod"]),
-            ("LEVELSNO", levels(b["regim"])), ("TAXVALUE", b["impozit"] or None), ("NOTES", note(b)), ("ISLEGAL", "true" if b["acte"] else "false"), ("LEGALAREA", whole(b["mp"]) if b["acte"] else None),
+            ("LEVELSNO", levels(b["regim"])), ("TAXVALUE", b["impozit"] or None), ("NOTES", note(b)), ("ISLEGAL", "true" if b["acte"] else "false"), ("LEGALAREA", whole(b["mp_acte"]) if b["acte"] and b["mp_acte"] else None),
             ("TOPONO", ""), ("IUWITHLANDBOOK", 0))
     for i, a in enumerate(map(deed, d["acte"]), 1):
         row("Deed", ("DEEDID", i), ("DEEDNUMBER", a["nr"]), ("DEEDDATE", a["data"] + "T00:00:00Z"), ("DEEDTYPE", a["tip"]), ("AUTHORITY", a["emitent"]), ("FILEID", 1))
     who = re.sub(r"^(pfa|ing|dr|teh|sing)\.?\s+", "", d["executant"], flags=re.I)
     row("FileDescription", ("FILENAME", filename(d)), ("FILEVERSION", VERSIUNE), ("OPERATIONTYPE", "UPDATE_DATA_LAND"), ("LICENSEDNAME", who), ("LICENSENUMBER", licence(d["autorizatie"])), ("FILEID", 1))
-    legal = sum(int(whole(b["mp"])) for b in blds if b["acte"])
+    legal = sum(int(whole(b["mp_acte"])) for b in blds if b["acte"] and b["mp_acte"])
     row("Land", ("LANDID", 1), ("PAPERCADNO", d["ie"]), ("PAPERLANDBOOKNO", d["ie"]), ("TOPONO", ""), ("ADDRESSID", n + 1), ("MEASUREDAREA", whole(d["mp"])), ("PARCELLEGALAREA", whole(d["mp_acte"])), ("ISNEW", "false"),
         ("FILEID", 1), ("BUILDINGLEGALAREA", legal or None))
     row("Parcel", ("PARCELID", 1), ("LANDID", 1), ("NUMBER", 1), ("MEASUREDAREA", whole(d["mp"])), ("USECATEGORY", d["cat"]), ("INTRAVILAN", yes), ("TITLENO", ""), ("LANDPLOTNO", ""), ("PARCELNO", ""),
@@ -182,13 +199,20 @@ def cpxml(d: dict) -> bytes:
 
 # ============================================================ DXF-urile
 STRAT_PUNCTE = "Statii si elemente noi"
+STRATURI = {"0": (7, 9), "Defpoints": (7, 9), "Imobil": (6, 30), "Cladiri": (3, 30), "Text": (7, 9), STRAT_PUNCTE: (1, 9)}      # culoarea și grosimea (sutimi de mm), ca în DXF-urile făcute de mână
+LAYOUT = "PAD OCPI"
 
 
 def _new():
     import ezdxf
     doc = ezdxf.new("R2004", units=6)
-    for n, c in (("Imobil", 1), ("Cladiri", 5)):
-        doc.layers.add(n, color=c)
+    for n, (color, weight) in STRATURI.items():
+        if n not in doc.layers:
+            if n in ("Text", STRAT_PUNCTE):
+                continue                                          # doar în DXF-ul pentru OCPI
+            doc.layers.add(n)
+        doc.layers.get(n).color, doc.layers.get(n).dxf.lineweight = color, weight
+    doc.layers.get("Defpoints").dxf.plot = 0
     return doc
 
 
@@ -209,16 +233,68 @@ def dxf_eterra(d: dict) -> bytes:
     return _bytes(doc)
 
 
+def _window(src):
+    """Funcția care spune dacă un punct din plan se vede în fereastra planșei „PAD OCPI”; None dacă planșa lipsește."""
+    names = [n for n in src.layout_names() if n != "Model" and "PAD" in n.upper()]
+    views = [v for n in sorted(names, key=lambda n: n != LAYOUT)[:1] for v in src.layouts.get(n).query("VIEWPORT") if v.dxf.id != 1 and v.dxf.height > 0]
+    if not views:
+        return None
+    v = max(views, key=lambda v: v.dxf.width * v.dxf.height)
+    t, c, h = v.dxf.view_target_point, v.dxf.view_center_point, v.dxf.view_height / 2
+    w, a = h * v.dxf.width / v.dxf.height, math.radians(v.dxf.view_twist_angle)
+
+    def seen(p) -> bool:
+        x, y = p.x - t.x, p.y - t.y
+        return abs(x * math.cos(a) - y * math.sin(a) - c.x) <= w and abs(x * math.sin(a) + y * math.cos(a) - c.y) <= h
+    land = [e for e in src.modelspace().query("LWPOLYLINE") if e.dxf.layer == "Imobil"]
+    from ezdxf.math import Vec2
+    return seen if any(seen(Vec2(q)) for e in land for q in e.get_points("xy")) else None
+
+
+def sheet(src) -> dict | None:
+    """Tabelele A și B, adresa și suprafețele scrise pe planșa „PAD OCPI”, citite direct din desen."""
+    name = next((n for n in sorted(src.layout_names(), key=lambda n: n != LAYOUT) if n != "Model" and "PAD" in n.upper()), None)
+    if not name:
+        return None
+    items = []
+    for e in src.layouts.get(name).query("TEXT MTEXT"):
+        s = re.sub(r"\s+", " ", e.plain_text()).strip()
+        if s:
+            items.append((float(e.dxf.insert.x), float(e.dxf.insert.y), s))
+
+    def rows(first: str, head: str):
+        """Rândurile de sub antetul dat: ce e scris pe aceeași înălțime, de la stânga la dreapta."""
+        top = next(((x, y) for x, y, s in items if re.fullmatch(head, s, re.I)), None)
+        for x, y, s in sorted(items, key=lambda i: -i[1]):
+            if top and abs(x - top[0]) < 6 and y < top[1] and re.fullmatch(first, s):
+                yield [s, *(t for _, _, t in sorted(i for i in items if abs(i[1] - y) < 2 and i[0] > x + 1))]
+
+    def number(s):
+        return float(s.replace(",", ".")) if re.fullmatch(r"\d+(?:[.,]\d+)?", s) else None
+    b = [{"nr": int(r[0][1:]), "destinatie": r[1].upper(), "mp": number(r[2]), "note": " ".join(r[3:])[:1000]} for r in rows(r"C\d{1,3}", "Cod") if len(r) > 2 and number(r[2])]
+    a = [{"cat": r[1].upper(), "note": " ".join(r[3:])[:1000]} for r in rows(r"\d{1,2}", r"Nr\. ?parcela") if len(r) > 2 and number(r[2])]
+    text = " ".join(s for _, _, s in items)
+    place = next((s for _, _, s in items if re.match(r"Loc\. .+, .+", s)), "")
+
+    def said(rx):
+        return float(m[1].replace(",", ".")) if (m := re.search(rx + r"\s*=\s*(\d+(?:[.,]\d+)?)", text, re.I)) else None
+    scale = re.search(r"Scara\s*1\s*:\s*(\d+)", text, re.I)
+    return {"adresa": place[:200], "constructii": b, "teren": a, "scara": scale[1] if scale else "", "masurata": said("masurata a imobilului"), "acte": said("din acte a imobilului")}
+
+
 def extract(src) -> str:
     """Din PAD: punctele măsurate și textele planului, fără cartuș, tabele, cote, hașuri și caroiaj. DXF comprimat, ca text."""
     from ezdxf.addons.importer import Importer
     ms, doc = src.modelspace(), _new()
+    window = _window(src)
     lines = [e for e in ms.query("LINE") if e.dxf.layer == "Text"]              # chenarul tabelului de coordonate
     xs, ys = [v for e in lines for v in (e.dxf.start.x, e.dxf.end.x)], [v for e in lines for v in (e.dxf.start.y, e.dxf.end.y)]
 
     def in_table(p):
+        if window:                                                # se văd pe planșă doar textele planului, nu și tabelele de alături
+            return not window(p)
         return bool(xs) and min(xs) - 1 <= p.x <= max(xs) + 1 and min(ys) - 1 <= p.y <= max(ys) + 1
-    keep = [e for e in ms if e.dxf.layer == "Masuratori" and e.dxftype() in ("INSERT", "TEXT", "MTEXT", "LWPOLYLINE", "LINE", "POINT")]
+    keep = [e for e in ms if e.dxf.layer in ("Masuratori", STRAT_PUNCTE) and e.dxftype() in ("INSERT", "TEXT", "MTEXT", "LWPOLYLINE", "LINE", "POINT")]
     keep += [e for e in ms if e.dxf.layer == "Text" and (e.dxftype() in ("TEXT", "MTEXT") and not in_table(e.dxf.insert) or e.dxftype() in ("ELLIPSE", "CIRCLE") and not in_table(e.dxf.center))]
     if not keep:
         return ""
@@ -226,7 +302,10 @@ def extract(src) -> str:
     imp.import_entities(keep[:20000])
     imp.finalize()
     known = "Masuratori" in doc.layers
-    doc.layers.add(STRAT_PUNCTE, color=doc.layers.get("Masuratori").color if known else 7)
+    for n in ("Text", STRAT_PUNCTE):
+        if n not in doc.layers:
+            doc.layers.add(n)
+        doc.layers.get(n).color, doc.layers.get(n).dxf.lineweight = STRATURI[n]
     for e in doc.modelspace():
         if e.dxf.layer == "Masuratori":
             e.dxf.layer = STRAT_PUNCTE

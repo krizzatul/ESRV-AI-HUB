@@ -27,6 +27,7 @@ APARATE = {"aparat_gps": "sistemul GPS South G1 cu SN: SG1397126313416EDN, care 
            "aparat_ts": "stație totală South N6+ cu SN: S160260, care asigură o precizie de măsurare a distanțelor de ±2 mm + 2 ppm * D și o precizie unghiulară de 2’’",
            "aparat_disto": "distomat electronic Leica Disto D2, care asigură o precizie de măsurare a distanțelor de ±1.5 mm / 100 m"}
 POZITIONARE = "utilizând serviciul de poziționare în timp real ROMPOS"
+COMUN = 0.05                          # un punct GPS la cel mult atâția metri de unul din stația totală e același punct
 COLT, STATIE = 0.05, 0.02            # peste atâția metri, un colț „nu e măsurat”, respectiv două determinări ale stației „nu se potrivesc”
 CATEG = {"A": "arabil", "CC": "curti constructii", "V": "vie", "VN": "vie", "VH": "vie", "L": "livada", "P": "pasune", "F": "faneata", "DR": "drum", "N": "neproductiv", "PD": "padure", "HR": "ape curgatoare", "HB": "ape statatoare", "CF": "cai ferate"}
 
@@ -170,6 +171,21 @@ def _plan(path: Path) -> dict:
     out.sort(key=lambda c: -c["mp"])
     land = next((c for c in out if re.search(r"imobil|limita|teren|parcel", c["strat"], re.I)), None)
     return {"tip": "plan", "contururi": out, "texte": [t for t in texts if land and not re.search(r"inventar|coordonate|suprafat|suprafaț", t["t"], re.I) and _near(t, land["puncte"]) < 60 and re.search(r"\bIE\b|\bnr\.? ?cad|\bstr|drum|alee|canal|teren|domeniu|proprietat|\blot|cvartal|parcel", t["t"], re.I)][:60]}
+
+
+def _outside(outlines: list, src, tables: dict | None) -> None:
+    """La clădirile foarte mici numărul e scris lângă contur: se ia cel mai apropiat, dacă nu încape îndoială."""
+    free = [c for c in outlines if BUILD.search(c["strat"]) and not c["eticheta"]]
+    used, area = {c["eticheta"] for c in outlines}, {f"C{b['nr']}": b["mp"] for b in (tables or {}).get("constructii", [])}
+    for e in src.modelspace().query("TEXT MTEXT") if free else ():
+        t = ro(e.plain_text()).strip().upper()
+        if not re.fullmatch(r"C\d{1,3}", t) or t in used:
+            continue
+        q = {"x": float(e.dxf.insert.y), "y": float(e.dxf.insert.x)}
+        near = sorted(((_near(q, c["puncte"]), i) for i, c in enumerate(free) if not c["eticheta"] and (t not in area or abs(c["mp"] - area[t]) < 0.1)), key=lambda x: x[0])
+        if near and near[0][0] < 5 and (len(near) == 1 or near[1][0] > 2 * near[0][0] + 0.5):
+            free[near[0][1]].update({"eticheta": t, "alaturi": True})
+            used.add(t)
 
 
 def _inside(q: dict, p: list) -> bool:
@@ -368,9 +384,12 @@ def _read(path: Path, name: str, rol: str) -> dict:
             r = _plan(dxf)
             if rol == "pad":
                 try:
-                    r["ocpi"] = cpgen.extract(cad._open(dxf))     # pentru DXF-ul cerut de OCPI; DWG-ul nu se păstrează
+                    src = cad._open(dxf)
+                    r["tabele"] = cpgen.sheet(src)
+                    _outside(r["contururi"], src, r["tabele"])
+                    r["ocpi"] = cpgen.extract(src)                # pentru DXF-ul cerut de OCPI; DWG-ul nu se păstrează
                 except Exception:                                 # planul rămâne bun pentru verificări; lipsa DXF-ului apare la verificare
-                    r["ocpi"] = ""
+                    r.setdefault("ocpi", "")
     elif ext == ".crd":
         rows = [x.split(" | ") for x in geodata.crd(path)[0].splitlines()[2:]]
         r = {"tip": "puncte", "puncte": [{"n": q[0], "x": float(q[1]), "y": float(q[2]), "z": float(q[3]), "cod": q[4].strip("–")} for q in rows if len(q) == 5]}
@@ -403,21 +422,29 @@ def _pick(files: list) -> dict:
     late = [e for e in ex if e.get("rol") == "dupa"]
     first = [e for e in ex if e.get("rol") != "dupa"]
     plans = {p.get("rol") or "plan": p for p in reversed(by.get("plan", []))}
-    pts, clash, idle = {}, [], []
+    pts, clash, idle, fixed = {}, [], [], []
     seen = {p["n"] for f in by.get("ts", []) for p in f["puncte"]}
     for f in (*by.get("ts", []), *by.get("puncte", []), *by.get("gps", [])):
         for p in f["puncte"]:
             if f["tip"] == "gps" and seen and p["n"] not in seen and re.match(r"ST\b", p.get("cod") or "", re.I):
                 idle.append(p["n"])                               # stație GPS nefolosită aici: același fișier GPS servește des mai multe lucrări
                 continue
+            if f["tip"] == "gps" and fixed:                       # stația totală are întâietate: la cel mult 5 cm, orice nume ar avea, rămâne punctul ei; cota nu contează
+                if any(topo.dist(p, q) <= COMUN for q in fixed):
+                    continue
+                if any(p["n"] == q["n"] for q in fixed):
+                    clash.append(p["n"])
+                    p = {**p, "n": f"GPS{p['n']}"}
             q = pts.setdefault(p["n"], p)
             if topo.dist(p, q) > 0.5:                             # același număr dat la două puncte diferite: se păstrează amândouă
                 pts.setdefault((p["n"], round(p["x"], 1), round(p["y"], 1)), p)
                 clash.append(p["n"])
+        if f["tip"] != "gps":
+            fixed = list(pts.values())
     known = {s["n"] for f in by.get("ts", []) for s in f["statii"]} | {p["n"] for f in by.get("gps", []) for p in f["puncte"]}
     pts = sorted(pts.values(), key=lambda p: p["n"] not in known)       # stațiile întâi, restul în ordinea din carnet
     return {"ex": first[0] if first else None, "dupa": late[-1] if late else first[-1] if len(first) > 1 else None, "plan": plans.get("plan") or plans.get("pad") or plans.get("eterra"),
-            "planuri": plans, "atasamente": (by.get("atasamente") or [None])[0], "padpdf": (by.get("padpdf") or [None])[0], "cereri": (by.get("cereri") or [None])[0], "lista": (by.get("dosar") or [{}])[0].get("lista") or [], "erori": by.get("eroare", []), "cp": (by.get("cp") or [None])[0],
+            "planuri": plans, "tabele": (plans.get("pad") or {}).get("tabele") or (by.get("padpdf") or [None])[0] or {}, "atasamente": (by.get("atasamente") or [None])[0], "padpdf": (by.get("padpdf") or [None])[0], "cereri": (by.get("cereri") or [None])[0], "lista": (by.get("dosar") or [{}])[0].get("lista") or [], "erori": by.get("eroare", []), "cp": (by.get("cp") or [None])[0],
             "ts": (by.get("ts") or [None])[0], "gps": (by.get("gps") or [None])[0], "puncte": pts, "dublate": sorted(set(clash)), "nefolosite": idle}
 
 
@@ -475,7 +502,7 @@ def propose(files: list) -> dict:
         outlines = [{"strat": "CP", "eticheta": e, "puncte": p, "mp": abs(topo.area(p)), "arce": False, "rol": r}
                     for p, r, e in [(t["puncte"], "teren", ""), *((b["puncte"], "constructie", f"C{b['nr']}") for b in cp["constructii"])] if len(p) > 2]
     blds, nxt = [], max(used, default=0) + 1
-    drawn = {b["nr"]: b for b in (d["padpdf"] or {}).get("constructii", [])}
+    drawn = {b["nr"]: b for b in d["tabele"].get("constructii", [])}
     codes = {int(b["nr"]): b for b in (cp or {}).get("constructii", []) if str(b["nr"]).isdigit()}
     todo = [i for i, c in enumerate(outlines) if c["rol"] == "constructie"]
     todo.sort(key=lambda i: _no(outlines[i]["eticheta"]) or 999)
@@ -491,7 +518,7 @@ def propose(files: list) -> dict:
         said = re.match(r"(.+?)\s*\(([^)]+)\)", q.get("note", ""))         # „Constructie spatiu comercial (P), …” din PAD
         note = re.sub(r"(?i)\b(fara|cu) acte\.?", "", re.sub(r"(?i)^.*?desf\.?\s*=\s*[\d.,]+\s*mp[.,]?\s*", "", q.get("note") or b.get("note") or "")).strip(" .,;")
         blds.append({"nr": n, "contur": i, "mentiuni": _dia(note) if len(note) > 3 else "", "mp": round(c["mp"], 1), "destinatie": _dia(said[1]) if said else DEST.get(q.get("destinatie") or b.get("destinatie", ""), ""), "regim": said[2] if said else "P" if str(b.get("niveluri", "")) in ("", "1") else "",
-                     "desf": round(c["mp"], 1), "acte": bool(b["acte"]) if b else bool(q) and not re.search(r"(?i)\bfara acte", q["note"]),
+                     "desf": topo._num(m[1]) if (m := re.search(r"desf\.?\s*=\s*([\d.,]+)", q.get("note", ""))) else round(c["mp"], 1), "mp_acte": b.get("mp_acte") or "", "acte": bool(b["acte"]) if b else bool(q) and not re.search(r"(?i)\bfara acte", q["note"]),
                      "cod": q.get("destinatie") if q.get("destinatie") in DEST else b.get("destinatie", "") if b.get("destinatie") in DEST else "", "impozit": ((cp or {}).get("impozit") or {}).get(str(n), "")})
     land = next((c["puncte"] for c in outlines if c["rol"] == "teren"), None)
     near = {"N": [], "E": [], "S": [], "V": []}
@@ -513,9 +540,9 @@ def propose(files: list) -> dict:
     if t.get("strada_nume") and not _same_street(f"{t['strada_nume']} {t['strada_nr']}", (ex or {}).get("adresa", "")):      # adresa nouă, care se notează acum în cartea funciară
         kind = {"STR": "Str.", "BDUL": "Bd.", "SOS": "Șos."}.get(t["strada"].upper().rstrip("."), cpgen.ARTERE.get(t["strada"].upper(), t["strada"].capitalize()))
         adr = ", ".join([*re.findall(r"(?:UAT|Loc\.) [^,]+", adr), f"{kind} {ro(t['strada_nume'])}" + (f" Nr. {t['strada_nr']}" if t["strada_nr"] else "")])
-    if not cp and (new := (d["padpdf"] or {}).get("adresa")) and not _same_street(new.partition(", ")[2], adr):
+    if not cp and (new := d["tabele"].get("adresa")) and not _same_street(new.partition(", ")[2], adr):
         adr = ", ".join([*re.findall(r"UAT [^,]+", adr), new])
-    soil = ((d["padpdf"] or {}).get("teren") or [{}])[0]             # parcela din tabelul A al PAD-ului
+    soil = (d["tabele"].get("teren") or [{}])[0]             # parcela din tabelul A al PAD-ului
     fence = _dia(t.get("mentiuni", "") or soil.get("note", ""))
     ts, gps = d["ts"], d["gps"]
     a, b = _day((gps or {}).get("data", "")), _day((ts or {}).get("data", ""))
@@ -533,7 +560,7 @@ def propose(files: list) -> dict:
             "mp_acte": _legal(ex), "acte": "\n".join(acts), "persoane": people, "ocpi": ro((ex or {}).get("ocpi", "")), "bcpi": ro((ex or {}).get("birou", "")), **_who(people[0] if people else {}), "vechi": old, "contururi": outlines, "constructii": blds, "vecini": {k: ", ".join(v) for k, v in near.items()},
             "rol": d["plan"].get("rol", "") if plan else "", "job_gps": (gps or {}).get("job", ""), "job_ts": (ts or {}).get("job", ""), "data_gps": when_gps, "data_ts": (ts or {}).get("data", ""),
             **APARATE, **(use := _used(d)), "corectii": POZITIONARE + (f", având corecții de la stația permanentă virtuală {' și '.join(gps['retea'])}" if gps and gps.get("retea") else ""), "statii": _stations(ts), "fisiere": {k: d[k]["nume"] if d[k] else "" for k in ("ex", "dupa", "plan", "cp", "ts", "gps")},
-            "puncte": len(d["puncte"]), "scara": (d["padpdf"] or {}).get("scara") or "200", "releveu": use["relevee"], **EXECUTANT, "imprejmuire": fence.rstrip(".") if re.match(r"(ne)?împrejmuit", fence) else "", "op": [OPS[-1]], "tip": "Documentație cadastrală de actualizare informații tehnice", "data": f"{date.today():%d.%m.%Y}"}
+            "puncte": len(d["puncte"]), "scara": d["tabele"].get("scara") or "200", "releveu": use["relevee"], **EXECUTANT, "imprejmuire": fence.rstrip(".") if re.match(r"(ne)?împrejmuit", fence) else "", "op": [OPS[-1]], "tip": "Documentație cadastrală de actualizare informații tehnice", "data": f"{date.today():%d.%m.%Y}"}
 
 
 def _dia(s: str) -> str:
@@ -604,6 +631,7 @@ def build(files: list, form: dict) -> dict:
     def number(v):
         v = topo._num(str(v if v is not None else ""))
         return v if v is not None and 0 <= v < 1e8 else None
+    drawn = {b["nr"]: b.get("note", "") for b in d["tabele"].get("constructii", [])}
     lands = [int(i) for i in [form.get("teren")] if str(i).isdigit() and int(i) < len(outlines)]
     if not lands:
         raise ActError("Alege care contur din plan este terenul.")
@@ -613,7 +641,7 @@ def build(files: list, form: dict) -> dict:
         if not i.isdigit() or int(i) >= len(outlines) or not n.isdigit():
             raise ActError("Fiecare construcție are nevoie de număr și de contur.")
         blds.append({"nr": int(n), "puncte": _numbered(outlines[int(i)]["puncte"]), "mp": outlines[int(i)]["mp"], "desf": number(b.get("desf")) or outlines[int(i)]["mp"],
-                     "destinatie": ro(b.get("destinatie"))[:120], "mentiuni": ro(b.get("mentiuni"))[:400].strip(" .;"), "regim": ro(b.get("regim"))[:20], "acte": b.get("acte") is True, "cod": b.get("cod") if b.get("cod") in DEST else "", "impozit": re.sub(r"\D", "", str(b.get("impozit") or ""))[:12], "arce": outlines[int(i)].get("arce")})
+                     "destinatie": ro(b.get("destinatie"))[:120], "mentiuni": ro(b.get("mentiuni"))[:400].strip(" .;"), "regim": ro(b.get("regim"))[:20], "acte": b.get("acte") is True, "cod": b.get("cod") if b.get("cod") in DEST else "", "impozit": cpgen.tax(b.get("impozit")), "mp_acte": number(b.get("mp_acte")), "nota": drawn.get(int(n), ""), "alaturi": outlines[int(i)].get("alaturi"), "arce": outlines[int(i)].get("arce")})
     blds.sort(key=lambda b: b["nr"])
     ex = {_no(c["numar"]): c for c in (d["ex"] or {}).get("constructii", [])}
     for o in (form.get("vechi") or [])[:60]:
@@ -760,6 +788,8 @@ def check(d: dict) -> list:
     elif not cp:
         add("info", "CP nu a fost încărcat", "Nu am comparat planul cu fișierul CP.")
     # --- colțuri față de punctele măsurate
+    if odd := [b for b in d["constructii"] if b.get("alaturi")]:
+        add("atentie", "Număr scris lângă construcție", f"{_list(odd)}: numărul nu e în interiorul conturului, așa că l-am dat celui mai apropiat. Verifică.")
     if d["puncte"]:
         far = [(p["n"], min(topo.dist(p, q) for q in d["puncte"])) for p in land]
         far = [(n, m) for n, m in far if m > COLT]
@@ -775,7 +805,7 @@ def check(d: dict) -> list:
             else:
                 add("bine", f"C{b['nr']}", f"Toate cele {len(b['puncte'])} colțuri coincid cu puncte măsurate.")
         if d["dublate"]:
-            add("atentie", "Același număr la puncte diferite", ", ".join(d["dublate"][:20]) + ": numărul apare în două fișiere cu coordonate diferite. În inventar sunt trecute amândouă; renumerotează unul.")
+            add("atentie", "Același număr la puncte diferite", ", ".join(d["dublate"][:20]) + ": numărul apare de două ori, la poziții diferite. În inventar sunt trecute amândouă, iar cel din GPS are prefixul GPS (de exemplu GPS1).")
         pairs = [(p["n"], q["n"]) for i, p in enumerate(d["puncte"][:1500]) for q in d["puncte"][i + 1:1500] if abs(p["x"] - q["x"]) < 0.002 and abs(p["y"] - q["y"]) < 0.002]
         if pairs:
             add("info", "Puncte măsurate de două ori", "; ".join(f"{a} și {b}" for a, b in pairs[:20]) + " au aceleași coordonate.")
@@ -812,7 +842,13 @@ def check(d: dict) -> list:
             add("atentie", "Artera din CP", f"CP-ul are {', '.join(odd)}, iar adresa imobilului are „{cpgen.ARTERE[s]}”.")
     if d["gen_cp"]:                                               # regulile din „Validare” (Data/ValidariCP.xml) pe care programul doar le semnalează
         if free := [b for b in d["constructii"] if not b["impozit"]]:
-            add("info", "Valoarea de impozitare", f"Lipsește la {_list(free)}. Generare CP va atenționa, dar lasă CP-ul să fie salvat.")
+            add("info", "Valoarea de impozitare", f"Se ia din certificatul fiscal, rotunjită în sus. Lipsește la {_list(free)}. Generare CP va atenționa, dar lasă CP-ul să fie salvat.")
+        if free := [b for b in d["constructii"] if b["acte"] and not b["mp_acte"]]:
+            add("atentie", "Suprafața din acte a construcțiilor", f"Lipsește la {_list(free)}. Se ia din actele beneficiarului; fără ea, Generare CP va atenționa.")
+        if odd := [b for b in d["constructii"] if b["nota"] and bool(re.search(r"(?i)fara acte", cpgen.plain(b["nota"]))) == b["acte"]]:
+            add("grav", "„Cu acte” și mențiunea din PAD", f"La {_list(odd)}, bifa „Cu acte” nu se potrivește cu mențiunea din tabelul B al PAD-ului.")
+        if d["tabele"].get("constructii") and (odd := [b for b in d["constructii"] if not b["nota"]]):
+            add("grav", "Construcții lipsă din tabelul B", f"{_list(odd)} nu apar în tabelul B al PAD-ului, de unde se copiază mențiunile.")
         if d["constructii"] and not d["intravilan"]:
             add("atentie", "Construcții în extravilan", "Generare CP atenționează că un imobil cu construcții trebuie să fie în intravilan.")
         if sum(b["mp"] for b in d["constructii"]) > d["mp"]:

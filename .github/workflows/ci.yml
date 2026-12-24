@@ -41,6 +41,7 @@ jobs:
           node --check static/docs.js
           node --check static/attach.js
           node --check static/tools.js
+          node --check static/actualizare.js
           node --check static/backup.js
           node --check static/login.js
           node --check static/markdown.js

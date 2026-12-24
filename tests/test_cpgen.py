@@ -152,9 +152,65 @@ def test_localitatea_si_artera_din_cp(made):
 
 
 def test_regulile_din_validare(made):
-    t = {r["titlu"] for r in act.check(build(made, intravilan=False, mp_acte="650", casa={"impozit": ""}))}
-    assert {"Valoarea de impozitare", "Construcții în extravilan", "Diferența față de acte"} <= t
+    t = {r["titlu"] for r in act.check(build(made, intravilan=False, mp_acte="650", casa={"impozit": "", "acte": True}))}
+    assert {"Valoarea de impozitare", "Suprafața din acte a construcțiilor", "Construcții în extravilan", "Diferența față de acte"} <= t
 
 
 def test_ruta_localitatilor(user):
     assert user.get("/api/actualizare/localitati?q=abrud").json()["l"][0] == "Abrud (jud. Alba)"
+
+
+def test_valoarea_de_impozitare_se_rotunjeste_in_sus():
+    got = {s: cpgen.tax(s) for s in ("45.538,12", "45538.01", "45.538,00", "45.538", "45538", "125.350,99 lei", "", "abc", "0")}
+    assert list(got.values()) == ["45539", "45539", "45538", "45538", "45538", "125351", "", "", ""]
+
+
+def test_punctele_gps_si_ale_statiei():
+    def pt(n, x, y, z=1.0):
+        return {"n": n, "x": x, "y": y, "z": z, "cod": "C"}
+    ts = {"tip": "ts", "nume": "t", "statii": [], "puncte": [pt("1", 0, 0), pt("2", 10, 0), pt("7", 10.01, 0)]}
+    gps = {"tip": "gps", "nume": "g", "puncte": [pt("1", 0.03, 0.03, 9), pt("2", 20, 0), pt("8", 0, 0.05), pt("9", 0, 0.06), pt("4", 30, 0)]}
+    d = act._pick([gps, ts])
+    assert {p["n"]: p["x"] for p in d["puncte"]} == {"1": 0, "2": 10, "7": 10.01, "GPS2": 20, "9": 0, "4": 30} and d["dublate"] == ["2"]      # la 5 cm rămâne stația, cota nu contează
+    assert [p["n"] for p in act._pick([gps])["puncte"]] == ["1", "2", "8", "9", "4"]                    # doar cu GPS nu se schimbă nimic
+
+
+def sheet_doc(tmp_path, twist=0.0):
+    """Plan cu planșa „PAD OCPI”: fereastra vede doar terenul, iar tabelele A și B sunt scrise pe planșă."""
+    import math
+    doc = pad_dwg(tmp_path)
+    ms, lay = doc.modelspace(), doc.layouts.new("PAD OCPI")
+    ms.add_mtext("AFARA", dxfattribs={"layer": "Text", "insert": (E0 + 200, N0 + 10)})
+    a, x, y = math.radians(twist), E0 + 15, N0 + 10
+    v = lay.add_viewport(center=(100, 100), size=(200, 200), view_center_point=(x * math.cos(a) - y * math.sin(a), x * math.sin(a) + y * math.cos(a)), view_height=60)
+    v.dxf.id, v.dxf.view_twist_angle = 2, twist
+    for x, y, t in ((238, 227, "Nr.\\Pparcela"), (238, 217, "1"), (256, 217, "Cc"), (286, 217, "600"), (306, 217, "Gard."), (238, 147, "Cod"), (238, 137, "C3"), (256, 137, "CL"), (286, 137, "100.0"),
+                    (306, 137, "Constructie locuinta (P+1E), supraf. constr. desf. = 180.5 mp,\\Pcu balcon. Fara acte."), (357, 254, "Loc. Test, Str. Noua Nr. 9"), (320, 275, "Scara 1:500")):
+        lay.add_mtext(t, dxfattribs={"insert": (x, y), "layer": "Cartus"})
+    return doc
+
+
+@pytest.mark.parametrize("twist", [0.0, 270.0, 30.0])
+def test_plansa_pad_ocpi(tmp_path, made, twist):
+    doc = sheet_doc(tmp_path, twist)
+    s = cpgen.sheet(doc)
+    assert s["constructii"] == [{"nr": 3, "destinatie": "CL", "mp": 100.0, "note": "Constructie locuinta (P+1E), supraf. constr. desf. = 180.5 mp, cu balcon. Fara acte."}]
+    assert s["teren"] == [{"cat": "CC", "note": "Gard."}] and s["adresa"] == "Loc. Test, Str. Noua Nr. 9" and s["scara"] == "500"
+    pad = dxf(tmp_path / "q.dxf") | {"rol": "pad", "ocpi": cpgen.extract(doc), "tabele": s}
+    p = act.propose([made[0], pad])
+    assert p["constructii"][0]["desf"] == 180.5 and p["constructii"][0]["acte"] is False and p["scara"] == "500" and "Str. Noua Nr. 9" in p["adresa"]
+    d = act.build([made[0], pad], {**p, **FULL, "teren": next(i for i, c in enumerate(p["contururi"]) if c["rol"] == "teren")})
+    assert s["constructii"][0]["note"] in cpgen.cpxml(d).decode()                                        # mențiunea se copiază întocmai
+    o = ezdxf.read(io.StringIO(cpgen.dxf_ocpi(d).decode("utf-8", "replace")))
+    texts = [x.dxf.text if x.dxftype() == "TEXT" else x.plain_text() for x in o.modelspace().query("TEXT MTEXT")]
+    assert "Vecin" in texts and "AFARA" not in texts
+    assert {l.dxf.name: (l.color, l.dxf.lineweight) for l in o.layers} == cpgen.STRATURI
+
+
+def test_numarul_scris_langa_o_cladire_mica(tmp_path):
+    small = [(20, 5), (21.5, 5), (21.5, 6.5), (20, 6.5)]
+    plan = dxf(tmp_path / "m.dxf", extra=((small, "Cladiri"),))
+    doc = ezdxf.readfile(tmp_path / "m.dxf")
+    doc.modelspace().add_mtext("C4", dxfattribs={"insert": (E0 + 22.5, N0 + 6)})
+    act._outside(plan["contururi"], doc, None)
+    assert [(c["eticheta"], c.get("alaturi")) for c in plan["contururi"] if c["strat"] == "Cladiri"] == [("C3", None), ("C4", True)]

@@ -111,7 +111,7 @@ def cp_data(path: Path) -> dict:
               "strada_nr": _val(addr.get(_val(l, "ADDRESSID"), {}), "POSTALNUMBER"), "categorii": [_val(x, "USECATEGORY") for x in t.get("Parcel", []) if _val(x, "LANDID") == _val(l, "LANDID")],
               "mentiuni": next((_val(x, "NOTES") for x in t.get("Parcel", []) if _val(x, "LANDID") == _val(l, "LANDID") and _val(x, "NOTES")), ""), "puncte": _contour(points, "IMMOVABLEID", _val(l, "LANDID"), "Teren", warn)[0]} for l in t.get("Land", [])]
     blds = [{"nr": _val(b, "BUILDNO"), "destinatie": _val(b, "BUILDINGDESTINATION"), "acte": _val(b, "ISLEGAL") == "true", "niveluri": _val(b, "LEVELSNO"),
-             "mp": _num(_val(b, "MEASUREDAREA")), "desfasurata": _num(_val(b, "TOTALAREA")), "strada": _val(addr.get(_val(b, "ADDRESSID"), {}), "STREETTYPE"), "siruta": _val(addr.get(_val(b, "ADDRESSID"), {}), "SIRUTA"),
+             "mp": _num(_val(b, "MEASUREDAREA")), "desfasurata": _num(_val(b, "TOTALAREA")), "mp_acte": _num(_val(b, "LEGALAREA")), "strada": _val(addr.get(_val(b, "ADDRESSID"), {}), "STREETTYPE"), "siruta": _val(addr.get(_val(b, "ADDRESSID"), {}), "SIRUTA"),
              "note": _val(b, "NOTES"), "puncte": _contour(points, "BUILDINGID", _val(b, "BUILDINGID"), "C" + _val(b, "BUILDNO"), warn)[0]} for b in t.get("Building", [])]
     people = []
     for x in t.get("Person", []):                             # FIRSTNAME ține numele de familie
