@@ -20,7 +20,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Redirect
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 
-from . import actualizare, archive, attach, auth, backup, backuproutes, chats, docindex, docroutes, docs, docsearch, extras, jobs, localitati, ollama, sabloane, topo
+from . import acte, actualizare, archive, attach, auth, backup, backuproutes, chats, docindex, docroutes, docs, docsearch, extras, jobs, localitati, ollama, sabloane, topo
 from .auth import (SESSION_COOKIE, audit, client_ip, external, get_session, require_admin, require_user)
 from .config import (BASE_DIR, CONFIG, CONFIG_FILE, DATA_DIR, DEFAULT_SYSTEM_PROMPT, STATIC_DIR, VERSION, load_config, read_json, resolve_path,
                      save_config)
@@ -759,6 +759,33 @@ async def _act(request: Request, work):
 @app.post(ACT_PATH + "/propune")
 async def api_act_propose(request: Request, s=Depends(require_user)):
     return await _act(request, lambda files, _: actualizare.propose(files))
+
+
+@app.post(ACT_PATH + "/act")
+async def api_act_scan(request: Request, s=Depends(require_user)):
+    """O pagină scanată a unui act: se citește cu modelul de pe server și nu se păstrează."""
+    d = await _body(request)
+    before = d.get("texte") or []
+    if not isinstance(d.get("pagina"), str) or not isinstance(before, list) or len(before) > acte.PAGES or not all(isinstance(t, str) and len(t) <= 20000 for t in before):
+        _err(ValueError("Date incomplete."))
+    try:
+        return await run_in_threadpool(acte.ocr, d["pagina"], before)
+    except (ValueError, ollama.OllamaError) as e:
+        _err(e, 503 if isinstance(e, ollama.OllamaError) else 400)
+
+
+@app.post(ACT_PATH + "/acte")
+async def api_act_fill(request: Request, s=Depends(require_user)):
+    """Rândurile cu actele, completate din actele citite până acum."""
+    d = await _body(request)
+    lines, acts = d.get("randuri"), d.get("acte")
+    if not isinstance(lines, list) or not isinstance(acts, list) or len(lines) > 200 or len(acts) > 60:
+        _err(ValueError("Date incomplete."))
+    try:
+        worth = {v for a in acts for v in a.get("impozit") or []}
+        return {"randuri": acte.fill([str(x)[:600] for x in lines], acts), "impozit": next(iter(worth)) if len(worth) == 1 else ""}
+    except (KeyError, TypeError, AttributeError):
+        _err(ValueError("Date incomplete."))
 
 
 @app.get(ACT_PATH + "/localitati")

@@ -14,7 +14,7 @@ from datetime import date, datetime
 from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
 
-from . import cad, cpgen, extras, geodata, localitati, topo, word
+from . import acte, cad, cpgen, extras, geodata, localitati, topo, word
 
 EXT = {".pdf", ".dxf", ".dwg", ".cpxml", ".rw5", ".crd", ".txt", ".csv", ".dat", ".asc"}
 MAX_POINTS = 5000
@@ -370,7 +370,11 @@ def _read(path: Path, name: str, rol: str) -> dict:
     if rol in ("atasamente", "padpdf", "cereri"):
         return {"atasamente": _attached, "padpdf": _padpdf, "cereri": _cereri}[rol](path)
     if ext == ".pdf":
-        r = {"tip": "extras", **extras.read(path)}
+        try:
+            r = {"tip": "extras", **extras.read(path)}
+        except Exception:                                         # orice alt act din Dosar: „număr-ZZLLAAAA.pdf”
+            if rol != "extras" or not (r := acte.read(path, name)):
+                raise
     elif ext == ".cpxml":
         r = {"tip": "cp", **geodata.cp_data(path)}
     elif ext == ".rw5":
@@ -444,7 +448,7 @@ def _pick(files: list) -> dict:
     known = {s["n"] for f in by.get("ts", []) for s in f["statii"]} | {p["n"] for f in by.get("gps", []) for p in f["puncte"]}
     pts = sorted(pts.values(), key=lambda p: p["n"] not in known)       # stațiile întâi, restul în ordinea din carnet
     return {"ex": first[0] if first else None, "dupa": late[-1] if late else first[-1] if len(first) > 1 else None, "plan": plans.get("plan") or plans.get("pad") or plans.get("eterra"),
-            "planuri": plans, "tabele": (plans.get("pad") or {}).get("tabele") or (by.get("padpdf") or [None])[0] or {}, "atasamente": (by.get("atasamente") or [None])[0], "padpdf": (by.get("padpdf") or [None])[0], "cereri": (by.get("cereri") or [None])[0], "lista": (by.get("dosar") or [{}])[0].get("lista") or [], "erori": by.get("eroare", []), "cp": (by.get("cp") or [None])[0],
+            "planuri": plans, "acte_pdf": by.get("act", []), "tabele": (plans.get("pad") or {}).get("tabele") or (by.get("padpdf") or [None])[0] or {}, "atasamente": (by.get("atasamente") or [None])[0], "padpdf": (by.get("padpdf") or [None])[0], "cereri": (by.get("cereri") or [None])[0], "lista": (by.get("dosar") or [{}])[0].get("lista") or [], "erori": by.get("eroare", []), "cp": (by.get("cp") or [None])[0],
             "ts": (by.get("ts") or [None])[0], "gps": (by.get("gps") or [None])[0], "puncte": pts, "dublate": sorted(set(clash)), "nefolosite": idle}
 
 
@@ -554,6 +558,10 @@ def propose(files: list) -> dict:
             m = re.fullmatch(r"dosar/(\d+)-(\d\d)(\d\d)(\d{4})\.pdf", _key(str(i.get("rel", ""))))
             if m and m[1] != ex["cerere"]:
                 acts.append(f"Act nr. {m[1]} din {m[2]}.{m[3]}.{m[4]}")
+    acts = acte.fill(acts, d["acte_pdf"])
+    legal, worth = [b for b in blds if b["acte"]], {v for a in d["acte_pdf"] for v in a.get("impozit") or []}
+    if len(legal) == 1 and len(worth) == 1 and not legal[0]["impozit"]:      # o singură clădire cu acte și o singură valoare: nu încape îndoială
+        legal[0]["impozit"] = next(iter(worth))
     people = _owners(d, adr)
     return {"adresa": adr, "ie": (ex or {}).get("cf", "") or ((cp or {}).get("terenuri") or [{}])[0].get("cad", ""), "cat": (t.get("categorii") or [soil.get("cat", "")])[0], "intravilan": (cp or {}).get("intravilan", True), "mentiuni_teren": t.get("mentiuni", "") or soil.get("note", ""),
             "loc": _place(ex, cp, adr), "nr_cp": "", "gen_cp": cp is None, "gen_dxf": not (d["planuri"].get("plan") and d["planuri"].get("eterra")), "proprietari": ", ".join(dict.fromkeys(ro(q["nume"]) for e in (extras.owners(ex) if ex else []) for q in e["persoane"])),
