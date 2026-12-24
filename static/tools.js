@@ -140,14 +140,15 @@ async function cfRead(files) {
 }
 const kindRo = { folosinta: "folosință", ipoteca: "ipotecă", "ipoteca legala": "ipotecă legală", interdictie: "interdicție", abitatie: "abitație", "urmarire silita": "urmărire silită", somatie: "somație" };
 const mp = (v) => v === null || v === undefined ? "–" : v.toLocaleString("ro-RO", { maximumFractionDigits: 2, useGrouping: "always" });
+const cutCls = (x) => (x.radiat ? "cut" : "");               // text barat în extras
 function cfEntries(l) {
-  return `<div class="scroll"><table class="list"><thead><tr><th>Poziție</th><th>Fel</th><th>Persoane</th><th>Cotă</th><th>Înscriere și act</th></tr></thead><tbody>${l.map((e) => `<tr><td>${esc(e.nr)}</td><td>${esc(kindRo[e.tip] || e.tip)}${e.valoare ? `<br><b>${esc(e.valoare)}</b>` : ""}</td>
+  return `<div class="scroll"><table class="list"><thead><tr><th>Poziție</th><th>Fel</th><th>Persoane</th><th>Cotă</th><th>Înscriere și act</th></tr></thead><tbody>${l.map((e) => `<tr class="${cutCls(e)}"><td>${esc(e.nr)}</td><td>${esc(kindRo[e.tip] || e.tip)}${e.valoare ? `<br><b>${esc(e.valoare)}</b>` : ""}</td>
     <td>${e.persoane.map((p) => `${esc(p.nume)}${p.cota ? ` <b>${esc(p.cota)}</b>` : ""}${p.detalii ? ` <small>${esc(p.detalii)}</small>` : ""}`).join("<br>") || "–"}</td><td>${esc(e.cota)}</td>
     <td>${esc(e.text)}${e.act || e.observatii ? `<details><summary>Act și observații</summary>${e.inreg ? `<div>Încheiere ${esc(e.inreg)}</div>` : ""}<div>${esc(e.act)}</div>${e.observatii ? `<div>${esc(e.observatii)}</div>` : ""}</details>` : ""}</td></tr>`).join("")}</tbody></table></div>`;
 }
 function cfShow() {
   const card = (d, i) => {
-    const im = d.imobil[0], own = d.proprietari.filter((e) => e.tip === "proprietate" && !e.teren_apartament), other = d.proprietari.filter((e) => !own.includes(e));
+    const im = d.imobil[0], own = d.proprietari.filter((e) => e.tip === "proprietate" && !e.teren_apartament && !e.radiat), other = d.proprietari.filter((e) => !own.includes(e));
     return `<article class="cfc"><div class="dhead"><div><h2>CF ${esc(d.cf)} ${esc(d.uat)}</h2><p class="muted">${esc(d.fel)} ${esc(d.zona)} · ${esc(d.adresa)}</p></div><div class="acts"><button data-cf="copy" data-i="${i}">Copiază pe scurt</button><button data-cf="rm" data-i="${i}">Scoate</button></div></div>
       <div class="big"><div><small>Nr. cadastral</small><b>${esc(im.cad)}</b></div><div><small>${im.utila !== undefined ? "Suprafață utilă" : "Suprafață"}</small><b>${mp(im.suprafata.mp)} mp</b>${im.suprafata.acte !== null ? `<small>din acte ${mp(im.suprafata.acte)} mp</small>` : ""}${im.cota_teren ? `<small>cotă teren ${esc(im.cota_teren)} mp · părți comune ${esc(im.cote_comune)}</small>` : ""}</div>
         ${d.perimetru !== null ? `<div><small>Perimetru</small><b>${num(d.perimetru, 3)} m</b><small>${d.segmente.length} laturi</small></div>` : ""}<div><small>Cerere ${esc(d.cerere)}</small><b>${esc(d.data)}</b></div></div>
@@ -156,8 +157,8 @@ function cfShow() {
       <h3>Proprietari</h3>${own.length ? cfEntries(own) : `<p class="muted">–</p>`}
       ${other.length ? `<details><summary>Alte înscrieri în partea II (${other.length})</summary>${cfEntries(other)}</details>` : ""}
       <h3>Sarcini</h3>${d.sarcini.length ? cfEntries(d.sarcini) : `<p class="muted">Nu sunt.</p>`}
-      ${d.teren.length ? `<h3>Teren</h3><div class="scroll"><table class="list"><thead><tr><th>Categorie</th><th>Intravilan</th><th>Suprafață (mp)</th><th>Tarla</th><th>Parcelă</th><th>Nr. topo</th><th>Observații</th></tr></thead><tbody>${d.teren.map((t) => `<tr><td>${esc(t.categorie)}</td><td>${esc(t.intravilan)}</td><td>${mp(t.mp)}</td><td>${esc(t.tarla)}</td><td>${esc(t.parcela)}</td><td>${esc(t.topo)}</td><td>${esc(t.obs)}</td></tr>`).join("")}</tbody></table></div>` : ""}
-      ${d.constructii.length ? `<h3>Construcții</h3><div class="scroll"><table class="list"><thead><tr><th>Număr</th><th>Destinație</th><th>Suprafață (mp)</th><th>Situație juridică</th><th>Observații</th></tr></thead><tbody>${d.constructii.map((t) => `<tr><td>${esc(t.numar)}</td><td>${esc(t.destinatie)}</td><td>${mp(t.mp)}</td><td>${esc(t.situatie)}</td><td>${esc(t.obs)}</td></tr>`).join("")}</tbody></table></div>` : ""}
+      ${d.teren.length ? `<h3>Teren</h3><div class="scroll"><table class="list"><thead><tr><th>Categorie</th><th>Intravilan</th><th>Suprafață (mp)</th><th>Tarla</th><th>Parcelă</th><th>Nr. topo</th><th>Observații</th></tr></thead><tbody>${d.teren.map((t) => `<tr class="${cutCls(t)}"><td>${esc(t.categorie)}</td><td>${esc(t.intravilan)}</td><td>${mp(t.mp)}</td><td>${esc(t.tarla)}</td><td>${esc(t.parcela)}</td><td>${esc(t.topo)}</td><td>${esc(t.obs)}</td></tr>`).join("")}</tbody></table></div>` : ""}
+      ${d.constructii.length ? `<h3>Construcții</h3><div class="scroll"><table class="list"><thead><tr><th>Număr</th><th>Destinație</th><th>Suprafață (mp)</th><th>Situație juridică</th><th>Observații</th></tr></thead><tbody>${d.constructii.map((t) => `<tr class="${cutCls(t)}"><td>${esc(t.numar)}</td><td>${esc(t.destinatie)}</td><td>${mp(t.mp)}</td><td>${esc(t.situatie)}${t.radiat ? ' <b class="pill">radiată</b>' : ""}</td><td>${esc(t.obs)}</td></tr>`).join("")}</tbody></table></div>` : ""}
       ${d.segmente.length ? `<details><summary>Laturi (${d.segmente.length})</summary><p>${d.segmente.map((x) => `${esc(x.a)}–${esc(x.b)}: ${num(x.m, 3)} m`).join(" · ")}</p></details>` : ""}</article>`;
   };
   $("#cfOut").innerHTML = `${F.busy ? `<div class="notice">Se citesc ${F.busy === 1 ? "un extras" : F.busy + " extrase"}…</div>` : ""}
@@ -168,8 +169,8 @@ $("#cfOut").addEventListener("click", async (e) => {
   if (x === "rm") { F.items.splice(+e.target.dataset.i, 1); cfShow(); }
   if (x === "clear") { F.items = []; cfShow(); }
   if (x === "copy") copy([`CF ${d.cf} ${d.uat}, nr. cadastral ${d.imobil[0].cad}`, d.adresa, `Suprafață: ${mp(d.imobil[0].suprafata.mp)} mp, ${d.fel} ${d.zona}`,
-    "Proprietari: " + d.proprietari.filter((p) => p.tip === "proprietate" && !p.teren_apartament).map((p) => `${p.persoane.map((q) => q.nume + (q.cota ? ` (${q.cota})` : "")).join(", ")} – ${p.cota}`).join("; "),
-    "Sarcini: " + (d.sarcini.map((p) => `${p.nr} ${kindRo[p.tip] || p.tip} ${p.valoare}`.trim()).join("; ") || "nu sunt")].join("\n"));
+    "Proprietari: " + d.proprietari.filter((p) => p.tip === "proprietate" && !p.teren_apartament && !p.radiat).map((p) => `${p.persoane.map((q) => q.nume + (q.cota ? ` (${q.cota})` : "")).join(", ")} – ${p.cota}`).join("; "),
+    "Sarcini: " + (d.sarcini.filter((p) => !p.radiat).map((p) => `${p.nr} ${kindRo[p.tip] || p.tip} ${p.valoare}`.trim()).join("; ") || "nu sunt")].join("\n"));
   if (x === "xlsx") {
     e.target.disabled = true;
     const a = await fetch("/api/cf/xlsx", { method: "POST", headers: { "Content-Type": "application/json", "x-hub-request": "1" }, body: JSON.stringify({ items: F.items }) });

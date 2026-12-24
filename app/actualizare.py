@@ -436,8 +436,8 @@ def propose(files: list) -> dict:
     """Ce se poate completa singur; omul corectează în pagină."""
     d = _pick(files)
     ex, plan, cp = d["ex"], d["plan"], d["cp"]
-    old = [{"nr": _no(c["numar"]), "mp": c["mp"], "destinatie": ro(c["destinatie"]), "situatie": ro(c["situatie"]), "act": ""} for c in (ex or {}).get("constructii", []) if _no(c["numar"])]
-    outlines, used = [], {o["nr"] for o in old}
+    old = [{"nr": _no(c["numar"]), "mp": c["mp"], "destinatie": ro(c["destinatie"]), "situatie": ro(c["situatie"]), "act": ""} for c in (ex or {}).get("constructii", []) if _no(c["numar"]) and not c.get("radiat")]
+    outlines, used = [], {_no(c["numar"]) for c in (ex or {}).get("constructii", [])} - {None}      # nici numerele celor radiate nu se dau din nou
     if plan:
         cs, land = plan["contururi"], None
         for want in (r"^imobil", r"imobil|limita|teren|parcel"):
@@ -494,7 +494,7 @@ def propose(files: list) -> dict:
     acts = [f"Extras de carte funciară pentru informare nr. {ex['cerere']} din {ex['data'].replace('/', '.')}" + (f" – B.C.P.I. {ro(ex['birou'])}" if ex.get("birou") else "")] if ex else []
     acts += [f"{'Act notarial' if 'NOTARIAL' in a['tip'].upper() else 'Poliță de asigurare obligatorie' if re.search('asigur', a['emitent'], re.I) else 'Act'} nr. {a['nr']} din {a['data']}" + (f" – {ro(a['emitent'])}" if a["emitent"] else "") for a in (cp or {}).get("acte", []) if not ex or a["nr"] != ex["cerere"]]
     people = _owners(d, adr)
-    return {"adresa": adr, "ie": (ex or {}).get("cf", "") or ((cp or {}).get("terenuri") or [{}])[0].get("cad", ""), "proprietari": ", ".join(ro(q["nume"]) for e in (extras.owners(ex) if ex else []) for q in e["persoane"]),
+    return {"adresa": adr, "ie": (ex or {}).get("cf", "") or ((cp or {}).get("terenuri") or [{}])[0].get("cad", ""), "proprietari": ", ".join(dict.fromkeys(ro(q["nume"]) for e in (extras.owners(ex) if ex else []) for q in e["persoane"])),
             "mp_acte": _legal(ex), "acte": "\n".join(acts), "persoane": people, "ocpi": ro((ex or {}).get("ocpi", "")), "bcpi": ro((ex or {}).get("birou", "")), **_who(people[0] if people else {}), "vechi": old, "contururi": outlines, "constructii": blds, "vecini": {k: ", ".join(v) for k, v in near.items()},
             "rol": d["plan"].get("rol", "") if plan else "", "job_gps": (gps or {}).get("job", ""), "job_ts": (ts or {}).get("job", ""), "data_gps": when_gps, "data_ts": (ts or {}).get("data", ""),
             "aparat_gps": f"sistemul GPS {gps['aparat']} cu SN: {gps['sn']}" if gps and gps["aparat"] else "", "statii": _stations(ts), "fisiere": {k: d[k]["nume"] if d[k] else "" for k in ("ex", "dupa", "plan", "cp", "ts", "gps")},
@@ -609,7 +609,7 @@ def new_address(d: dict) -> bool:
 def new_category(d: dict) -> str:
     """„arabil → curți construcții”, când categoria din CP nu e cea din extrasul inițial."""
     got = (((d["cp"] or {}).get("terenuri") or [{}])[0]).get("categorii") or []
-    old = {_key(t["categorie"]) for t in (d["ex"] or {}).get("teren", []) if t.get("categorie")}
+    old = {_key(t["categorie"]) for t in (d["ex"] or {}).get("teren", []) if t.get("categorie") and not t.get("radiat")}
     now = {CATEG.get(c.upper(), "") for c in got}
     def show(x):
         return ", ".join(sorted(x)).replace("curti constructii", "curți construcții").replace("livada", "livadă").replace("pasune", "pășune").replace("faneata", "fâneață").replace("padure", "pădure")
@@ -660,6 +660,8 @@ def check(d: dict) -> list:
         if o["act"] == "ramane" and o["mp"] and (b := next((b for b in d["constructii"] if b["nr"] == o["nr"]), None)) and abs(b["mp"] - o["mp"]) > 1:
             add("atentie", f"C{o['nr']}: altă suprafață", f"În cartea funciară are {mp1(o['mp'])} mp, iar în plan {b['mp']:.1f} mp. Dacă i s-a schimbat forma, alege „se modifică”.")
     fresh = [n for n in nums if n in {o["nr"] for o in d["vechi"] if not o["act"]}]
+    if again := sorted(set(nums) & {_no(c["numar"]) for c in (ex or {}).get("constructii", []) if c.get("radiat")}):
+        add("grav", "Numere de construcții radiate", ", ".join(f"C{n}" for n in again) + ": numărul a fost al unei construcții radiate (text barat în extras). Construcția nouă ia următorul număr liber.")
     if fresh:
         add("atentie", "Numere deja folosite", ", ".join(f"C{n}" for n in fresh) + " există deja în cartea funciară.")
     # --- CP
@@ -945,12 +947,14 @@ def _after(d: dict, add) -> None:
     if d["ex"] and new["cf"] != d["ex"]["cf"]:
         add("grav", "Extrase pentru imobile diferite", f"{d['ex']['cf']} și {new['cf']}.")
         return
-    left = {_no(c["numar"]): c for c in new["constructii"]}
+    left = {_no(c["numar"]): c for c in new["constructii"] if not c.get("radiat")}
+    if done := [o for o in d["vechi"] if o["act"] == "radiere" and o["nr"] in {_no(c["numar"]) for c in new["constructii"] if c.get("radiat")}]:
+        add("bine", "Construcții radiate", f"{_list(done)}: textul e barat în extrasul nr. {new['cerere']} din {new['data'].replace('/', '.')}.")
     still = [o for o in d["vechi"] if o["act"] == "radiere" and o["nr"] in left]
     if legal := [o for o in still if o["acte"]]:
         add("grav", "Construcții neradiate", f"În extrasul nr. {new['cerere']} din {new['data'].replace('/', '.')}, {_list(legal)} {'e încă înscrisă' if len(legal) == 1 else 'sunt încă înscrise'}, deși {'are' if len(legal) == 1 else 'au'} acte și ai cerut radierea.")
     if plain := [o for o in still if not o["acte"]]:
-        add("info", "Construcții vechi fără acte", f"{_list(plain)} apar în continuare în extrasul nr. {new['cerere']}. Construcțiile fără acte nu se radiază la cerere, deci e normal.")
+        add("atentie", "Construcții vechi fără acte", f"{_list(plain)}: în extrasul nr. {new['cerere']} textul nu e barat, deci sunt încă active, deși nu mai sunt în plan. La cele fără acte, scoaterea se face grafic, în eTerra.")
     for b in d["constructii"]:
         c = left.get(b["nr"])
         if not c:
@@ -962,7 +966,7 @@ def _after(d: dict, add) -> None:
         if c and b["destinatie"] in DEST and (code := _dest(ro(c["destinatie"]))) and code != b["destinatie"]:
             add("atentie", f"C{b['nr']}: destinația din cartea funciară", f"E înscrisă la {code} („{ro(c['destinatie'])}”), iar în CP e {b['destinatie']} ({DEST[b['destinatie']]}).")
     codes = (((d["cp"] or {}).get("terenuri") or [{}])[0]).get("categorii") or []
-    cat, now = {CATEG.get(c.upper(), "") for c in codes}, {_key(t["categorie"]) for t in new.get("teren", []) if t.get("categorie")}
+    cat, now = {CATEG.get(c.upper(), "") for c in codes}, {_key(t["categorie"]) for t in new.get("teren", []) if t.get("categorie") and not t.get("radiat")}
     if cat and "" not in cat and now and cat != now:
         add("grav", "Categoria de folosință din cartea funciară", f"După avizare e {', '.join(sorted(now))}, iar în CP {', '.join(sorted(cat))}.")
     if new_address(d):

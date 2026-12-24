@@ -35,8 +35,12 @@ def number(s: str):
 
 
 # ============================================================ pagina: cuvinte și celule
+class Cut(str):
+    """Text barat în extras: înscrierea sau construcția a fost radiată."""
+
+
 def _page(pg):
-    """(texte [(sus, stânga, dreapta, jos, text)], celule [(sus, stânga, jos, dreapta)]) cu originea în colțul de sus."""
+    """(texte [(sus, stânga, dreapta, jos, text, barat)], celule [(sus, stânga, jos, dreapta)]) cu originea în colțul de sus."""
     import pypdfium2.raw as raw
     h = pg.get_height()
     tp = pg.get_textpage()
@@ -46,12 +50,16 @@ def _page(pg):
         t = tp.get_text_bounded(x0, y0, x1, y1).replace("\r", " ").replace("\n", " ").replace("\u00a0", " ")
         if t.strip():
             words.append((h - y1, x0, x1, h - y0, t.strip()))
-    vert = []
+    vert, flat = [], []
     for o in pg.get_objects(max_depth=3):
         if o.type == raw.FPDF_PAGEOBJ_PATH:
             x0, y0, x1, y1 = o.get_bounds()
             if x1 - x0 <= 3 < y1 - y0:
                 vert.append((h - y1, h - y0, (x0 + x1) / 2))
+            elif y1 - y0 <= 3 < x1 - x0:
+                flat.append((h - (y0 + y1) / 2, x0, x1))
+    # o linie orizontală prin mijlocul textului, pe toată lungimea lui; sublinierile și chenarele trec pe la margini
+    words = [(*w, any(a <= w[1] + 2 and b >= w[2] - 2 and 0.28 < (y - w[0]) / max(w[3] - w[0], 1) < 0.78 for y, a, b in flat)) for w in words]
     bands: list = []                                             # liniile verticale cu aceeași întindere formează un rând de tabel
     for t, b, x in sorted(vert):
         for g in bands:
@@ -84,7 +92,8 @@ def _join(ws: list) -> str:
     for _, ln in lines:
         t = " ".join(re.sub(r"\s+", " ", w[4]) for w in sorted(ln, key=lambda w: w[1]))
         out += t if not out or re.search(r"[0-9A-Z]-$|\d/$", out) else " " + t       # „900001-” + „C1-U2”
-    return re.sub(r"\s+([;,.])", r"\1", out).strip()
+    out = re.sub(r"\s+([;,.])", r"\1", out).strip()
+    return Cut(out) if ws and all(w[5] for w in ws) else out
 
 
 def _rows(words, cells) -> list:
@@ -167,6 +176,12 @@ def _entry(cells: list) -> dict:
     return {"nr": re.sub(r"\s", "", cells[0]), "tip": k, "text": text, "cota": m[1].replace(" ", "") if m else "", "mod": how[1].strip() if how else "",
             "valoare": f"{v[1].rstrip('.,')} {(v[2] or '').upper()}".strip() if v else "", "ref": cells[-1] if len(cells) > 2 else "",
             "teren_apartament": bool(k in ("proprietate", "folosinta") and _SMALL.search(plain(text))), "persoane": [], "observatii": "", "act": "", "inreg": ""}
+
+
+def _cut(v: list) -> dict:
+    """Rând barat de tot (radiat) sau doar în parte (de verificat de om)."""
+    cut = [isinstance(x, Cut) for x in v if x]
+    return {"radiat": bool(cut) and all(cut[:2]), "barat_partial": any(cut) and not all(cut)}
 
 
 def parse(rows: list) -> dict:
@@ -260,7 +275,7 @@ def parse(rows: list) -> dict:
                     full = _entry([v[0], lst[-1]["text"] + " " + v[1], *v[2:]])
                     lst[-1].update({k: full[k] for k in ("tip", "text", "cota", "mod", "valoare", "teren_apartament")})
                     continue
-                e.update(act=acts, inreg=inreg)
+                e.update(act=acts, inreg=inreg, **_cut(v))
                 lst.append(e)
             elif not c0 and lst:
                 fresh = True
@@ -274,10 +289,10 @@ def parse(rows: list) -> dict:
                 head = [plain(x) for x in v]
             elif sub == "teren" and re.fullmatch(r"\d+", c0) and len(v) >= 7:
                 d["teren"].append({"nr": v[0], "categorie": v[1], "intravilan": v[2], "mp": _surface(v[3])["mp"], "supraf": v[3], "tarla": v[4], "parcela": v[5],
-                                   "topo": v[6], "obs": v[7] if len(v) > 7 else ""})
+                                   "topo": v[6], "obs": v[7] if len(v) > 7 else "", **_cut(v)})
             elif sub == "constr" and re.match(r"\*?a\d", c0) and len(v) >= 5:
                 d["constructii"] = [x for x in d["constructii"] if x["nr"].strip("* ") != v[0].strip("* ")]
-                d["constructii"].append({"nr": v[0], "numar": v[1], "destinatie": v[2], "mp": _surface(v[3])["mp"], "supraf": v[3], "situatie": v[4], "obs": v[5] if len(v) > 5 else ""})
+                d["constructii"].append({"nr": v[0], "numar": v[1], "destinatie": v[2], "mp": _surface(v[3])["mp"], "supraf": v[3], "situatie": v[4], "obs": v[5] if len(v) > 5 else "", **_cut(v)})
             elif sub == "seg" and len(v) >= 3 and re.fullmatch(r"\d+", c0):
                 try:
                     d["segmente"].append({"a": v[0], "b": v[1], "m": float(v[2].replace(",", "."))})
@@ -299,19 +314,22 @@ def _ro(v) -> str:
 
 def owners(d: dict) -> list:
     """Înscrierile de proprietate asupra întregului imobil (fără cotele de teren ale apartamentelor)."""
-    return [e for e in d["proprietari"] if e["tip"] == "proprietate" and not e["teren_apartament"]]
+    return [e for e in d["proprietari"] if e["tip"] == "proprietate" and not e["teren_apartament"] and not e.get("radiat")]
 
 
 def warnings(d: dict) -> list:
     out, own = [], owners(d)
     try:
-        total = sum((Fraction(e["cota"]) for e in own if e["cota"]), Fraction(0))
+        shares = defaultdict(Fraction)                           # terenul (A1) și construcțiile (A1.1) au fiecare cotele lor
+        for e in own:
+            for ref in re.findall(r"A\d+(?:\.\d+)*", e.get("ref") or "") or [""]:
+                shares[ref] += Fraction(e["cota"]) if e["cota"] else 0
         if not own:
             out.append("Nu apare niciun proprietar pentru tot imobilul.")
         elif any(not e["cota"] for e in own):
             out.append("La o înscriere de proprietate nu apare cota.")
-        elif total != 1:
-            out.append(f"Cotele de proprietate însumează {total}, nu 1/1.")
+        else:
+            out += [f"Cotele de proprietate{f' pentru {k}' if len(shares) > 1 else ''} însumează {v}, nu 1/1." for k, v in shares.items() if v != 1]
     except (ValueError, ZeroDivisionError):
         out.append("O cotă de proprietate nu a putut fi citită.")
     s = d["imobil"][0]["suprafata"]
@@ -319,17 +337,26 @@ def warnings(d: dict) -> list:
         out.append(f"Suprafața din acte ({_ro(s['acte'])} mp) diferă de cea măsurată ({_ro(s['masurata'])} mp) cu {_ro(abs(s['acte'] - s['masurata']))} mp.")
     if s["mp"] is None:
         out.append("Suprafața imobilului nu este înscrisă.")
-    cat = [t["mp"] for t in d["teren"]]
+    cat = [t["mp"] for t in d["teren"] if not t.get("radiat")]
     if cat and None not in cat and s["mp"] is not None and abs(sum(cat) - s["mp"]) > 0.5:
         out.append(f"Categoriile de folosință însumează {_ro(sum(cat))} mp, iar imobilul are {_ro(s['mp'])} mp.")
     use, bans, urban = [], defaultdict(list), []
+    gone = [c["numar"] or c["nr"] for c in d["constructii"] if c.get("radiat")]
+    if gone:
+        out.append(f"{'Construcția radiată' if len(gone) == 1 else 'Construcții radiate'} (text barat): {', '.join(gone)}.")
+    if off := [e["nr"] for k in ("proprietari", "sarcini") for e in d[k] if e.get("radiat")]:
+        out.append(f"Înscrieri radiate (text barat): {', '.join(off)}.")
+    if part := [x.get("numar") or x["nr"] for k in ("proprietari", "sarcini", "teren", "constructii") for x in d[k] if x.get("barat_partial")]:
+        out.append(f"Text barat doar în parte la {', '.join(part)}; verifică în extras.")
     for e in d["sarcini"]:
+        if e.get("radiat"):
+            continue
         if e["tip"] == "folosinta":
             use.append(e["nr"])
             continue
         who = ", ".join(p["nume"] for p in e["persoane"])
         out.append(f"Sarcină {e['nr']}: {NAMES.get(e['tip'], e['tip'])}" + (f", {e['valoare']}" if e["valoare"] else "") + (f", în favoarea {who}" if who else "") + ".")
-    for e in d["proprietari"]:
+    for e in (x for x in d["proprietari"] if not x.get("radiat")):
         if e["tip"] in ("interdictie", "litigiu", "sechestru", "urmarire silita", "somatie", "proces"):
             bans[NAMES.get(e["tip"], e["tip"])].append(e["nr"])
         elif "urbanistic" in plain(e["text"]):
@@ -339,7 +366,7 @@ def warnings(d: dict) -> list:
     out += [f"În partea II e notată o {k}: {', '.join(v)}." if k in ("interdicție", "somație", "urmărire silită") else f"În partea II e notat: {k} ({', '.join(v)})." for k, v in bans.items()]
     if urban:
         out.append(f"Imobilul e sub reglementări urbanistice, PUZ sau HCL ({', '.join(urban)}).")
-    for c in d["constructii"]:
+    for c in (x for x in d["constructii"] if not x.get("radiat")):
         if "fara acte" in plain(c["situatie"] + " " + c["obs"]):
             out.append(f"Construcția {c['numar'] or c['nr']} e fără acte.")
         elif "carte funciara proprie" in plain(c["obs"]) or "in cf propriu" in plain(c["situatie"]):
@@ -383,9 +410,9 @@ def summary(d: dict) -> str:
         L.append(f"{t}:" + ("" if d[k] else " nu sunt înscrieri"))
         for e in d[k]:
             who = "; ".join(p["nume"] + (f" ({p['cota']})" if p["cota"] else "") + (f", {p['detalii']}" if p["detalii"] else "") for p in e["persoane"])
-            L.append(f"- {e['nr']}: {e['text']}" + (f" | persoane: {who}" if who else "") + (f" | act: {e['act']}" if e["act"] else "") + (f" | {e['observatii']}" if e["observatii"] else ""))
+            L.append(f"- {e['nr']}: " + ("RADIATĂ (text barat): " if e.get("radiat") else "") + e["text"] + (f" | persoane: {who}" if who else "") + (f" | act: {e['act']}" if e["act"] else "") + (f" | {e['observatii']}" if e["observatii"] else ""))
     L += [f"- teren {t['nr']}: {t['categorie']}, intravilan {t['intravilan']}, {t['supraf']} mp, tarla {t['tarla']}, parcela {t['parcela']}" for t in d["teren"]]
-    L += [f"- construcție {c['numar']}: {c['destinatie']}, {c['supraf']} mp, {c['situatie']}; {c['obs']}" for c in d["constructii"]]
+    L += [f"- construcție {c['numar']}: {'RADIATĂ (text barat), nu mai există în cartea funciară; era ' if c.get('radiat') else ''}{c['destinatie']}, {c['supraf']} mp, {c['situatie']}; {c['obs']}" for c in d["constructii"]]
     if d["segmente"]:
         L.append("- laturi (m): " + ", ".join(f"{x['a']}-{x['b']}: {x['m']:.3f}" for x in d["segmente"]) + f"; perimetru {d['perimetru']:.3f}")
     L += ["DE URMĂRIT: " + " ".join(d["atentie"])] if d["atentie"] else []
@@ -427,11 +454,11 @@ def xlsx(items: list) -> bytes:
     sheet("Sinteză", ["CF", "UAT", "Nr. cadastral", "Fel", "Zonă", "Adresă", "Suprafață (mp)", "Din acte (mp)", "Proprietari și cote", "Categorii", "Construcții", "Sarcini",
                       "De urmărit", "Cerere", "Data"],
           [[d["cf"], d["uat"], d["imobil"][0]["cad"], d["fel"], d["zona"], d["adresa"], d["imobil"][0]["suprafata"]["mp"], d["imobil"][0]["suprafata"]["acte"],
-            "\n".join(f"{people(e)} – {e['cota']}" for e in owners(d)), ", ".join(dict.fromkeys(t["categorie"] for t in d["teren"])), len(d["constructii"]),
-            "; ".join(f"{e['nr']} {NAMES.get(e['tip'], e['tip'])} {e['valoare']}".strip() for e in d["sarcini"]) or "nu sunt", "\n".join(d["atentie"]), d["cerere"], d["data"]] for d in items])
+            "\n".join(f"{people(e)} – {e['cota']}" for e in owners(d)), ", ".join(dict.fromkeys(t["categorie"] for t in d["teren"] if not t.get("radiat"))), sum(not c.get("radiat") for c in d["constructii"]),
+            "; ".join(f"{e['nr']} {NAMES.get(e['tip'], e['tip'])} {e['valoare']}".strip() for e in d["sarcini"] if not e.get("radiat")) or "nu sunt", "\n".join(d["atentie"]), d["cerere"], d["data"]] for d in items])
 
     def entries(k):
-        return [[d["cf"], e["nr"], NAMES.get(e["tip"], e["tip"]), p["nume"], e["cota"], p["cota"], p["detalii"], e["mod"], e["valoare"], e["text"], e["act"], e["inreg"], e["observatii"]]
+        return [[d["cf"], e["nr"], NAMES.get(e["tip"], e["tip"]) + (" (radiată)" if e.get("radiat") else ""), p["nume"], e["cota"], p["cota"], p["detalii"], e["mod"], e["valoare"], e["text"], e["act"], e["inreg"], e["observatii"]]
                 for d in items for e in d[k] for p in (e["persoane"] or [{"nume": "", "cota": "", "detalii": ""}])]
     head = ["CF", "Poziție", "Fel", "Persoana", "Cota înscrierii", "Cota persoanei", "Detalii", "Dobândit prin", "Valoare", "Înscriere", "Act", "Încheiere", "Observații"]
     sheet("Proprietari", head, entries("proprietari"))
@@ -439,7 +466,7 @@ def xlsx(items: list) -> bytes:
     sheet("Teren", ["CF", "Nr", "Categorie", "Intravilan", "Suprafață (mp)", "Tarla", "Parcelă", "Nr. topo", "Observații"],
           [[d["cf"], t["nr"], t["categorie"], t["intravilan"], t["mp"], t["tarla"], t["parcela"], t["topo"], t["obs"]] for d in items for t in d["teren"]])
     sheet("Construcții", ["CF", "Nr", "Număr cadastral", "Destinație", "Suprafață (mp)", "Situație juridică", "Observații"],
-          [[d["cf"], c["nr"], c["numar"], c["destinatie"], c["mp"], c["situatie"], c["obs"]] for d in items for c in d["constructii"]])
+          [[d["cf"], c["nr"], c["numar"], c["destinatie"], c["mp"], ("RADIATĂ; " if c.get("radiat") else "") + c["situatie"], c["obs"]] for d in items for c in d["constructii"]])
     sheet("Laturi", ["CF", "De la", "La", "Lungime (m)"], [[d["cf"], x["a"], x["b"], x["m"]] for d in items for x in d["segmente"]])
     f = io.BytesIO()
     wb.save(f)

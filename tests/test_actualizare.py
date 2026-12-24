@@ -168,7 +168,7 @@ def test_extrasul_de_dupa_receptie(files):
     sides = (20.0, 30.0, 20.0, 30.0)                               # în plan prima latură are 30 m
     new = extras("200", "10/04/2026", ((1, 48.0), (2, 20.0), (3, 100.0)), {"text": "", "acte": 610.0, "masurata": 600.0, "mp": 600.0}, sides, "Teren neimprejmuit; pct. 1-2 gard")
     r = results([new, *files], imprejmuire="împrejmuit parțial")     # ordinea încărcării nu contează
-    assert r["Construcții vechi fără acte"]["nivel"] == "info" and "C1, C2" in r["Construcții vechi fără acte"]["text"] and "Construcții neradiate" not in r
+    assert r["Construcții vechi fără acte"]["nivel"] == "atentie" and "C1, C2" in r["Construcții vechi fără acte"]["text"] and "Construcții neradiate" not in r
     assert r["Numerotarea punctelor în cartea funciară"]["nivel"] == "atentie" and "Împrejmuirea" in r
     ok = extras("200", "10/04/2026", ((3, 100.0),), {"text": "", "acte": 610.0, "masurata": 600.0, "mp": 600.0}, topo_sides(files))
     r = results([*files, ok])
@@ -467,8 +467,24 @@ def test_doar_constructiile_cu_acte_se_inscriu_si_se_radiaza(files):
         return act.ticks(act.build(got, f)), {x["titlu"]: x["nivel"] for x in act.check(act.build([*got, late], f))}
     t, r = go(False, False)
     assert ins not in t and rad not in t and other in t
-    assert r["Construcții vechi fără acte"] == "info" and "Construcții neradiate" not in r and r["C3 nu e în cartea funciară"] == "atentie"
+    assert r["Construcții vechi fără acte"] == "atentie" and "Construcții neradiate" not in r and r["C3 nu e în cartea funciară"] == "atentie"
     t, r = go(True, True)
     assert ins in t and rad in t and other not in t and r["Construcții neradiate"] == r["C3 nu e în cartea funciară"] == "grav"
     t, _ = go(False, True)
     assert ins in t and rad not in t and other in t
+
+
+def test_construciile_barate_sunt_radiate(files):
+    new = {**extras("200", "10/04/2026", ((1, 48.0), (2, 20.0), (3, 100.0))), "rol": "dupa"}
+    for c in new["constructii"][:2]:
+        c["radiat"] = True
+    r = results([*files, new])
+    assert r["Construcții radiate"]["nivel"] == "bine" and "C1, C2" in r["Construcții radiate"]["text"]
+    assert "Construcții vechi fără acte" not in r and "Construcții neradiate" not in r
+    files[0]["constructii"][1]["radiat"] = True                       # deja radiată dinainte: nu mai e nimic de ales, dar numărul ei nu se refolosește
+    files[1]["contururi"][1]["eticheta"] = ""
+    p = act.propose([files[0], files[1]])
+    assert [o["nr"] for o in p["vechi"]] == [1] and [b["nr"] for b in p["constructii"]] == [3]
+    k = form(files)
+    k["constructii"][0]["nr"] = 2
+    assert "Numere de construcții radiate" in {x["titlu"] for x in act.check(act.build(files, k))}

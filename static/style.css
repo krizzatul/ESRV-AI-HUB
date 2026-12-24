@@ -395,3 +395,5 @@ button.link { border: 0; background: none; color: var(--brand); padding: 4px; }
 .act .notice ul { margin: 6px 0 0; padding-left: 18px; }
 .act .notice li { margin: 3px 0; overflow-wrap: anywhere; }
 @media (max-width: 900px) { .act .agrid, .act .agrid.four { grid-template-columns: 1fr; } }
+table.list tr.cut td { text-decoration: line-through; color: var(--muted); }
+table.list tr.cut .pill { display: inline-block; text-decoration: none; }
