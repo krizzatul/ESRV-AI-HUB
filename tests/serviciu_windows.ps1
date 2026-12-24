@@ -18,7 +18,7 @@ function Proba([string]$pas) {
     $p = New-ScheduledTaskPrincipal -UserId "NT AUTHORITY\LOCAL SERVICE" -LogonType ServiceAccount -RunLevel Limited
     Register-ScheduledTask -TaskName "hubproba" -Action $a -Principal $p -Force | Out-Null
     Start-ScheduledTask -TaskName "hubproba"
-    $t = 0; do { Start-Sleep 1; $t++; $i = Get-ScheduledTaskInfo -TaskName "hubproba" } while (((Get-ScheduledTask -TaskName "hubproba").State -eq "Running" -or $i.LastTaskResult -eq 267011) -and $t -lt 180)
+    $t = 0; do { Start-Sleep 1; $t++; $i = Get-ScheduledTaskInfo -TaskName "hubproba" } while (((Get-ScheduledTask -TaskName "hubproba").State -eq "Running" -or $i.LastTaskResult -in 267009, 267011) -and $t -lt 180)
     Get-Content "$base\date\rezultat_$pas.log" -Encoding UTF8 -ErrorAction Continue
     if ($i.LastTaskResult -ne 0) { throw "Pasul $pas a esuat ($($i.LastTaskResult))" }
 }

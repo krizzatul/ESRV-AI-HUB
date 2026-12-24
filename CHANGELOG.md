@@ -1,5 +1,8 @@
 # Noutăți eSurvey AI Hub
 
+## 0.11.6 — culorile autentificării
+- Pagina de autentificare are fundalul și cardul albastru-închis, cu butonul și câmpul activ albastre, ca în celelalte aplicații ale firmei.
+
 ## 0.11.5 — câmpul „Cod 2FA”
 - La autentificare, câmpul „Cod 2FA” arată la fel ca „Utilizator” și „Parolă”.
 
