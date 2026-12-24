@@ -1,13 +1,15 @@
 """Arhive ZIP și RAR în chat: se desfac pe server, omul alege fișierele, iar cele alese devin atașamente obișnuite.
 
 Arhiva nu se păstrează. Până la alegere, conținutul stă în _primire/arh_<id>, cu nume neutre (0001.pdf), deci numele din arhivă nu
-ajung niciodată căi pe disc la ZIP. RAR se desface cu tar-ul din Windows (libarchive), într-un proces separat, supravegheat.
+ajung niciodată căi pe disc. RAR se desface cu libarchive, care vine cu Windows, într-un proces separat, supravegheat (unrar).
 """
+import ctypes.util
 import json
 import os
 import shutil
 import struct
 import subprocess
+import sys
 import threading
 import time
 import zipfile
@@ -16,6 +18,7 @@ from collections import Counter
 from pathlib import Path, PurePosixPath
 
 from . import attach, docs
+from .config import BASE_DIR
 from .docs import DocError, NotFound
 
 EXT = {".zip", ".rar"}
@@ -99,11 +102,11 @@ def _zip(src: Path, to: Path) -> list:
     return out
 
 
-def _tar() -> str:
+def _lib() -> str:
     if os.name == "nt":
-        p = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32" / "tar.exe"
+        p = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32" / "archiveint.dll"
         return str(p) if p.is_file() else ""
-    return shutil.which("bsdtar") or ""
+    return ctypes.util.find_library("archive") or ""
 
 
 def _size(d: Path) -> tuple:
@@ -122,8 +125,8 @@ LOCKED = "Arhiva are parolă. Desfă-o la tine și refă-o fără parolă."
 BROKEN = "Arhiva RAR e stricată sau incompletă."
 
 
-def _rar_toc(src: Path) -> list:
-    """(mărime, sumă CRC32) pentru fiecare fișier din RAR. tar-ul nu semnalează un RAR tăiat sau o sumă greșită, deci verificăm noi."""
+def _rar_toc(src: Path) -> tuple:
+    """[(mărime, sumă CRC32)] și {copie: original}. libarchive nu semnalează mereu un RAR tăiat sau o sumă greșită, deci verificăm noi."""
     end = src.stat().st_size
     with open(src, "rb") as f:
         try:
@@ -135,8 +138,8 @@ def _rar_toc(src: Path) -> list:
             raise DocError(BROKEN) from None
 
 
-def _toc5(f, end: int) -> list:
-    out = []
+def _toc5(f, end: int) -> tuple:
+    out, copies = [], {}
     while True:
         crc = struct.unpack("<I", f.read(4))[0]
         raw = f.read(3)                                       # mărimea antetului: cel mult 2 MB
@@ -155,20 +158,31 @@ def _toc5(f, end: int) -> list:
         if kind == 1 and _vint(h, at)[0] & 1 or flags & 0x18:
             raise DocError("Arhiva RAR e în mai multe volume. Desfă-o la tine și trimite-o ca ZIP.")
         if kind == 5:
-            return out
+            return out, copies
         if kind == 2:
             what, at = _vint(h, at)
             unpacked, at = _vint(h, at)
             _, at = _vint(h, at)
             at += 4 if what & 2 else 0
             sum_ = struct.unpack("<I", h[at:at + 4])[0] if what & 4 else None
+            _, y = _vint(h, at + (4 if what & 4 else 0))      # compresia
+            _, y = _vint(h, y)                                # sistemul
+            n, y = _vint(h, y)
+            name = h[y:y + n].decode("utf-8", "replace").replace("\\", "/")
             link, x = False, len(h) - extra
             while x < len(h):                                 # înregistrări: 1 = criptat, 5 = legătură
                 n, y = _vint(h, x)
-                rec = _vint(h, y)[0]
+                rec, z = _vint(h, y)
                 if rec == 1:
                     raise DocError(LOCKED)
-                link, x = link or rec == 5, y + n
+                if rec == 5:
+                    link = True
+                    how, z = _vint(h, z)
+                    _, z = _vint(h, z)
+                    k, z = _vint(h, z)
+                    if how in (4, 5):                         # legătură sau copie a unui fișier din aceeași arhivă
+                        copies[name] = h[z:z + k].decode("utf-8", "replace").replace("\\", "/")
+                x = y + n
             if not what & 1 and not link:
                 out.append((None if what & 8 else unpacked, sum_))
         if f.tell() + data > end:
@@ -186,7 +200,7 @@ def _vint(b: bytes, at: int) -> tuple:
     raise IndexError
 
 
-def _toc4(f, end: int) -> list:
+def _toc4(f, end: int) -> tuple:
     out = []
     while f.tell() < end:
         crc, kind, flags, size = struct.unpack("<HBHH", f.read(7))
@@ -213,7 +227,7 @@ def _toc4(f, end: int) -> list:
         if f.tell() + data > end:
             raise DocError(BROKEN)
         f.seek(data, 1)
-    return out
+    return out, {}
 
 
 def _crc(p: Path) -> int:
@@ -236,50 +250,43 @@ def _whole(toc: list, files: list) -> bool:
 
 
 def _rar(src: Path, to: Path) -> list:
-    exe = _tar()
-    if not exe:
+    lib = _lib()
+    if not lib:
         raise DocError("Pe acest server nu se pot desface arhive RAR. Trimite-o ca ZIP.")
-    toc = _rar_toc(src)
-    if len(toc) > MAX_ITEMS:
+    toc, copies = _rar_toc(src)
+    if len(toc) + len(copies) > MAX_ITEMS:
         raise DocError(f"Arhiva are peste {MAX_ITEMS} de fișiere.")
     _room(sum(s or 0 for s, _ in toc))
     raw = to / "rar"
     raw.mkdir()
-    log = to / "tar.log"
-    with open(log, "wb") as err:
-        p = subprocess.Popen([exe, "-xf", str(src), "-C", str(raw)], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=err,
-                             env={**os.environ, "LC_ALL": "C.UTF-8"}, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    with open(to / "nume.txt", "wb") as names, open(to / "erori.txt", "wb") as err:
+        p = subprocess.Popen([sys.executable, "-m", "app.unrar", lib, str(src), str(raw)], cwd=BASE_DIR, stdin=subprocess.DEVNULL, stdout=names, stderr=err,
+                             env={**os.environ, "PYTHONIOENCODING": "utf-8", "PYTHONUTF8": "1"}, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         end, why = time.time() + RAR_SECONDS, ""
         while p.poll() is None and not why:
             time.sleep(0.2)
             n, size = _size(raw)
             if time.time() > end:
                 why = "Desfacerea arhivei a durat prea mult și a fost oprită."
-            elif n > MAX_ITEMS:
-                why = f"Arhiva are peste {MAX_ITEMS} de fișiere."
-            elif size > MAX_TOTAL or shutil.disk_usage(raw).free < docs.MIN_FREE:
+            elif n > MAX_ITEMS or size > MAX_TOTAL or shutil.disk_usage(raw).free < docs.MIN_FREE:
                 why = "Arhiva desfăcută e prea mare. Trimite doar fișierele de care ai nevoie."
         if why:
             p.kill()
         p.wait()
-    msg = log.read_text(encoding="utf-8", errors="replace")
-    n, size = _size(raw)
-    if not why and n > MAX_ITEMS:
-        why = f"Arhiva are peste {MAX_ITEMS} de fișiere."
     if why:
         raise DocError(why)
-    got = [q for q in raw.rglob("*") if q.is_file() and not q.is_symlink()]
-    if p.returncode or not _whole(toc, got):
-        print("tar:", p.returncode, msg[-1500:])
+    if p.returncode or not _whole(toc, list(raw.iterdir())):
+        print("unrar:", p.returncode, (to / "erori.txt").read_text(encoding="utf-8", errors="replace")[-1500:])
         raise DocError("Arhiva RAR nu a putut fi desfăcută complet: e stricată sau folosește o compresie neobișnuită. Refă-o ca ZIP.")
+    at = {d["path"]: raw / f"{d['n']}.bin" for d in map(json.loads, (to / "nume.txt").read_text(encoding="utf-8").splitlines())}
+    for k, (name, first) in enumerate(copies.items()):
+        if first in at:
+            _room(at[first].stat().st_size)
+            shutil.copyfile(at[first], raw / f"c{k}.bin")
+            at[name] = raw / f"c{k}.bin"
     out = []
-    for base, dirs, files in os.walk(raw):
-        dirs.sort()
-        for f in sorted(files):
-            p = Path(base) / f
-            rel = p.relative_to(raw).as_posix()
-            if p.is_symlink() or not p.is_file() or _junk(rel):
-                continue
+    for rel, p in at.items():
+        if not _junk(rel):
             out.append({"path": rel, "size": p.stat().st_size, "file": ""})
             if e := _ext(rel):
                 out[-1]["file"] = f"{len(out):04d}{e}"

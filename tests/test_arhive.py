@@ -36,8 +36,8 @@ WORK = {"Lucrare țară/Memoriu [Ordin 600].txt": "memoriu", "Lucrare țară/Dos
 
 @pytest.mark.parametrize("make,name", [(zipped, "a.zip"), (lambda f: rar({k: v.encode() for k, v in f.items()}), "a.rar")])
 def test_cuprins_si_alegere(user, make, name):
-    if name == "a.rar" and not archive._tar():
-        pytest.skip("fără bsdtar")
+    if name == "a.rar" and not archive._lib():
+        pytest.skip("fără libarchive")
     r = send(user, make(WORK), name)
     assert r.status_code == 200, r.text
     d = r.json()
@@ -82,10 +82,11 @@ def test_nume_periculoase_nu_ies_din_dosar(user, tmp_path):
 
 
 def test_rar_care_iese_din_dosar(user, tmp_path):
-    if not archive._tar():
-        pytest.skip("fără bsdtar")
-    r = send(user, rar({"../../rau.txt": b"x", "a.txt": b"y"}), "a.rar")
-    assert not list(tmp_path.rglob("rau.txt")) and (r.status_code == 400 or [x["path"] for x in r.json()["files"]] == ["a.txt"])
+    if not archive._lib():
+        pytest.skip("fără libarchive")
+    d = send(user, rar({"../../rau.txt": b"x", "C:/Windows/rau2.txt": b"y"}), "a.rar").json()
+    base = docs.FILES_DIR / "_primire" / f"arh_{d['id']}"
+    assert len(d["files"]) == 2 and not list(tmp_path.rglob("rau*")) and all(p.parent == base for p in base.rglob("*"))
 
 
 def test_refuzuri(user, monkeypatch):
@@ -95,7 +96,7 @@ def test_refuzuri(user, monkeypatch):
     good = zipped({"a.txt": "x" * 5000})
     cases = [(b"MZ" * 50, "a.zip", "nu e o arhivă ZIP"), (b"PK\x03\x04" + b"x" * 99, "a.zip", "stricată"), (good[:60], "a.zip", "stricată"),
              (bytes(enc), "a.zip", "parolă"), (zipped({"a.exe": "MZ"}), "a.zip", "niciun fișier"), (good, "a.7z", "ZIP sau RAR"), (good, "a.rar", "nu e o arhivă RAR")]
-    if archive._tar():
+    if archive._lib():
         r2 = rar({"a.txt": b"abc" * 50, "b.txt": b"def" * 50})
         cases += [(r2[:-n], "a.rar", "stricată sau incompletă") for n in (3, 8, 12, 60, 158, 165, 190, 200, len(r2) - 9)]
         cases += [(r2.replace(b"defdef", b"dXfdef", 1), "a.rar", "desfăcută complet"), (r2.replace(b"b.txt", b"c.txt"), "a.rar", "stricată")]
@@ -108,7 +109,7 @@ def test_refuzuri(user, monkeypatch):
     assert "peste 1" in send(user, zipped({"a.txt": "x", "b.txt": "y"})).json()["detail"]
     monkeypatch.setattr(archive, "MAX_FILE", 10)
     assert send(user, good).status_code == 413
-    monkeypatch.setattr(archive, "_tar", lambda: "")
+    monkeypatch.setattr(archive, "_lib", lambda: "")
     monkeypatch.setattr(archive, "MAX_FILE", 10 ** 6)
     assert "ca ZIP" in send(user, rar({"a.txt": b"x"}), "a.rar").json()["detail"]
     assert left() == []
@@ -148,7 +149,7 @@ def test_rar_vechi(user):
     def make(main=0, file=0x8000, data=b"salut", crc=None):
         f = struct.pack("<IIBIIBBHI", len(data), len(data), 2, zlib.crc32(data) if crc is None else crc, 0x5A210000, 29, 0x30, 5, 32) + b"a.txt"
         return b"Rar!\x1a\x07\x00" + head(0x73, main, b"\0" * 6) + head(0x74, file, f) + data + head(0x7B, 0x4000, b"")
-    if archive._tar():
+    if archive._lib():
         assert [x["path"] for x in send(user, make(), "a.rar").json()["files"]] == ["a.txt"]
         for data, why in ((make(crc=1), "desfăcută complet"), (make(main=0x80), "parolă"), (make(file=0x8004), "parolă"), (make(main=1), "volume"), (make()[:-9], "incompletă")):
             r = send(user, data, "a.rar")

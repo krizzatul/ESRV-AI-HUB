@@ -53,7 +53,7 @@ def main(step: str, base: Path):
 
         from app import archive
         from tests.rar import rar
-        d = Path(tempfile.mkdtemp(dir=docs.FILES_DIR / "_primire"))                 # RAR, cu tar-ul din Windows
+        d = Path(tempfile.mkdtemp(dir=docs.FILES_DIR / "_primire"))                 # RAR, cu biblioteca din Windows
         (d / "a.rar").write_bytes(rar({"Lucrare țară/Memoriu [Ordin 600].txt": b"text"}))
         assert archive._rar(d / "a.rar", d) == [{"path": "Lucrare țară/Memoriu [Ordin 600].txt", "size": 4, "file": "0001.txt"}]
         secretul = backup.CONFIG["backup"]["passphrase"]
