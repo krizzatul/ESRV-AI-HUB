@@ -248,7 +248,14 @@ a.btn.primary { background: var(--brand); border-color: var(--brand); color: #ff
 /* ---------- fișiere atașate în chat ---------- */
 #attach { flex: none; width: 34px; height: 34px; padding: 0; border-radius: 50%; font-size: 19px; line-height: 1; margin: 0 4px 0 -6px; color: var(--muted); }
 #attach:hover { color: var(--brand); border-color: var(--brand); }
-.atts { max-width: 860px; margin: 0 auto 8px; display: flex; flex-wrap: wrap; gap: 8px; }
+.atts { max-width: 860px; margin: 0 auto 8px; }
+.attl { display: flex; flex-wrap: wrap; gap: 8px; max-height: 34vh; overflow-y: auto; }
+.attbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; font-size: 13px; margin-bottom: 8px; }
+.attbar span { color: var(--muted); }
+.attbar progress { width: 110px; }
+.attbar button, .archall button { padding: 4px 10px; font-size: 13px; }
+.archall { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 10px; }
+.sentmany summary { cursor: pointer; font-size: 13px; color: var(--muted); text-align: right; margin-bottom: 6px; }
 .att { display: flex; align-items: center; gap: 8px; max-width: 100%; background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 5px 6px 5px 12px; font-size: 13px; }
 .att span { color: var(--muted); overflow-wrap: anywhere; }
 .att .nm { border: 0; background: none; padding: 2px 0; line-height: 1.4; font-weight: 600; max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: none; opacity: 1; }

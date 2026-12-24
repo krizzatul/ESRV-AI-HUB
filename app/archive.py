@@ -25,6 +25,7 @@ EXT = {".zip", ".rar"}
 GB = 1024 ** 3
 MAX_FILE, MAX_TOTAL, MAX_ITEMS = 2 * GB, 5 * GB, 3000
 RAR_SECONDS, KEEP = 600, 2 * 3600
+FEW = 10                                  # până aici, arhiva se atașează direct, fără să mai alegi
 _MAGIC = {".zip": (b"PK\x03\x04", b"PK\x05\x06"), ".rar": (b"Rar!\x1a\x07",)}
 _JUNK = {"thumbs.db", "desktop.ini", ".ds_store"}
 _pick = threading.Lock()
@@ -301,12 +302,12 @@ def _ext(name: str) -> str:
 
 
 def _suggest(files: list):
-    """Bifate din start: documentele și planurile, fără poze și fără a doua variantă cu același nume (ex. dosarul „Semnate”)."""
+    """Bifate din start: tot, dacă sunt puține; altfel documentele și planurile, fără poze și fără a doua variantă cu același nume (ex. dosarul „Semnate”)."""
     seen: set = set()
     good = [f for f in files if not f["why"]]
     for f in sorted(good, key=lambda f: (attach.kind(_ext(f["path"])) not in ("document", "plan"), f["path"].count("/"), f["path"].lower())):
         name = PurePosixPath(f["path"]).name.lower()
-        f["pick"] = len(seen) < attach.MAX_IN_CHAT and name not in seen and (len(good) <= attach.MAX_IN_CHAT or attach.kind(_ext(name)) in ("document", "plan"))
+        f["pick"] = name not in seen and (len(good) <= FEW or attach.kind(_ext(name)) in ("document", "plan"))
         if f["pick"]:
             seen.add(name)
 
@@ -381,16 +382,14 @@ def take(user: str, aid: str, picks) -> list[dict]:
         if not isinstance(picks, list) or not picks or not all(type(i) is int and 0 <= i < len(d["files"]) and not d["files"][i]["why"] for i in picks):
             raise DocError("Alege cel puțin un fișier.")
         picks = sorted(set(picks))
-        if len(picks) > attach.MAX_IN_CHAT:
-            raise DocError(f"Cel mult {attach.MAX_IN_CHAT} fișiere odată.")
         (to / "cuprins.json").unlink()                        # a doua apăsare nu le mai ia o dată
     names = [PurePosixPath(d["files"][i]["path"]).name for i in picks]
-    out = []
+    out, same = [], Counter(n.lower() for n in names)
     try:
         for i, name in zip(picks, names):
             f = d["files"][i]
             parent = PurePosixPath(f["path"]).parent.name
-            if [n.lower() for n in names].count(name.lower()) > 1 and parent:
+            if same[name.lower()] > 1 and parent:
                 name = f"{parent} - {name}"                   # „PAD.pdf” și „Semnate - PAD.pdf”
             ext = _ext(name)
             try:

@@ -405,7 +405,7 @@ def _start_answer(user: str, d: dict, ip: str) -> tuple:
             c = chats.ask(user, cid, ask, model, colls)
             job.lines.append(json.dumps({"type": "job", "chat": cid, "title": c["title"], "n": len(c["messages"])}, ensure_ascii=False) + "\n")
         audit(user, "chat cu fișiere" if files else "chat pe documente" if colls else "chat",
-              model + (": " + ", ".join(f["name"] for f in files) if files else ""), ip)
+              model + (": " + ", ".join(f["name"] for f in files[:10]) + (f" și încă {len(files) - 10}" if len(files) > 10 else "") if files else ""), ip)
         job.run(_answer(user, model, msgs, files, colls, d.get("think"), job.link), model)
     except BaseException:
         jobs.release(job)

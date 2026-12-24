@@ -8,6 +8,9 @@
 - **Descarcă piesele** face cererea (Anexa 13), declarația (Anexa 14), memoriul tehnic, inventarele, calculul analitic și carnetele în Word, plus un raport de verificare intern. Cererea și declarația se completează cu datele proprietarului din CP. Ce lipsește apare cu roșu în memoriu, ca loc de completat.
 - Cifrele le calculează programul, nu modelul AI. Fișierele lucrării nu se păstrează pe server.
 - Nu face încă: PAD-ul, CP-ul și PDF-urile finale. Ștampila și semnătura le pui tu.
+- **Fără limită la numărul de fișiere** atașate în conversație, din arhivă sau alese direct. În fereastra arhivei ai „Bifează tot”, „Fără poze” și „Debifează tot”.
+- Când fișierele nu încap toate în ce poate citi modelul odată, Hub-ul caută în toate și îi dă părțile potrivite cu întrebarea, plus lista tuturor fișierelor. Un fișier numit în întrebare are prioritate.
+- Citirea pozelor și a scanărilor se oprește după 5 minute la o întrebare și continuă la următoarea; ce s-a citit se păstrează.
 
 ## 0.12.0 — arhive, CP și măsurători în chat
 - În meniul „+” există **Arhivă**; ZIP și RAR se pot și trage peste conversație. Hub-ul le desface pe server și îți arată cuprinsul pe dosare.

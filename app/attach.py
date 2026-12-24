@@ -27,7 +27,9 @@ GEO = {".cpxml", ".rw5", ".crd"}
 GB = 1024 ** 3
 LIMITS = [(IMG, 50 * 1024 ** 2, 300), (CAD, 200 * 1024 ** 2, 600), (CLOUD, 30 * GB, 3 * 3600), (TEXT | {".pdf"}, 200 * 1024 ** 2, 900), (GEO, 50 * 1024 ** 2, 300)]
 MAX_LIMIT = 30 * GB
-MAX_IN_CHAT = 10
+MAX_IN_CHAT = 3000                        # nu e o limită pentru om, ci pentru cereri stricate; cât arhiva cea mai mare
+OCR_SECONDS = 300                         # la o întrebare; ce rămâne se citește la următoarea, textul se păstrează
+SHARE = 2500                              # sub atâtea caractere de fișier, se aleg fragmente din toate la un loc
 KEEP_DAYS = 7
 IMAGES_SENT = 4
 RULES = ("Utilizatorul a atașat fișiere; conținutul lor e mai jos, citit de program. Suprafețele, lungimile, coordonatele și nivelurile din "
@@ -326,6 +328,78 @@ def collect(user: str, raw: list) -> list[dict]:
     return out[:MAX_IN_CHAT]
 
 
+def _vectors(r: dict, parts: list, model: str):
+    import numpy as np
+    f = _dir(r["id"]) / "vectori.npy"
+    if f.is_file() and len(v := np.load(f)) == len(parts):          # alt număr: între timp s-au mai citit pagini scanate
+        return v
+    v = np.vstack([docindex.embed(model, [p["text"] for p in parts[i:i + 24]]) for i in range(0, len(parts), 24)])
+    np.save(f, v)
+    return v
+
+
+def _named(r: dict, question: str) -> bool:
+    """Fișierul e numit în întrebare, cu sau fără extensie."""
+    q, n = question.lower(), r["name"].lower()
+    return n in q or len(Path(n).stem) > 3 and Path(n).stem in q
+
+
+def _pick_many(items: list, question: str, room: int):
+    """Multe fișiere: lista tuturor, apoi fragmentele cele mai potrivite din toate la un loc. items: [(r, antet, pagini)]; generator ca build."""
+    import numpy as np
+    heads = [h for _, h, _ in items]
+    out, used = [], 0
+    parts = [(k, p) for k, (_, _, pages) in enumerate(items) for p in doctext.chunks([(n or None, t) for n, t in pages])
+             or [{"page": n or None, "text": t.strip()} for n, t in pages if t.strip()]]
+    toks, words = [doctext.tokens(p["text"]) for _, p in parts], set(doctext.tokens(question))
+    names = [set(doctext.tokens(r["name"])) for r, _, _ in items]
+    sets = [set(t) for t in toks]
+    df = {w: sum(w in t for t in sets) for w in words}
+    score = np.array([sum(np.log(1 + len(parts) / df[w]) * t.count(w) / (t.count(w) + 1.5) for w in words if df[w]) for t in toks], float) if parts else np.zeros(0)
+    if len(score) and score.max() > 0:
+        score /= score.max()
+    try:
+        if 0 < len(parts) <= 3000:
+            model = docindex.embed_model()
+            q = docindex.embed(model, [question[:4000]])[0]
+            sim = np.zeros(len(parts))
+            for k, (r, _, _) in enumerate(items):
+                at = [i for i, (j, _) in enumerate(parts) if j == k]
+                if at:
+                    if not (_dir(r["id"]) / "vectori.npy").is_file():
+                        yield f"Caut în „{r['name']}” ({k + 1} din {len(items)})"
+                    v = _vectors(r, [parts[i][1] for i in at], model)
+                    if len(v) == len(at):
+                        sim[at] = v @ q
+            score = score + (sim - sim.min()) / max(float(np.ptp(sim)), 1e-9)
+    except (docindex.Wait, ollama.OllamaError, ValueError, OSError):
+        pass                               # rămâne căutarea după cuvinte
+    for i, (k, _) in enumerate(parts):
+        score[i] += 3 if _named(items[k][0], question) else 0.4 * len(names[k] & words) / max(1, len(words))
+    # lista fișierelor ia cel mult un sfert din loc; restul e pentru conținut
+    listed, size = [], 0
+    for r, _, _ in sorted(items, key=lambda x: not _named(x[0], question)):
+        if size + len(r["name"]) + 4 > room // 4:
+            break
+        listed.append(f"- {r['name']}")
+        size += len(r["name"]) + 4
+    more = len(items) - len(listed)
+    used += size
+    take: dict = {}
+    for i in np.argsort(-score, kind="stable"):
+        k, p = parts[int(i)]
+        cost = len(p["text"]) + 30 + (0 if k in take else len(heads[k]) + 12)
+        if used + cost <= room:
+            take.setdefault(k, []).append(int(i))
+            used += cost
+    for k in sorted(take):
+        out.append(heads[k] + "\n" + "\n[…]\n".join((f"[pagina {parts[i][1]['page']}] " if parts[i][1]["page"] else "") + parts[i][1]["text"] for i in sorted(take[k])))
+    head = f"LISTA FIȘIERELOR ({len(items)})\n" + "\n".join(listed) + (f"\n- … și încă {more}" if more else "")
+    n = sum(len(x) for x in take.values())
+    note = f"din {len(items)} fișiere, modelul a primit {n} din {len(parts)} fragmente, cele mai apropiate de întrebare (din {len(take)} fișiere). Ca să citească mai mult dintr-un fișier, scrie-i numele în întrebare" if n < len(parts) else ""
+    return [head, *out], note
+
+
 def _pick(r: dict, pages: list, question: str, room: int) -> tuple:
     """Document mai lung decât încape: începutul lui și fragmentele cele mai apropiate de întrebare."""
     import numpy as np
@@ -337,14 +411,9 @@ def _pick(r: dict, pages: list, question: str, room: int) -> tuple:
     df = {w: sum(w in set(t) for t in toks) for w in words}
     score = np.array([sum(np.log(1 + len(parts) / df[w]) * t.count(w) / (t.count(w) + 1.5) for w in words if df[w]) for t in toks])
     try:
-        f = _dir(r["id"]) / "vectori.npy"
         model = docindex.embed_model()
         if len(parts) <= 1500:
-            if f.is_file():
-                v = np.load(f)
-            else:
-                v = np.vstack([docindex.embed(model, [p["text"] for p in parts[i:i + 24]]) for i in range(0, len(parts), 24)])
-                np.save(f, v)
+            v = _vectors(r, parts, model)
             if len(v) == len(parts):
                 sim = v @ docindex.embed(model, [question[:4000]])[0]
                 score = score / max(score.max(), 1e-9) + (sim - sim.min()) / max(float(np.ptp(sim)), 1e-9)
@@ -369,7 +438,7 @@ def build(items: list, question: str, model: str, num_ctx: int, reserve: int, ta
     """Generator: dă pașii de afișat și întoarce (text, imagini base64, tokeni pentru imagini, notă)."""
     import base64
     vision = "vision" in ollama.caps(model)
-    data = [(r, _result(r["id"])) for r in items]
+    data = [(r, _result(r["id"])) for r in sorted(items, key=lambda r: not _named(r, question))]      # întâi cele numite în întrebare
     # imaginile întâi: fiecare fișier primește prima lui imagine înainte ca vreunul să o primească pe a doua
     queue = [(r, im) for k in range(8) for r, d in data for im in d.get("images", [])[k:k + 1]]
     images, img_tokens, given, read, sent, notes = [], 0, set(), {}, {}, []
@@ -387,10 +456,14 @@ def build(items: list, question: str, model: str, num_ctx: int, reserve: int, ta
             notes.append(f"modelul a primit {len(images)} din {len(queue)} imagini")
     # paginile scanate pe care modelul nu le vede sunt citite cu modelul de imagini; textul se păstrează
     todo = [(r, im) for r, im in queue if (r["id"], im["file"]) not in given and kind(r["ext"]) in ("imagine", "document")]
-    ocr = None
+    todo.sort(key=lambda x: (not _named(x[0], question), kind(x[0]["ext"]) == "imagine"))        # scanările înaintea pozelor
+    ocr, end, late = None, time.monotonic() + OCR_SECONDS, 0
     for k, (r, im) in enumerate(todo):
         f = _dir(r["id"]) / (im["file"] + ".txt")
         if not f.is_file():
+            if time.monotonic() > end:
+                late += 1
+                continue
             ocr = doctext.ocr_model() if ocr is None else ocr
             if not ocr:
                 break
@@ -399,27 +472,39 @@ def build(items: list, question: str, model: str, num_ctx: int, reserve: int, ta
             with Image.open(_dir(r["id"]) / im["file"]) as pic:
                 f.write_text(doctext.ocr(pic, ocr), encoding="utf-8")
         read[(r["id"], im.get("page", 0))] = f.read_text(encoding="utf-8")
+    if late:
+        notes.append(f"{'o poză sau pagină scanată nu a' if late == 1 else f'{late} poze sau pagini scanate nu au'} fost încă citite, ca să nu aștepți prea mult; pune din nou întrebarea și citirea continuă")
     if not vision and queue:
         notes.append("modelul ales nu vede imagini; a primit doar textul din ele" if read else "modelul ales nu vede imagini; alege unul care le înțelege, de ex. un model Qwen 3.5 sau 4")
     room = max(2000, int((num_ctx - reserve - img_tokens) * 2.4) - taken)
     each, out = room // max(1, len(data)), []
     left = room
+
+    def head(r):
+        return f"FIȘIER: {r['name']} ({kind(r['ext'])})" + (f"\n{'; '.join(sent[r['id']])}" if r["id"] in sent else "")
+
+    def paged(r, d):
+        return [(n, "\n".join(x for x in (t, read.get((r["id"], n), "") if not t.strip() else "") if x)) for n, t in d.get("pages", [])] or \
+            [(0, x) for (a, _), x in read.items() if a == r["id"]]
+    if each < SHARE:
+        every = [(r, head(r), [(0, d["text"])] if d.get("text") else paged(r, d)) for r, d in data]
+        if sum(len(h) + sum(len(t) for _, t in p) for _, h, p in every) > room:
+            out, note = yield from _pick_many(every, question, room)
+            return "FIȘIERE ATAȘATE\n\n" + "\n\n---\n\n".join(out) + "\n\nÎNTREBAREA\n\n", images, img_tokens, "; ".join(n for n in (*notes, note) if n)
     for i, (r, d) in enumerate(sorted(data, key=lambda x: len(x[1].get("text") or "") + sum(len(t) for _, t in x[1].get("pages", [])))):
         each = left // (len(data) - i)     # fișierele scurte lasă loc celor lungi
-        head = f"FIȘIER: {r['name']} ({kind(r['ext'])})" + (f"\n{'; '.join(sent[r['id']])}" if r["id"] in sent else "")
         if d.get("text"):
             t = d["text"]
             if len(t) > each:
                 t = t[:each].rsplit("\n", 1)[0] + "\n[… restul nu a încăput]"
                 notes.append(f"datele din „{r['name']}” nu au încăput complet")
         else:
-            pages = [(n, "\n".join(x for x in (t, read.get((r["id"], n), "") if not t.strip() else "") if x)) for n, t in d.get("pages", [])] or \
-                [(0, x) for (a, _), x in read.items() if a == r["id"]]
+            pages = paged(r, d)
             t = "\n\n".join((f"[pagina {n}]\n" if n else "") + x for n, x in pages if x.strip())
             if len(t) > each:
                 yield f"Caut în „{r['name']}” părțile potrivite"
                 t, note = _pick(r, pages, question, each)
                 notes.append(note)
         left -= len(t)
-        out.append(head + ("\n" + t if t else ""))
+        out.append(head(r) + ("\n" + t if t else ""))
     return "FIȘIERE ATAȘATE\n\n" + "\n\n---\n\n".join(out) + "\n\nÎNTREBAREA\n\n", images, img_tokens, "; ".join(n for n in notes if n)
