@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, Request
 from fastapi.responses import FileResponse
 from starlette.concurrency import run_in_threadpool
 
-from . import attach, auth, docindex, docs, docsearch
+from . import archive, attach, auth, docindex, docs, docsearch
 from .auth import audit, require_user
 from .web import _body, _err
 
@@ -146,10 +146,13 @@ async def api_search(request: Request, s=Depends(require_user)):
 ATTACH_PATH = "/api/attach"
 
 
-@router.post(ATTACH_PATH)
-async def api_attach(request: Request, name: str, s=Depends(require_user)):
+ARCHIVE_PATH = ATTACH_PATH + "/arhiva"
+
+
+async def _receive(request: Request, name: str, s: dict, check, add):
+    """Corpul cererii e fișierul: se scrie pe disc pe măsură ce sosește, cu limita verificată pe parcurs."""
     cl = request.headers.get("content-length", "")
-    name, ext, limit = await run_in_threadpool(_do, attach.check, name, int(cl) if cl.isdigit() else 0)
+    name, ext, limit = await run_in_threadpool(_do, check, name, int(cl) if cl.isdigit() else 0)
     tmp_dir = docs.FILES_DIR / "_primire"
     tmp_dir.mkdir(parents=True, exist_ok=True)
     _old_parts(tmp_dir)
@@ -161,11 +164,36 @@ async def api_attach(request: Request, name: str, s=Depends(require_user)):
                 if size > limit:
                     _err(ValueError(f"„{name}” e prea mare."), 413)
                 await run_in_threadpool(f.write, part)
-        r = await run_in_threadpool(_do, attach.add, s["user"], name, ext, tmp)
+        return await run_in_threadpool(_do, add, s["user"], name, ext, tmp)
     finally:
         tmp.unlink(missing_ok=True)
-    audit(s["user"], "fișier atașat în chat", name, s["ip_now"])
+
+
+@router.post(ATTACH_PATH)
+async def api_attach(request: Request, name: str, s=Depends(require_user)):
+    r = await _receive(request, name, s, attach.check, attach.add)
+    audit(s["user"], "fișier atașat în chat", r["name"], s["ip_now"])
     return r
+
+
+@router.post(ARCHIVE_PATH)
+async def api_archive(request: Request, name: str, s=Depends(require_user)):
+    """Desface arhiva și întoarce cuprinsul; nimic nu e atașat până nu se alege."""
+    return await _receive(request, name, s, archive.check, archive.open_)
+
+
+@router.post(ARCHIVE_PATH + "/{aid}")
+async def api_archive_take(aid: str, request: Request, s=Depends(require_user)):
+    d = await _body(request)
+    out = await run_in_threadpool(_do, archive.take, s["user"], aid, d.get("pick"))
+    audit(s["user"], "fișiere atașate din arhivă", ", ".join(x["name"] for x in out if "id" in x)[:400], s["ip_now"])
+    return {"files": out}
+
+
+@router.delete(ARCHIVE_PATH + "/{aid}")
+def api_archive_drop(aid: str, s=Depends(require_user)):
+    _do(archive.drop, s["user"], aid)
+    return {"ok": True}
 
 
 @router.get("/api/attach/{aid}")

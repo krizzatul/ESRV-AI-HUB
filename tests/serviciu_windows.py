@@ -49,6 +49,13 @@ def main(step: str, base: Path):
             data = copy.read_bytes()
             copy.unlink()
         copy.write_bytes(data)
+        import tempfile
+
+        from app import archive
+        from tests.rar import rar
+        d = Path(tempfile.mkdtemp(dir=docs.FILES_DIR / "_primire"))                 # RAR, cu biblioteca din Windows
+        (d / "a.rar").write_bytes(rar({"Lucrare țară/Memoriu [Ordin 600].txt": b"text"}))
+        assert archive._rar(d / "a.rar", d) == [{"path": "Lucrare țară/Memoriu [Ordin 600].txt", "size": 4, "file": "0001.txt"}]
         secretul = backup.CONFIG["backup"]["passphrase"]
         assert secretul == PW
         backup.start_restore({"name": h["file"]}, "sef")                            # peste datele actuale, cu fișierele jurnalului deschise

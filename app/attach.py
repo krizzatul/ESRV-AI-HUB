@@ -23,8 +23,9 @@ IMG = {".jpg", ".jpeg", ".png", ".tif", ".tiff", ".webp", ".bmp"}
 CAD = {".dwg", ".dxf"}
 CLOUD = {".e57", ".las", ".laz", ".ply", ".pts", ".xyz"}
 TEXT = {".docx", ".txt", ".md", ".csv", ".rtf", ".html", ".htm"}
+GEO = {".cpxml", ".rw5", ".crd"}
 GB = 1024 ** 3
-LIMITS = [(IMG, 50 * 1024 ** 2, 300), (CAD, 200 * 1024 ** 2, 600), (CLOUD, 30 * GB, 3 * 3600), (TEXT | {".pdf"}, 200 * 1024 ** 2, 900)]
+LIMITS = [(IMG, 50 * 1024 ** 2, 300), (CAD, 200 * 1024 ** 2, 600), (CLOUD, 30 * GB, 3 * 3600), (TEXT | {".pdf"}, 200 * 1024 ** 2, 900), (GEO, 50 * 1024 ** 2, 300)]
 MAX_LIMIT = 30 * GB
 MAX_IN_CHAT = 10
 KEEP_DAYS = 7
@@ -63,7 +64,7 @@ def check(name: str, size: int) -> tuple:
     limit, _ = limit_for(ext)
     if not limit:
         hint = " Salvează-l ca .docx." if ext == ".doc" else " Pozele de pe iPhone se trimit ca JPG." if ext == ".heic" else ""
-        raise DocError(f"„{name}”: tip neacceptat.{hint} Se pot atașa imagini, PDF, Word, text, DWG, DXF și nori de puncte (E57, LAS, LAZ, PLY, PTS, XYZ).")
+        raise DocError(f"„{name}”: tip neacceptat.{hint} Se pot atașa imagini, PDF, Word, text, DWG, DXF, CP (CPXML), carnete RW5, puncte CRD și nori de puncte (E57, LAS, LAZ, PLY, PTS, XYZ).")
     if size > limit:
         raise DocError(f"„{name}” depășește limita de {limit // GB} GB." if limit >= GB else f"„{name}” depășește limita de {limit // 1024 ** 2} MB.")
     if ext == ".dwg":
@@ -87,6 +88,8 @@ def looks_right(p: Path, ext: str) -> bool:
         with open(p, "rb") as f:
             head = f.read(4096)
         return head.startswith(b"AutoCAD Binary DXF") or b"SECTION" in head
+    if ext in GEO:                         # cititorul din geodata spune el ce nu se potrivește
+        return True
     return docs.looks_right(p, ext)
 
 

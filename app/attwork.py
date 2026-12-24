@@ -55,7 +55,7 @@ def _pages(src: Path, out: Path) -> dict:
 
 
 def main(src: Path, out: Path, work: Path) -> dict:
-    from . import cad, cloud, doctext
+    from . import cad, cloud, doctext, geodata
     from .attach import CAD, CLOUD, IMG
     ext = src.suffix.lower()
     try:
@@ -65,10 +65,13 @@ def main(src: Path, out: Path, work: Path) -> dict:
             return cloud.analyse(src, out, _step)
         if ext in IMG or ext == ".pdf":
             return _pages(src, out)
+        if ext in geodata.EXT:
+            _step("Citesc datele")
+            return geodata.read(src)
         _step("Citesc textul")
         t = doctext.simple_text(src)
         return {"pages": [[0, t]], "images": [], "note": ""} if t.strip() else {"error": "Documentul nu conține text."}
-    except (cad.CadError, cloud.CloudError, doctext.TextError) as e:
+    except (cad.CadError, cloud.CloudError, doctext.TextError, geodata.GeoError) as e:
         return {"error": str(e)}
     except MemoryError:
         return {"error": "Fișierul e prea mare pentru memoria disponibilă."}

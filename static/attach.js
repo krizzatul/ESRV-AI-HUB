@@ -25,7 +25,7 @@ function paintAtts() {
   el.hidden = !A.items.length;
   el.innerHTML = A.items.map((x) => {
     const p = x.st === "up" ? x.pct : x.total ? Math.round((x.done / x.total) * 100) : null;
-    const t = x.st === "up" ? `se încarcă ${x.pct}%` : x.st === "work" ? `${x.step || "la rând"}${p != null ? ` ${Math.min(p, 100)}%` : "…"}` : x.st === "bad" ? x.note.replace(`„${x.name}” `, "").replace(`„${x.name}”: `, "") : x.note || KIND[x.kind];
+    const t = x.st === "up" ? (x.pct === 100 && /\.(zip|rar)$/i.test(x.name) ? "se desface…" : `se încarcă ${x.pct}%`) : x.st === "work" ? `${x.step || "la rând"}${p != null ? ` ${Math.min(p, 100)}%` : "…"}` : x.st === "bad" ? x.note.replace(`„${x.name}” `, "").replace(`„${x.name}”: `, "") : x.note || KIND[x.kind];
     return `<div class="att ${x.st}"><button class="nm" data-open="${x.key}" ${x.st === "ok" ? "" : "disabled"} title="${esc(x.name)}">${esc(x.name)}</button><span>${esc(t)}</span>${x.st === "ok" ? planLinks(x.id, x.plans?.length) : ""}${p != null && x.st !== "ok" ? `<progress max="100" value="${p}"></progress>` : ""}<button class="rm" data-rm="${x.key}" aria-label="Scoate ${esc(x.name)}">×</button></div>`;
   }).join("");
 }
@@ -33,17 +33,19 @@ function paintAtts() {
 function attachFiles(files) {
   if (S.busy) return toast("Așteaptă să termine răspunsul.", true);
   for (const f of files) {
+    const zip = /\.(zip|rar)$/i.test(f.name || "");
     if (A.items.length >= 10) { toast("Cel mult 10 fișiere odată.", true); break; }
     const x = { key: Math.random().toString(36).slice(2), name: f.name || "imagine.png", size: f.size, st: "up", pct: 0 };
     A.items.push(x);
     const h = (x.xhr = new XMLHttpRequest());       // arată cât s-a trimis; fetch nu poate
-    h.open("POST", "/api/attach?" + new URLSearchParams({ name: x.name }));
+    h.open("POST", `/api/attach${zip ? "/arhiva" : ""}?` + new URLSearchParams({ name: x.name }));
     h.setRequestHeader("x-hub-request", "1");
     h.setRequestHeader("Content-Type", "application/octet-stream");
     h.upload.addEventListener("progress", (e) => { x.pct = e.total ? Math.floor((e.loaded / e.total) * 100) : 0; paintAtts(); });
     h.addEventListener("load", () => {
       if (h.status === 401) { location.href = "/login"; return; }
       let d = {}; try { d = JSON.parse(h.responseText); } catch { /* fără JSON */ }
+      if (h.status === 200 && zip) return openArchive(x, d);
       if (h.status === 200) Object.assign(x, { id: d.id, kind: d.kind, name: d.name, st: "work" });
       else Object.assign(x, { st: "bad", note: d.detail || `Eroare ${h.status}` });
       paintAtts(); pollAtts();
@@ -52,6 +54,53 @@ function attachFiles(files) {
     h.send(f);
   }
   paintAtts();
+}
+
+// Arhiva desfăcută: dacă încape tot, se atașează direct; altfel alegi ce să citească modelul.
+async function openArchive(x, d) {
+  const still = () => A.items.includes(x);
+  const drop = () => api(`/api/attach/arhiva/${d.id}`, { method: "DELETE" }).catch(() => {});
+  if (!still()) return drop();
+  const free = 11 - A.items.length;                 // locul arhivei se eliberează
+  const good = d.files.map((f, i) => i).filter((i) => !d.files[i].why), skipped = d.files.length - good.length;
+  const take = async (pick) => {
+    const r = await post(`/api/attach/arhiva/${d.id}`, { pick });
+    if (!still()) { r.files.forEach((f) => f.id && api("/api/attach/" + f.id, { method: "DELETE" }).catch(() => {})); return; }
+    A.items.splice(A.items.indexOf(x), 1, ...r.files.map((f) => ({ key: Math.random().toString(36).slice(2), name: f.name, id: f.id, kind: f.kind, st: f.id ? "work" : "bad", note: f.error, pct: 100 })));
+    paintAtts(); pollAtts();
+  };
+  if (good.length <= free) {
+    try { await take(good); if (skipped) toast(`${skipped === 1 ? "Un fișier din arhivă a fost sărit" : `${skipped} fișiere din arhivă au fost sărite`}: tip neacceptat sau fișier gol.`); }
+    catch (e) { x.st = "bad"; x.note = e.message; paintAtts(); }
+    return;
+  }
+  let dir = null, left = free;
+  const rows = d.files.map((f, i) => {
+    const cut = f.path.lastIndexOf("/"), folder = f.path.slice(0, Math.max(cut, 0)), on = f.pick && left > 0 && (left--, true);
+    const head = folder !== dir ? `<h4>${esc((dir = folder) || "În arhivă")}</h4>` : "";
+    return `${head}<label class="${f.why ? "off" : ""}"><input type="checkbox" data-n="${i}" ${on ? "checked" : ""} ${f.why ? "disabled" : ""}><span>${esc(f.path.slice(cut + 1))}</span><small>${esc(f.why || fmtSize(f.size))}</small></label>`;
+  }).join("");
+  const m = modal(`Alege din „${d.name}”`, `<p class="muted" style="margin-top:0">Se pot atașa cel mult ${free} fișiere odată. Cu cât sunt mai puține, cu atât modelul citește mai mult din fiecare.</p><div class="arch">${rows}</div>`,
+    `<span class="muted" id="arN" role="status" style="margin-right:auto"></span><button data-x="no">Anulează</button><button class="primary" data-x="ok">Atașează</button>`, "", true);
+  const picked = () => [...m.querySelectorAll("[data-n]:checked")].map((c) => +c.dataset.n);
+  const count = () => {
+    const n = picked().length;
+    $("#arN", m).textContent = `${n} din cel mult ${free}`;
+    $("[data-x=ok]", m).disabled = !n || n > free;
+    m.querySelectorAll("[data-n]").forEach((c) => { if (!c.closest(".off")) c.disabled = !c.checked && n >= free; });
+  };
+  const cancel = () => { m.remove(); drop(); A.items = A.items.filter((y) => y !== x); paintAtts(); };
+  count();
+  m.addEventListener("change", count);
+  m.addEventListener("keydown", (e) => { if (e.key === "Escape") cancel(); });
+  m.addEventListener("click", async (e) => {
+    if (e.target.dataset.x === "no") cancel();
+    if (e.target.dataset.x === "ok") {
+      e.target.disabled = true;
+      try { await take(picked()); m.remove(); input.focus(); } catch (err) { toast(err.message, true); e.target.disabled = false; }
+    }
+  });
+  $("[data-x=ok]", m).focus();
 }
 
 function pollAtts() {
@@ -106,6 +155,10 @@ const ATT_TYPES = [
     i: svg(`<g stroke="none">${[[4, 11], [6.2, 9.3], [8, 7.7], [10, 6], [12, 4.4], [14, 6], [16, 7.7], [17.8, 9.3], [20, 11]].map(([x, y]) => `<circle cx="${x}" cy="${y}" r="1.15" fill="#7a4fd0"/>`).join("")}${[13.4, 16, 18.6].flatMap((y) => [[5.8, y], [18.2, y]]).map(([x, y]) => `<circle cx="${x}" cy="${y}" r="1.15" fill="#9a78e0"/>`).join("")}${[5.8, 8.3, 15.7, 18.2].map((x) => `<circle cx="${x}" cy="20.6" r="1.15" fill="#b89df0"/>`).join("")}${[[10.2, 14], [13.8, 14], [12, 13.6], [10.2, 17], [13.8, 17], [10.2, 20.6], [13.8, 20.6]].map(([x, y]) => `<circle cx="${x}" cy="${y}" r=".95" fill="#2aa7b8"/>`).join("")}</g>`) },
   { t: "Word și text", d: "DOCX, TXT, CSV, RTF, HTML", ext: ".docx,.txt,.md,.csv,.rtf,.html,.htm",
     i: svg('<path d="M6 2.8h8.2L19 7.6v13.6H6z" fill="#e8edf5" stroke="#4a6289"/><path d="M14 2.8v5h5" stroke="#4a6289"/><path d="M8.6 12l1.4 5.6 2.2-4.6 2.2 4.6 1.6-5.6" stroke="#4a6289" stroke-width="1.5"/>') },
+  { t: "CP și măsurători", d: "CPXML, RW5, CRD · suprafețe, puncte, precizii", ext: ".cpxml,.rw5,.crd",
+    i: svg('<circle cx="12" cy="7" r="3.4" fill="#fde3df" stroke="#c03a2b"/><path d="M12 3.6v6.8M8.6 7h6.8" stroke="#c03a2b" stroke-width="1.3"/><path d="M12 10.6v3M12 13.2 6.4 21M12 13.2 17.6 21M12 13.2V21" stroke="#5a6675"/>') },
+  { t: "Arhivă", d: "ZIP, RAR · alegi ce fișiere se citesc", ext: ".zip,.rar",
+    i: svg('<path d="M3 7.2V5.6c0-.9.7-1.6 1.6-1.6h4.6l2 2.4h8.2c.9 0 1.6.7 1.6 1.6v10.4c0 .9-.7 1.6-1.6 1.6H4.6c-.9 0-1.6-.7-1.6-1.6z" fill="#fff0c9" stroke="#b9801a"/><path d="M15 6.6v2M15 10.2v1.6M15 13.4v1.4" stroke="#b9801a" stroke-width="2"/><rect x="13.4" y="15.4" width="3.2" height="3" rx=".8" fill="#fff" stroke="#b9801a" stroke-width="1.3"/>') },
 ];
 const attBtn = $("#attach"), attMenu = $("#attMenu");
 attMenu.innerHTML = ATT_TYPES.map((x, i) => `<button type="button" role="menuitem" tabindex="-1" data-i="${i}">${x.i}<span><b>${x.t}</b> <small>${x.d}</small></span></button>`).join("")
