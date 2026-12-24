@@ -9,7 +9,7 @@
 <link rel="apple-touch-icon" href="/static/apple-touch-icon.png?v=2">
 <link rel="manifest" href="/static/manifest.json">
 <meta name="theme-color" content="#0b0c0f">
-<link rel="stylesheet" href="/static/autentificare.css">
+<link rel="stylesheet" href="/static/autentificare.css?v=2">
 </head>
 <body class="auth-page">
 <form class="auth" id="f" autocomplete="on">
@@ -21,7 +21,7 @@
       <input name="password" type="password" placeholder="Parolă" aria-label="Parolă" autocomplete="current-password" required>
       <button type="button" class="auth-eye" id="ochi" aria-label="Arată parola" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg></button>
     </div>
-    <input class="auth-code" name="code" placeholder="Cod 2FA" aria-label="Cod 2FA din aplicația de pe telefon" inputmode="numeric" autocomplete="one-time-code" maxlength="7" hidden>
+    <input name="code" placeholder="Cod 2FA" aria-label="Cod 2FA din aplicația de pe telefon" inputmode="numeric" autocomplete="one-time-code" maxlength="7" hidden>
   </div>
   <div class="auth-err" id="err" role="alert"></div>
   <button class="auth-go" type="submit">Conectare</button>

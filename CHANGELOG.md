@@ -1,5 +1,8 @@
 # Noutăți eSurvey AI Hub
 
+## 0.11.5 — câmpul „Cod 2FA”
+- La autentificare, câmpul „Cod 2FA” arată la fel ca „Utilizator” și „Parolă”.
+
 ## 0.11.4 — pagină de autentificare nouă
 - Autentificarea are aspectul comun al aplicațiilor firmei: pictograma, numele, câmpurile și un buton care arată parola.
 - Regulile rămân cele de până acum. Din internet, utilizatorul, parola și codul 2FA se cer împreună, pe aceeași pagină, deci nimeni nu află dacă a ghicit parola.
