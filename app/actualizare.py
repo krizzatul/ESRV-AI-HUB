@@ -947,14 +947,14 @@ def _after(d: dict, add) -> None:
         return
     left = {_no(c["numar"]): c for c in new["constructii"]}
     still = [o for o in d["vechi"] if o["act"] == "radiere" and o["nr"] in left]
-    if still:
-        total = sum(c["mp"] or 0 for c in left.values())
-        add("grav", "Construcții neradiate", f"În extrasul nr. {new['cerere']} din {new['data'].replace('/', '.')}, {_list(still)} sunt încă înscrise. Cartea funciară are {len(left)} construcții cu {mp1(total)} mp în total, "
-            f"iar planul are {len(d['constructii'])}, cu {mp1(sum(b['mp'] for b in d['constructii']))} mp.")
+    if legal := [o for o in still if o["acte"]]:
+        add("grav", "Construcții neradiate", f"În extrasul nr. {new['cerere']} din {new['data'].replace('/', '.')}, {_list(legal)} {'e încă înscrisă' if len(legal) == 1 else 'sunt încă înscrise'}, deși {'are' if len(legal) == 1 else 'au'} acte și ai cerut radierea.")
+    if plain := [o for o in still if not o["acte"]]:
+        add("info", "Construcții vechi fără acte", f"{_list(plain)} apar în continuare în extrasul nr. {new['cerere']}. Construcțiile fără acte nu se radiază la cerere, deci e normal.")
     for b in d["constructii"]:
         c = left.get(b["nr"])
         if not c:
-            add("grav", f"C{b['nr']} nu e în cartea funciară", f"Lipsește din extrasul nr. {new['cerere']}.")
+            add("grav" if b["acte"] else "atentie", f"C{b['nr']} nu e în cartea funciară", f"Lipsește din extrasul nr. {new['cerere']}." + ("" if b["acte"] else " Construcția e fără acte, deci apare doar dacă a fost introdusă grafic în eTerra."))
         elif c["mp"] and abs(c["mp"] - b["mp"]) > 0.51:
             add("atentie", f"C{b['nr']} în cartea funciară", f"E înscrisă cu {mp1(c['mp'])} mp, iar în plan are {b['mp']:.1f} mp.")
     for b in (d["cp"] or {}).get("constructii", []):
@@ -982,11 +982,18 @@ def _after(d: dict, add) -> None:
 
 
 def ticks(d: dict) -> list:
-    """Ce ar trebui bifat în cerere, după operațiunile din memoriu."""
-    acts, nums = {o["act"] for o in d["vechi"]}, {o["nr"] for o in d["vechi"] if o["act"] in ("ramane", "modificare")}
+    """Ce ar trebui bifat în cerere, după operațiunile din memoriu.
+
+    Construcțiile fără acte nu se înscriu și nu se radiază la cerere: sunt doar figurate pe PAD și introduse grafic în eTerra.
+    De aceea bifele pentru construcții vin numai din cele cu acte, iar restul intră la „alte informații tehnice”."""
+    nums, legal = {o["nr"] for o in d["vechi"] if o["act"] in ("ramane", "modificare")}, {b["nr"] for b in d["constructii"] if b["acte"]}
+    new = [b for b in d["constructii"] if b["nr"] not in nums]
+    changed = [o for o in d["vechi"] if o["act"] in ("radiere", "modificare")]
+    big = [o for o in changed if o["acte"] or o["act"] == "modificare" and o["nr"] in legal]
     out = ["actualizare informații cadastrale"]
-    out += ["înscriere construcții"] if any(b["nr"] not in nums for b in d["constructii"]) else []
-    out += ["extindere / radiere construcții"] if acts & {"radiere", "modificare"} else []
+    out += ["înscriere construcții"] if any(b["acte"] for b in new) else []
+    out += ["extindere / radiere construcții"] if big else []
+    out += ["alte informații tehnice cu privire la imobil"] if any(not b["acte"] for b in new) or len(changed) > len(big) else []
     out += ["modificarea suprafeței imobilului"] if d["mp_acte"] and round(d["mp"]) != round(d["mp_acte"]) else []
     out += ["actualizare categorii de folosință / destinații"] if new_category(d) else []
     return [x for x in OBJECT[0] if x in out or x in d["op"]]
@@ -1283,7 +1290,8 @@ def raport(d: dict, res: list) -> bytes:
         w.p(x, num="-", left=0.63, first=-0.63)
     if new_address(d):
         w.p("partea II, notarea: adresa", num="-", left=0.63, first=-0.63)
-    w.p("Verifică și partea II a cererii (notare, radiere) și dacă declarația notarială acoperă toate operațiunile, nu doar suprafața.", before=4)
+    if any(not b["acte"] for b in [*d["constructii"], *(o for o in d["vechi"] if o["act"] == "radiere")]):
+        w.p("Construcțiile fără acte nu se înscriu și nu se radiază la cerere: se figurează pe PAD și se introduc grafic în eTerra.", before=4)
     w.p("Ce intră în PDF-urile din Dosar", bold=True, size=13, before=10, after=3, keep=True)
     order = ["cererea semnată (Anexa 13)", "declarația semnată (Anexa 14)", *(v for k, v in PIECES.items() if not (k in ("gps", "ts") and not d[k] or k == "masurate" and not d["puncte"])), "copiile buletinelor sau CUI și actul constitutiv, la firme"]
     for a, b in (("Cereri si Anexe Lucrare.pdf", ", ".join(order)), ("CP, DXF, Masuratori.pdf", "CP-ul, DXF-ul cu prefixul „DXF” și arhiva cu măsurătorile GPS și de stație totală, atașate"),

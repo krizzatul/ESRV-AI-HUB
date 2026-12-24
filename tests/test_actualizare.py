@@ -168,11 +168,11 @@ def test_extrasul_de_dupa_receptie(files):
     sides = (20.0, 30.0, 20.0, 30.0)                               # în plan prima latură are 30 m
     new = extras("200", "10/04/2026", ((1, 48.0), (2, 20.0), (3, 100.0)), {"text": "", "acte": 610.0, "masurata": 600.0, "mp": 600.0}, sides, "Teren neimprejmuit; pct. 1-2 gard")
     r = results([new, *files], imprejmuire="împrejmuit parțial")     # ordinea încărcării nu contează
-    assert "C1, C2 sunt încă înscrise" in r["Construcții neradiate"]["text"] and "168 mp" in r["Construcții neradiate"]["text"]
+    assert r["Construcții vechi fără acte"]["nivel"] == "info" and "C1, C2" in r["Construcții vechi fără acte"]["text"] and "Construcții neradiate" not in r
     assert r["Numerotarea punctelor în cartea funciară"]["nivel"] == "atentie" and "Împrejmuirea" in r
     ok = extras("200", "10/04/2026", ((3, 100.0),), {"text": "", "acte": 610.0, "masurata": 600.0, "mp": 600.0}, topo_sides(files))
     r = results([*files, ok])
-    assert "Construcții neradiate" not in r and "Numerotarea punctelor în cartea funciară" not in r
+    assert "Construcții vechi fără acte" not in r and "Numerotarea punctelor în cartea funciară" not in r
 
 
 def topo_sides(files):
@@ -393,7 +393,7 @@ def test_cererea_si_declaratia(files):
     t = body(act.cerere(d))
     rows = t.split("\n")
     on = [x[2:] for x in rows if x.startswith("☒ ")]
-    assert on == ["actualizare informații cadastrale", "înscriere construcții", "extindere / radiere construcții", "modificarea suprafeței imobilului", "repoziționare", "online"]
+    assert on == ["actualizare informații cadastrale", "modificarea suprafeței imobilului", "repoziționare", "alte informații tehnice cu privire la imobil", "online"]
     assert "POPESCU ION" in t and "TEST UNU" in t and "100 / 01.03.2026; 5 / 03.02.2026" in t and "Str. Fântânii" in rows and "ceva inventat" not in t
     t = body(act.declaratie(d))
     assert [x[2:22] for x in t.split("\n") if x.startswith("☒ ")] == ["am indicat persoanei"] and " 600 mp" in t and "RO-B-F nr. 0000)" in t
@@ -449,3 +449,26 @@ def test_statiile_gps_ale_altei_lucrari_nu_intra_in_inventar(files):
     assert "S9" not in names and "77" in names and "S1" in names and d["nefolosite"] == ["S9"]
     assert "S9" in results(files)["Stații GPS nefolosite"]["text"]
     assert "S9" in [p["n"] for p in act._pick([f for f in files if f["tip"] != "ts"])["puncte"]]      # doar cu GPS, toate sunt măsurate
+
+
+def test_doar_constructiile_cu_acte_se_inscriu_si_se_radiaza(files):
+    """Cele fără acte sunt doar figurate pe PAD și introduse grafic în eTerra, deci nu cer bifele lor."""
+    ins, rad, other = "înscriere construcții", "extindere / radiere construcții", "alte informații tehnice cu privire la imobil"
+
+    def go(old_legal, new_legal, act_="radiere"):
+        got = copy.deepcopy(files)
+        for c in got[0]["constructii"]:
+            c["situatie"] = "Cu acte" if old_legal else "Fara acte"
+        f = {**form(got), "op": []}
+        f["constructii"][0]["acte"] = new_legal
+        for o in f["vechi"]:
+            o["act"] = act_
+        late = {**extras("200", "10/04/2026", ((1, 48.0),)), "rol": "dupa"}
+        return act.ticks(act.build(got, f)), {x["titlu"]: x["nivel"] for x in act.check(act.build([*got, late], f))}
+    t, r = go(False, False)
+    assert ins not in t and rad not in t and other in t
+    assert r["Construcții vechi fără acte"] == "info" and "Construcții neradiate" not in r and r["C3 nu e în cartea funciară"] == "atentie"
+    t, r = go(True, True)
+    assert ins in t and rad in t and other not in t and r["Construcții neradiate"] == r["C3 nu e în cartea funciară"] == "grav"
+    t, _ = go(False, True)
+    assert ins in t and rad not in t and other in t
