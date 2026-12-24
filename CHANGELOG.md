@@ -1,5 +1,10 @@
 # Noutăți eSurvey AI Hub
 
+## 0.12.0 — arhive ZIP și RAR în chat
+- În meniul „+” există **Arhivă**; ZIP și RAR se pot și trage peste conversație. Hub-ul le desface pe server și îți arată cuprinsul pe dosare.
+- Dacă arhiva are mai multe fișiere decât încap într-o conversație (10), alegi ce se citește. Documentele și planurile sunt bifate din start; pozele și a doua variantă a aceluiași fișier (de ex. dosarul „Semnate”), nu.
+- Arhiva nu se păstrează, iar fișierele nealese se șterg imediat. Limite: 2 GB arhiva, 5 GB desfăcută. Arhivele cu parolă nu se pot citi.
+
 ## 0.11.6 — culorile autentificării
 - Pagina de autentificare are fundalul și cardul albastru-închis, cu butonul și câmpul activ albastre, ca în celelalte aplicații ale firmei.
 

@@ -18,7 +18,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Redirect
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 
-from . import attach, auth, backup, backuproutes, chats, docindex, docroutes, docs, docsearch, extras, jobs, ollama, sabloane, topo
+from . import archive, attach, auth, backup, backuproutes, chats, docindex, docroutes, docs, docsearch, extras, jobs, ollama, sabloane, topo
 from .auth import (SESSION_COOKIE, audit, client_ip, external, get_session, require_admin, require_user)
 from .config import (BASE_DIR, CONFIG, CONFIG_FILE, DATA_DIR, DEFAULT_SYSTEM_PROMPT, STATIC_DIR, VERSION, load_config, read_json, resolve_path,
                      save_config)
@@ -68,7 +68,8 @@ async def security_headers(request: Request, call_next):
     cl = request.headers.get("content-length")
     if (no := refused(request)) is not None:
         return no
-    limit = {docroutes.UPLOAD_PATH: docs.MAX_FILE, docroutes.ATTACH_PATH: attach.MAX_LIMIT}.get(request.url.path, BODY_LIMIT)
+    limit = {docroutes.UPLOAD_PATH: docs.MAX_FILE, docroutes.ATTACH_PATH: attach.MAX_LIMIT,
+             docroutes.ARCHIVE_PATH: archive.MAX_FILE}.get(request.url.path, BODY_LIMIT)
     if request.method not in ("GET", "HEAD", "OPTIONS") and cl and cl.isdigit() and int(cl) > limit:
         resp = JSONResponse({"detail": f"Cererea depășește limita de {limit // _MB} MB."}, status_code=413)
     elif backup.gate["closed"] and request.url.path.startswith("/api/") and (request.method, request.url.path) not in OPEN_IN_RESTORE:
