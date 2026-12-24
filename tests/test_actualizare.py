@@ -538,3 +538,24 @@ def test_seria_scurtata_in_carnet_nu_e_nepotrivire(files):
     assert "Alt GPS decât cel obișnuit" in results(files)             # carnetul de probă are seria TEST
     gps["sn"] = act.APARATE["aparat_gps"].split("SN: ")[1].split(",")[0][:-3]
     assert "Alt GPS decât cel obișnuit" not in results(files)
+
+
+def test_constructie_pe_stratul_terenului(tmp_path, files):
+    """O construcție uitată pe „Imobil” se semnalează în planul cu pricina și e propusă tot ca o construcție."""
+    def plan(name, layer, label="C3"):
+        doc = ezdxf.new("R2010")
+        for pts, la in ((LAND, "Imobil"), (HOUSE, layer), ([(-50, -50), (80, -50), (80, 80), (-50, 80)], "Cartus")):
+            doc.modelspace().add_lwpolyline([(E0 + x, N0 + y) for x, y in pts], close=True, dxfattribs={"layer": la})
+        if label:
+            doc.modelspace().add_mtext(label, dxfattribs={"insert": (E0 + 10, N0 + 10)})
+        doc.modelspace().add_mtext("Inventar de coordonate imobil Str. Test", dxfattribs={"insert": (E0 + 35, N0 + 10)})
+        doc.saveas(tmp_path / name)
+        return tmp_path / name
+    bad = {**act._plan(plan("PAD.dxf", "Imobil")), "nume": "PAD.dwg", "rol": "pad"}
+    r = results([*files, bad])
+    assert r["Strat greșit în PAD.dwg"]["nivel"] == "atentie" and "C3 (100.0 mp) e pe stratul „Imobil”" in r["Strat greșit în PAD.dwg"]["text"]
+    assert not any(k.startswith("Strat greșit") for k in results(files))
+    p = act.propose([bad])                                          # doar PAD-ul, fără DXF-uri
+    assert [(b["nr"], b["mp"]) for b in p["constructii"]] == [(3, 100.0)] and p["vecini"]["E"] == ""
+    odd = {**act._plan(plan("e.dxf", "0", "")), "nume": "eTerra.dxf", "rol": "eterra"}
+    assert "stratul „0”" in results([*files, odd])["Strat greșit în eTerra.dxf"]["text"]

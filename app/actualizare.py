@@ -169,7 +169,7 @@ def _plan(path: Path) -> dict:
         c["eticheta"] = next((t["t"].upper() for t in texts if re.fullmatch(r"C\d{1,3}", t["t"].upper()) and _inside(t, c["puncte"])), "")
     out.sort(key=lambda c: -c["mp"])
     land = next((c for c in out if re.search(r"imobil|limita|teren|parcel", c["strat"], re.I)), None)
-    return {"tip": "plan", "contururi": out, "texte": [t for t in texts if land and _near(t, land["puncte"]) < 60 and re.search(r"\bIE\b|\bnr\.? ?cad|\bstr|drum|alee|canal|teren|domeniu|proprietat|\blot|cvartal|parcel", t["t"], re.I)][:60]}
+    return {"tip": "plan", "contururi": out, "texte": [t for t in texts if land and not re.search(r"inventar|coordonate|suprafat|suprafaț", t["t"], re.I) and _near(t, land["puncte"]) < 60 and re.search(r"\bIE\b|\bnr\.? ?cad|\bstr|drum|alee|canal|teren|domeniu|proprietat|\blot|cvartal|parcel", t["t"], re.I)][:60]}
 
 
 def _inside(q: dict, p: list) -> bool:
@@ -460,7 +460,7 @@ def propose(files: list) -> dict:
             land = land or next((c for c in cs if re.search(want, c["strat"], re.I)), None)
         for c in cs:
             inside = land is not None and c is not land and all(_inside(p, land["puncte"]) or _near(p, land["puncte"]) < 0.5 for p in c["puncte"])
-            outlines.append({**c, "eticheta": "" if c is land else c["eticheta"], "rol": "teren" if c is land else "constructie" if inside and re.search(r"cladir|clădir|constr|corp", c["strat"], re.I) else ""})
+            outlines.append({**c, "eticheta": "" if c is land else c["eticheta"], "rol": "teren" if c is land else "constructie" if inside and (BUILD.search(c["strat"]) or c["eticheta"] and LAND.search(c["strat"])) else ""})
     elif cp and cp["terenuri"]:
         t = cp["terenuri"][0]
         outlines = [{"strat": "CP", "eticheta": e, "puncte": p, "mp": abs(topo.area(p)), "arce": False, "rol": r}
@@ -849,9 +849,32 @@ def _field(d: dict, add) -> None:
 PLANS = {"plan": "DXF-ul pentru OCPI", "eterra": "DXF-ul pentru eTerra", "pad": "PAD.dwg"}
 
 
+LAND, BUILD = re.compile(r"imobil|limita|teren|parcel", re.I), re.compile(r"cladir|clădir|constr|corp", re.I)
+
+
+def _same(a: list, b: list) -> bool:
+    return len(a) == len(b) and max(min(topo.dist(p, q) for q in b) for p in a) <= 0.0015
+
+
+def _layers(d: dict, add) -> None:
+    """O construcție desenată pe stratul terenului (sau pe altul) ajunge greșit în DXF-uri și în CP."""
+    for rol, plan in d["planuri"].items():
+        bad: dict = {}
+        for c in plan["contururi"]:
+            if BUILD.search(c["strat"]) or _same(c["puncte"], d["teren"]):
+                continue
+            known = next((f"C{b['nr']}" for b in d["constructii"] if _same(c["puncte"], b["puncte"])), "")
+            inside = c["mp"] < d["mp"] and all(_inside(p, d["teren"]) or _near(p, d["teren"]) < 0.01 for p in c["puncte"])
+            if known or inside and LAND.search(c["strat"]):
+                bad.setdefault(c["strat"], []).append(f"{known or c['eticheta'] or 'un contur fără număr'} ({c['mp']:.1f} mp)")
+        for layer, l in bad.items():
+            add("atentie", f"Strat greșit în {plan['nume']}", f"{', '.join(l)} {'e' if len(l) == 1 else 'sunt'} pe stratul „{layer}”, nu pe „Cladiri”. Mută pe stratul corect înainte să scoți DXF-urile.")
+
+
 def _files(d: dict, add) -> None:
     """Planurile între ele, atașamentele din PDF-ul depus și datele fișierelor."""
     main = d["plan"]
+    _layers(d, add)
     for rol, other in d["planuri"].items():
         if other is main:
             continue

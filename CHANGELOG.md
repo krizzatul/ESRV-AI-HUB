@@ -1,5 +1,10 @@
 # Noutăți eSurvey AI Hub
 
+## 0.13.3 — construcții pe stratul greșit
+- În Actualizare, verificarea te atenționează când o construcție e desenată pe alt strat decât „Cladiri”, de exemplu pe „Imobil”. Se verifică `PAD.dwg` și ambele DXF-uri.
+- O construcție numerotată, rămasă pe „Imobil”, e propusă totuși ca o construcție, ca să nu lipsească din piese.
+- Titlul tabelului de coordonate din PAD nu mai e luat drept vecinătate.
+
 ## 0.13.2 — aparatura în memoriu
 - GPS-ul, stația totală și distomatul sunt completate din start, cu serie și precizie. GPS-ul se trece în memoriu dacă lucrarea are folderul `Masuratori/GPS`, stația totală dacă are `Masuratori/TS`, iar distomatul dacă se atașează relevee.
 - Sistemul de poziționare este ROMPOS, iar corecțiile se citesc din fișierul .rw5 (rândul „RTK Method … Network”).
