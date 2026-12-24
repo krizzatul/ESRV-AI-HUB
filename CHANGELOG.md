@@ -8,6 +8,7 @@
 - Când adresa din CP nu e cea din extras, Hub-ul o propune pe cea nouă și adaugă **notarea adresei**. La fel cu **schimbarea categoriei de folosință**. Amândouă apar și la ce ai de bifat în cerere, iar după avizare se verifică dacă au ajuns în cartea funciară.
 - **Actele** din CP se compară cu fișierele din Dosar, după număr și dată. Felul fiecărui act se alege din listă, pentru că CP-ul nu îl spune.
 - Împrejmuirea se ia din CP, iar vecinătățile de tip „Lot 1, Cvartal 3” se citesc din plan.
+- Executantul și autorizația sunt completate din start, aceleași la toate lucrările.
 - **Cererea și declarația** se fac doar dacă bifezi opțiunea lor.
 - Stațiile din fișierul GPS care nu apar în carnetul stației totale (ale altei lucrări) nu mai intră în inventar.
 - Opțiune nouă: interioarele măsurate cu distomatul, fără relevee atașate. Tipul lucrării se poate schimba.

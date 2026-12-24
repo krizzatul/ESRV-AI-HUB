@@ -1,7 +1,7 @@
 // eSurvey AI Hub — documentația de actualizare: fișierele lucrării, datele de completat, verificările și piesele Word
 // Fișierele citite stau doar în pagină. În browser se țin minte numai datele firmei (aparate, executant), nu ale lucrării.
 const U = { files: [], busy: 0, p: null, touched: new Set() };
-const ACT_KEEP = ["aparat_gps", "aparat_ts", "aparat_disto", "corectii", "executant", "autorizatie", "categorie", "scara", "comunicare", "plata", "suma", "cod"];
+const ACT_KEEP = ["aparat_gps", "aparat_ts", "aparat_disto", "corectii", "scara", "comunicare", "plata", "suma", "cod"];
 const ACT_KIND = { extras: "extras CF", dupa: "extras de după avizare", plan: "plan pentru OCPI", eterra: "plan pentru eTerra", pad: "PAD", cp: "CP", gps: "carnet GPS", ts: "carnet stație totală", puncte: "puncte", atasamente: "atașamentele depuse", padpdf: "PAD.pdf", cereri: "cereri și anexe", eroare: "necitit" };
 const actKept = () => { try { return JSON.parse(localStorage.getItem("hub.actualizare") || "{}"); } catch { return {}; } };
 

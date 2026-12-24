@@ -18,6 +18,7 @@ from . import cad, extras, geodata, topo, word
 
 EXT = {".pdf", ".dxf", ".dwg", ".cpxml", ".rw5", ".crd", ".txt", ".csv", ".dat", ".asc"}
 MAX_POINTS = 5000
+EXECUTANT = {"executant": "PFA Ionescu Gabriel Mihai", "autorizatie": "RO-B-F 2146", "categorie": "A"}      # același la toate lucrările
 ROLES = {"", "extras", "dupa", "plan", "eterra", "pad", "cp", "gps", "ts", "atasamente", "padpdf", "cereri"}
 LUNI = "ianuarie februarie martie aprilie mai iunie iulie august septembrie octombrie noiembrie decembrie".split()
 DEST = {"CL": "construcție locuință", "CAS": "construcție administrativă și social-culturală", "CIE": "construcție industrială și edilitară", "CA": "construcție anexă"}
@@ -498,7 +499,7 @@ def propose(files: list) -> dict:
             "mp_acte": _legal(ex), "acte": "\n".join(acts), "persoane": people, "ocpi": ro((ex or {}).get("ocpi", "")), "bcpi": ro((ex or {}).get("birou", "")), **_who(people[0] if people else {}), "vechi": old, "contururi": outlines, "constructii": blds, "vecini": {k: ", ".join(v) for k, v in near.items()},
             "rol": d["plan"].get("rol", "") if plan else "", "job_gps": (gps or {}).get("job", ""), "job_ts": (ts or {}).get("job", ""), "data_gps": when_gps, "data_ts": (ts or {}).get("data", ""),
             "aparat_gps": f"sistemul GPS {gps['aparat']} cu SN: {gps['sn']}" if gps and gps["aparat"] else "", "statii": _stations(ts), "fisiere": {k: d[k]["nume"] if d[k] else "" for k in ("ex", "dupa", "plan", "cp", "ts", "gps")},
-            "puncte": len(d["puncte"]), "scara": (d["padpdf"] or {}).get("scara") or "200", "releveu": bool((d["padpdf"] or {}).get("releveu")), "imprejmuire": fence.rstrip(".") if re.match(r"(ne)?împrejmuit", fence) else "", "op": [OPS[-1]], "tip": "Documentație cadastrală de actualizare informații tehnice", "data": f"{date.today():%d.%m.%Y}"}
+            "puncte": len(d["puncte"]), "scara": (d["padpdf"] or {}).get("scara") or "200", "releveu": bool((d["padpdf"] or {}).get("releveu")), **EXECUTANT, "imprejmuire": fence.rstrip(".") if re.match(r"(ne)?împrejmuit", fence) else "", "op": [OPS[-1]], "tip": "Documentație cadastrală de actualizare informații tehnice", "data": f"{date.today():%d.%m.%Y}"}
 
 
 def _dia(s: str) -> str:
@@ -1108,7 +1109,8 @@ def memoriu(d: dict) -> bytes:
     t = _day(d["data"])
     w.p("Data întocmirii:\tExecutant,", before=18, line=1.15, tabs=(("left", 11.5),), keep=True)
     w.p((f"{t.day:02d} {LUNI[t.month - 1].capitalize()} {t.year}" if t else ""), "\t", _or(d["executant"], "executantul"), line=1.15, tabs=(("left", 11.5),), keep=True)
-    w.p("\t", _or(d["autorizatie"], "autorizația"), line=1.15, tabs=(("left", 11.5),))
+    aut = re.sub(r"^(RO-[A-Z-]+)\s+(\d+)$", r"Aut. Seria \1 Nr. \2", d["autorizatie"])
+    w.p("\t", _or(aut, "autorizația"), line=1.15, tabs=(("left", 11.5),))
     return w.save()
 
 
@@ -1139,7 +1141,7 @@ def _office(w, d: dict, anexa: str) -> None:
 
 
 def _name(d: dict) -> str:
-    return re.sub(r"^(ing|dr|teh|sing)\.?\s+", "", d["executant"], flags=re.I).upper()
+    return re.sub(r"^(pfa|ing|dr|teh|sing)\.?\s+", "", d["executant"], flags=re.I).upper()
 
 
 def _short(acts: list) -> list:
@@ -1218,7 +1220,7 @@ def declaratie(d: dict) -> bytes:
     calm = "fara_litigiu" in on
     w.p(_box(calm), "imobilul nu se află în litigiu / ", ("se află în litigiu", {"strike": calm}), " - cu imobilul ID ..................., nr. dosar .............................., instanța ......................... obiect ............................................................;", **b)
     w.p(_box(False), "titularii drepturilor reale asupra imobilelor vecine, " + "." * 90 + ", au fost convocați și nu s-au prezentat la convocare.", **b)
-    who = [_dots(re.sub(r"^(ing|dr|teh|sing)\.?\s+", "", d["executant"], flags=re.I), 34), " (autorizație categoria", _dots(d["categorie"], 5), " seria", _dots(aut[1] if aut else "", 12), " nr.", _dots(aut[2] if aut else "", 10), ")"]
+    who = [_dots(re.sub(r"^(pfa|ing|dr|teh|sing)\.?\s+", "", d["executant"], flags=re.I), 34), " (autorizație categoria", _dots(d["categorie"], 5), " seria", _dots(aut[1] if aut else "", 12), " nr.", _dots(aut[2] if aut else "", 10), ")"]
     w.p("Îmi asum întreaga răspundere pentru punerea la dispoziția persoanei autorizate", *who, " a următoarelor acte doveditoare ale dreptului de proprietate:", first=1.2, before=10, **k)
     for x in [*d["acte"], *[""] * max(0, 6 - len(d["acte"]))]:
         w.p(x or "." * 120, num="-", left=1.8, first=-0.6, line=1.3)

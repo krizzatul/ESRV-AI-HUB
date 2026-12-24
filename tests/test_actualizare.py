@@ -181,7 +181,7 @@ def topo_sides(files):
 
 
 def test_piesele(files):
-    d = act.build(files, form(files, acte="Extras nr. 100\nDeclarație <b>&\x01", imprejmuire="împrejmuit", executant="Ing. Test"))
+    d = act.build(files, form(files, acte="Extras nr. 100\nDeclarație <b>&\x01", imprejmuire="împrejmuit", executant="Ing. Test", autorizatie=""))
     z = zipfile.ZipFile(io.BytesIO(act.archive(d, act.check(d))))
     assert z.namelist() == ["Documente/Memoriu Tehnic [Ordin 600].docx", "Documente/Inventare si calcul analitic.docx", "Documente/Carnet de masuratori GPS.docx", "Documente/Carnet de masuratori TS.docx", "Raport de verificare (intern).docx"]
     t = {n.replace("Documente/", "").replace(" [Ordin 600]", ""): body(z.read(n)) for n in z.namelist()}
@@ -488,3 +488,13 @@ def test_construciile_barate_sunt_radiate(files):
     k = form(files)
     k["constructii"][0]["nr"] = 2
     assert "Numere de construcții radiate" in {x["titlu"] for x in act.check(act.build(files, k))}
+
+
+def test_executantul_e_completat_din_start(files):
+    d = act.build(files, form(files))
+    m = body(act.memoriu(d))
+    name, (seria, nr) = act.EXECUTANT["executant"], act.EXECUTANT["autorizatie"].split()
+    assert name in m and f"Aut. Seria {seria} Nr. {nr}" in m and "[DE COMPLETAT: executantul]" not in m
+    assert "PFA" not in body(act.cerere(d)) and name.removeprefix("PFA ").upper() in body(act.cerere(d))
+    t = body(act.declaratie(d))
+    assert "PFA" not in t and f"seria {seria} nr. {nr})" in t
