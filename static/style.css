@@ -389,6 +389,9 @@ button.link { border: 0; background: none; color: var(--brand); padding: 4px; }
 .act fieldset small { color: var(--muted); }
 .act fieldset label { display: flex; align-items: center; gap: 8px; font-size: 14px; }
 .act fieldset input { width: auto; }
+.act fieldset .form-row input { width: 100%; min-width: 0; box-sizing: border-box; }
+.act fieldset .form-row { margin-bottom: 6px; }
+.act fieldset > button { justify-self: start; }
 .act td input:not([type=checkbox]), .act td select { width: 100%; min-width: 64px; }
 .act td input[data-k=destinatie], .act td input[data-k=mentiuni], .act td select { min-width: 190px; }
 .act .acts2 { display: flex; flex-wrap: wrap; gap: 8px; margin: 18px 0; }

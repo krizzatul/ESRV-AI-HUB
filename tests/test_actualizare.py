@@ -183,8 +183,8 @@ def topo_sides(files):
 def test_piesele(files):
     d = act.build(files, form(files, acte="Extras nr. 100\nDeclarație <b>&\x01", imprejmuire="împrejmuit", executant="Ing. Test", autorizatie=""))
     z = zipfile.ZipFile(io.BytesIO(act.archive(d, act.check(d))))
-    assert z.namelist() == ["Documente/Memoriu Tehnic [Ordin 600].docx", "Documente/Inventare si calcul analitic.docx", "Documente/Carnet de masuratori GPS.docx", "Documente/Carnet de masuratori TS.docx", "Raport de verificare (intern).docx"]
-    t = {n.replace("Documente/", "").replace(" [Ordin 600]", ""): body(z.read(n)) for n in z.namelist()}
+    assert z.namelist() == ["Documente/Memoriu Tehnic [Ordin 600].docx", "Documente/Inventare si calcul analitic.docx", "Documente/Carnet de masuratori GPS.docx", "Documente/Carnet de masuratori TS.docx", "Planuri/eTerra Test, Str. Fantanii Nr. 7.dxf", "Raport de verificare (intern).docx"]
+    t = {n.replace("Documente/", "").replace(" [Ordin 600]", ""): body(z.read(n)) for n in z.namelist() if n.endswith(".docx")}
     m = t["Memoriu Tehnic.docx"]
     assert "cu radierea construcțiilor C1, C2 (edificate fără acte), notarea construcției C3 (edificate fără acte) și modificarea suprafeței imobilului." in m
     assert "supraf. teren = 600 mp, supraf. corp C3 = 100 mp" in m and "[DE COMPLETAT: autorizația]" in m and "&lt;b&gt;&amp;" in m
@@ -194,7 +194,7 @@ def test_piesele(files):
     assert "SD      " in t["Carnet de masuratori TS.docx"]
     assert "Fără acte" in m and "din măsurători de 600 mp și din acte de 610 mp" in m
     d = act.build(files, form(files, verificat=True, prezenta=True, anexe=True))
-    assert len(zipfile.ZipFile(io.BytesIO(act.archive(d, []))).namelist()) == 7
+    assert len(zipfile.ZipFile(io.BytesIO(act.archive(d, []))).namelist()) == 8
     assert "Geoportal" in body(act.memoriu(d)) and "solicitată proprietarului" in body(act.memoriu(d))
 
 

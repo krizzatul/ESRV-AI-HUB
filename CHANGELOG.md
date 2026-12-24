@@ -1,5 +1,12 @@
 # Noutăți eSurvey AI Hub
 
+## 0.14.0 — CP-ul și DXF-urile făcute de Hub
+- În Actualizare, Hub-ul face **DXF-ul pentru OCPI** și **DXF-ul pentru eTerra** direct din `PAD.dwg`. DXF-ul pentru OCPI ia punctele măsurate și textele planului, fără cartuș, tabele, cote, hașuri și caroiaj. Are nevoie de ODA File Converter pe server.
+- Hub-ul face și **CP-ul (.cpxml)**, în formatul programului Generare CP 2.78. Terenul și construcțiile vin din plan, destinațiile și mențiunile din PAD, iar numerele și datele actelor din numele fișierelor din Dosar.
+- De completat rămân: numărul CP-ului, datele proprietarilor din actele de identitate, felul și emitentul actelor, codurile SIRUTA și valoarea de impozitare. CNP-ul se verifică după cifra de control. Cât timp lipsește ceva obligatoriu, CP-ul nu se scrie, iar verificarea spune ce lipsește.
+- Codurile SIRUTA folosite se țin minte pe localitate, în browser. Datele persoanelor nu se păstrează.
+- CP-ul se deschide și se validează în Generare CP înainte de depunere.
+
 ## 0.13.3 — construcții pe stratul greșit
 - În Actualizare, verificarea te atenționează când o construcție e desenată pe alt strat decât „Cladiri”, de exemplu pe „Imobil”. Se verifică `PAD.dwg` și ambele DXF-uri.
 - O construcție numerotată, rămasă pe „Imobil”, e propusă totuși ca o construcție, ca să nu lipsească din piese.
