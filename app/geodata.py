@@ -111,16 +111,19 @@ def cp_data(path: Path) -> dict:
               "strada_nr": _val(addr.get(_val(l, "ADDRESSID"), {}), "POSTALNUMBER"), "categorii": [_val(x, "USECATEGORY") for x in t.get("Parcel", []) if _val(x, "LANDID") == _val(l, "LANDID")],
               "mentiuni": next((_val(x, "NOTES") for x in t.get("Parcel", []) if _val(x, "LANDID") == _val(l, "LANDID") and _val(x, "NOTES")), ""), "puncte": _contour(points, "IMMOVABLEID", _val(l, "LANDID"), "Teren", warn)[0]} for l in t.get("Land", [])]
     blds = [{"nr": _val(b, "BUILDNO"), "destinatie": _val(b, "BUILDINGDESTINATION"), "acte": _val(b, "ISLEGAL") == "true", "niveluri": _val(b, "LEVELSNO"),
-             "mp": _num(_val(b, "MEASUREDAREA")), "desfasurata": _num(_val(b, "TOTALAREA")), "strada": _val(addr.get(_val(b, "ADDRESSID"), {}), "STREETTYPE"),
+             "mp": _num(_val(b, "MEASUREDAREA")), "desfasurata": _num(_val(b, "TOTALAREA")), "mp_acte": _num(_val(b, "LEGALAREA")), "strada": _val(addr.get(_val(b, "ADDRESSID"), {}), "STREETTYPE"), "siruta": _val(addr.get(_val(b, "ADDRESSID"), {}), "SIRUTA"),
              "note": _val(b, "NOTES"), "puncte": _contour(points, "BUILDINGID", _val(b, "BUILDINGID"), "C" + _val(b, "BUILDNO"), warn)[0]} for b in t.get("Building", [])]
     people = []
     for x in t.get("Person", []):                             # FIRSTNAME ține numele de familie
         a = addr.get(_val(x, "ADDRESSID"), {})
-        people.append({"nume": " ".join(v for v in (_val(x, "FIRSTNAME"), _val(x, "LASTNAME")) if v), "fizica": _val(x, "ISPHYSICAL") != "false", "cnp": _val(x, "IDCODE"), "serie": _val(x, "IDCARDSERIALNO"),
+        people.append({"familie": _val(x, "FIRSTNAME"), "prenume": _val(x, "LASTNAME"), "sirsup": _val(a, "SIRSUP"), "tip_strada": _val(a, "STREETTYPE"), "numar": _val(a, "POSTALNUMBER"),
+                       "bloc": _val(a, "BLOCK"), "scara": _val(a, "ENTRY"), "etaj": _val(a, "FLOOR"), "ap": _val(a, "APNO"), "nume": " ".join(v for v in (_val(x, "FIRSTNAME"), _val(x, "LASTNAME")) if v), "fizica": _val(x, "ISPHYSICAL") != "false", "cnp": _val(x, "IDCODE"), "serie": _val(x, "IDCARDSERIALNO"),
                        "nrci": _val(x, "IDCARDNUMBER"), "tel": _val(x, "PHONE"), "email": _val(x, "EMAIL"), "siruta": _val(a, "SIRUTA"), "strada": _val(a, "STREETNAME"),
                        "nr": ", ".join([_val(a, "POSTALNUMBER"), *(f"{p} {_val(a, k)}" for k, p in (("BLOCK", "bl."), ("ENTRY", "sc."), ("FLOOR", "et."), ("APNO", "ap.")) if _val(a, k))]).strip(", ")})
     deeds = [{"nr": _val(x, "DEEDNUMBER"), "data": re.sub(r"^(\d{4})-(\d\d)-(\d\d).*", r"\3.\2.\1", _val(x, "DEEDDATE")), "tip": _val(x, "DEEDTYPE"), "emitent": _val(x, "AUTHORITY")} for x in t.get("Deed", [])]
-    return {"terenuri": lands, "constructii": blds, "persoane": people, "acte": deeds, "siruta": next((_val(addr.get(_val(l, "ADDRESSID"), {}), "SIRUTA") for l in t.get("Land", [])), "")}
+    return {"terenuri": lands, "constructii": blds, "persoane": people, "acte": deeds, "siruta": next((_val(addr.get(_val(l, "ADDRESSID"), {}), "SIRUTA") for l in t.get("Land", [])), ""),
+            "sirsup": next((_val(addr.get(_val(l, "ADDRESSID"), {}), "SIRSUP") for l in t.get("Land", [])), ""), "intravilan": next((_val(x, "INTRAVILAN") == "true" for x in t.get("Parcel", [])), True),
+            "impozit": {_val(b, "BUILDNO"): _val(b, "TAXVALUE") for b in t.get("Building", [])}}
 
 
 def cpxml(path: Path) -> tuple:

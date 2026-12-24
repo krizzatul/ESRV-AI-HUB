@@ -1,5 +1,25 @@
 # Noutăți eSurvey AI Hub
 
+## 0.14.0 — CP-ul și DXF-urile făcute de Hub
+- În Actualizare, Hub-ul face **DXF-ul pentru OCPI** și **DXF-ul pentru eTerra** direct din `PAD.dwg`. DXF-ul pentru OCPI ia punctele măsurate și textele planului, fără cartuș, tabele, cote, hașuri și caroiaj. Are nevoie de ODA File Converter pe server.
+- Hub-ul face și **CP-ul (.cpxml)**, în formatul programului Generare CP 2.78. Terenul și construcțiile vin din plan, destinațiile și mențiunile din PAD, iar numerele și datele actelor din numele fișierelor din Dosar.
+- De completat rămân: numărul CP-ului, datele proprietarilor din actele de identitate, felul și emitentul actelor și valoarea de impozitare. CNP-ul se verifică după cifra de control. Cât timp lipsește ceva obligatoriu, CP-ul nu se scrie, iar verificarea spune ce lipsește.
+- **Localitatea** se alege dintr-o listă cu toate localitățile din țară, iar codurile SIRUTA se pun singure. Lista, felurile de artere și felurile de acte sunt cele din kitul Generare CP 2.78.14.
+- La un CP deja făcut, Hub-ul compară localitatea și felul arterei cu adresa imobilului, inclusiv la fiecare construcție.
+- Verificarea spune dinainte ce ar semnala „Validare” din Generare CP: valoarea de impozitare lipsă, construcții în extravilan, diferența de suprafață peste 2% și 5%.
+- Datele persoanelor nu se păstrează în Hub.
+- Tabelele A și B, adresa și scara se citesc direct din planșa „PAD OCPI” a desenului. **Mențiunile construcțiilor se copiază întocmai** din tabelul B, iar „Fără acte” de acolo debifează „Cu acte”.
+- **Valoarea de impozitare** se scrie ca în certificatul fiscal și se rotunjește în sus. Suprafața din acte a construcției are câmp separat.
+- **Punctele GPS și ale stației totale**: la cel mult 5 cm în plan rămâne punctul stației, orice nume ar avea cel din GPS. Același nume la altă poziție devine GPS1, GPS2 și așa mai departe.
+- La clădirile mici, cu numărul scris lângă contur, numărul se dă celei mai apropiate, cu atenționare.
+- Layerele din DXF-uri au culorile și grosimile din șablonul eSurvey.
+- CP-ul se deschide și se validează în Generare CP înainte de depunere.
+
+## 0.13.3 — construcții pe stratul greșit
+- În Actualizare, verificarea te atenționează când o construcție e desenată pe alt strat decât „Cladiri”, de exemplu pe „Imobil”. Se verifică `PAD.dwg` și ambele DXF-uri.
+- O construcție numerotată, rămasă pe „Imobil”, e propusă totuși ca o construcție, ca să nu lipsească din piese.
+- Titlul tabelului de coordonate din PAD nu mai e luat drept vecinătate.
+
 ## 0.13.2 — aparatura în memoriu
 - GPS-ul, stația totală și distomatul sunt completate din start, cu serie și precizie. GPS-ul se trece în memoriu dacă lucrarea are folderul `Masuratori/GPS`, stația totală dacă are `Masuratori/TS`, iar distomatul dacă se atașează relevee.
 - Sistemul de poziționare este ROMPOS, iar corecțiile se citesc din fișierul .rw5 (rândul „RTK Method … Network”).
