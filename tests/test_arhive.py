@@ -1,5 +1,6 @@
 """Arhive ZIP și RAR în chat: cuprins, alegere, refuzuri, curățenie."""
 import io
+import json
 import os
 import time
 import zipfile
@@ -59,10 +60,50 @@ def test_multe_fisiere_documentele_intai(user):
     files = {f"poze/{i}.png": png() for i in range(12)} | {f"acte/{i}.txt": "x" for i in range(4)}
     d = send(user, zipped(files)).json()
     assert {x["path"] for x in d["files"] if x["pick"]} == {f"acte/{i}.txt" for i in range(4)}
-    assert user.post(f"{URL}/{d['id']}", json={"pick": list(range(11))}).status_code == 400
     for bad in ([], ["0"], [99], [-1], [True], "0", None):
         assert user.post(f"{URL}/{d['id']}", json={"pick": bad}).status_code == 400, bad
     assert user.delete(f"{URL}/{d['id']}").status_code == 200 and left() == []
+
+
+def test_fara_limita_la_numar(user, ollama):
+    """60 de fișiere din arhivă: intră toate, rămân în conversație, iar modelul primește ce se potrivește cu întrebarea."""
+    files = {f"L/acte/nota {i}.txt": f"Nota {i}. " + "Text de umplutură cadastral. " * 150 for i in range(58)}
+    files["L/acte/contract.txt"] = "Umplutură generală. " * 200 + "Avansul popescian este de 1234 lei. " + "Umplutură generală. " * 200
+    files["L/acte/scurt.txt"] = "Da."
+    d = send(user, zipped(files)).json()
+    r = user.post(f"{URL}/{d['id']}", json={"pick": list(range(60))}).json()["files"]
+    assert len(r) == 60 and all(x.get("id") for x in r)
+    attach.run_pending("rest")
+    atts = [{"id": x["id"], "name": x["name"], "kind": x["kind"]} for x in r]
+
+    def go(q):
+        ans = user.post("/api/chat", json={"model": "qwen3:8b", "chat": "", "content": q, "attachments": atts})
+        assert ans.status_code == 200, ans.text
+        return [json.loads(x) for x in ans.text.splitlines()], ollama.last_chat["messages"]
+    ev, m = go("cât este avansul popescian?")
+    c = m[-1]["content"]
+    assert "1234 lei" in c and "LISTA FIȘIERELOR (60)" in c and "- nota 57.txt" in c and sum(len(x["content"]) for x in m) < 16384 * 2.6
+    assert "din 60 fișiere" in next(e for e in ev if e["type"] == "meta")["note"]
+    chat = next(e for e in ev if e["type"] == "job")["chat"]
+    assert len(user.get(f"/api/chats/{chat}").json()["messages"][0]["attachments"]) == 60
+    c = go("ce scrie în „nota 41”?")[1][-1]["content"]
+    assert c.index("FIȘIER: nota 41.txt") and c.count("Nota 41.") == 1 and c.index("- nota 41.txt") < c.index("- nota 0.txt")
+    assert "FIȘIER: scurt.txt (document)\nDa." in go("ce scrie în scurt.txt?")[1][-1]["content"]
+
+
+def test_citirea_scanarilor_se_opreste_si_continua(user, ollama, monkeypatch):
+    ollama.extra = [("qwen3-vl:8b", ["completion", "vision"])]
+    d = send(user, zipped({f"p/{i}.png": png() for i in range(5)})).json()
+    r = user.post(f"{URL}/{d['id']}", json={"pick": list(range(5))}).json()["files"]
+    attach.run_pending("rest")
+    body = {"model": "llama3.1:8b", "messages": [{"role": "user", "content": "ce număr?", "attachments": [{"id": x["id"]} for x in r]}]}
+
+    def note():
+        return next(e for e in map(json.loads, user.post("/api/chat", json=body).text.splitlines()) if e["type"] == "meta")["note"]
+    monkeypatch.setattr(attach, "OCR_SECONDS", -1)
+    assert "5 poze sau pagini scanate nu au fost încă citite" in note() and ollama.reads == 0
+    monkeypatch.setattr(attach, "OCR_SECONDS", 300)
+    assert "încă citite" not in note() and ollama.reads == 5
 
 
 def test_doar_al_meu(user, admin):

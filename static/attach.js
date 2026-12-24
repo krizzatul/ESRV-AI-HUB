@@ -1,5 +1,6 @@
 // eSurvey AI Hub — fișiere atașate în chat: poze, PDF, Word/text, planuri DWG/DXF, nori de puncte
 const A = { items: [], timer: 0 };      // {key, name, size, st: "up"|"work"|"ok"|"bad", pct, id, kind, note, step, done, total, xhr}
+const fisiere = (n) => (n === 1 ? "un fișier" : `${n} ${n % 100 >= 20 || (n % 100 === 0 && n) ? "de " : ""}fișiere`);
 const KIND = { imagine: "imagine", plan: "plan", nor: "nor de puncte", document: "document" };
 
 function attachReady() {
@@ -16,25 +17,31 @@ function takeAttachments() {
 }
 function putAttachments(files) { if (files.length && !A.items.length) { A.items = A.taken; paintAtts(); } }      // trimiterea nu a reușit
 function sentAttHtml(m) {
-  return m.attachments?.length ? `<div class="sent">${m.attachments.map((a) => `<button data-att="${esc(a.id)}"><small>${esc(KIND[a.kind] || "fișier")}</small> ${esc(a.name)}</button>${planLinks(a.id, a.plans)}`).join("")}</div>` : "";
+  const l = m.attachments || [], wrap = (h) => (l.length > 10 ? `<details class="sentmany"><summary>${fisiere(l.length)}</summary>${h}</details>` : h);
+  return l.length ? wrap(`<div class="sent">${l.map((a) => `<button data-att="${esc(a.id)}"><small>${esc(KIND[a.kind] || "fișier")}</small> ${esc(a.name)}</button>${planLinks(a.id, a.plans)}`).join("")}</div>`) : "";
 }
 const planLinks = (id, n) => Array.from({ length: Math.min(n || 0, 6) }, (_, i) => `<a class="btn dxf" href="/api/attach/${esc(id)}/plan/${i}">Releveu DXF${n > 1 ? `, nivelul ${i + 1}` : ""}</a>`).join("");
 
 function paintAtts() {
   const el = $("#atts");
   el.hidden = !A.items.length;
-  el.innerHTML = A.items.map((x) => {
+  const many = A.items.length > 10, of = (...s) => A.items.filter((x) => s.includes(x.st)).length, bad = of("bad"), wait = of("up", "work");
+  const at = el.querySelector(".attl")?.scrollTop || 0;
+  const bar = many ? `<div class="attbar"><b>${fisiere(A.items.length)}</b><span>${of("ok")} citite${wait ? ` · ${wait} în lucru` : ""}${bad ? ` · ${bad} cu probleme` : ""}</span>${wait ? `<progress max="${A.items.length}" value="${of("ok", "bad")}"></progress>` : ""}
+    <button data-all="show">${A.open ? "Ascunde lista" : "Arată lista"}</button>${bad ? '<button data-all="bad">Scoate-le pe cele cu probleme</button>' : ""}<button data-all="all">Scoate tot</button></div>` : "";
+  const shown = many && !A.open ? A.items.filter((x) => x.st === "bad").slice(0, 5) : A.items;
+  el.innerHTML = bar + `<div class="attl">` + shown.map((x) => {
     const p = x.st === "up" ? x.pct : x.total ? Math.round((x.done / x.total) * 100) : null;
     const t = x.st === "up" ? (x.pct === 100 && /\.(zip|rar)$/i.test(x.name) ? "se desface…" : `se încarcă ${x.pct}%`) : x.st === "work" ? `${x.step || "la rând"}${p != null ? ` ${Math.min(p, 100)}%` : "…"}` : x.st === "bad" ? x.note.replace(`„${x.name}” `, "").replace(`„${x.name}”: `, "") : x.note || KIND[x.kind];
     return `<div class="att ${x.st}"><button class="nm" data-open="${x.key}" ${x.st === "ok" ? "" : "disabled"} title="${esc(x.name)}">${esc(x.name)}</button><span>${esc(t)}</span>${x.st === "ok" ? planLinks(x.id, x.plans?.length) : ""}${p != null && x.st !== "ok" ? `<progress max="100" value="${p}"></progress>` : ""}<button class="rm" data-rm="${x.key}" aria-label="Scoate ${esc(x.name)}">×</button></div>`;
-  }).join("");
+  }).join("") + "</div>";
+  el.querySelector(".attl").scrollTop = at;
 }
 
 function attachFiles(files) {
   if (S.busy) return toast("Așteaptă să termine răspunsul.", true);
   for (const f of files) {
     const zip = /\.(zip|rar)$/i.test(f.name || "");
-    if (A.items.length >= 10) { toast("Cel mult 10 fișiere odată.", true); break; }
     const x = { key: Math.random().toString(36).slice(2), name: f.name || "imagine.png", size: f.size, st: "up", pct: 0 };
     A.items.push(x);
     const h = (x.xhr = new XMLHttpRequest());       // arată cât s-a trimis; fetch nu poate
@@ -56,12 +63,11 @@ function attachFiles(files) {
   paintAtts();
 }
 
-// Arhiva desfăcută: dacă încape tot, se atașează direct; altfel alegi ce să citească modelul.
+// Arhiva desfăcută: cu puține fișiere se atașează direct; altfel alegi ce să citească modelul, oricâte.
 async function openArchive(x, d) {
   const still = () => A.items.includes(x);
   const drop = () => api(`/api/attach/arhiva/${d.id}`, { method: "DELETE" }).catch(() => {});
   if (!still()) return drop();
-  const free = 11 - A.items.length;                 // locul arhivei se eliberează
   const good = d.files.map((f, i) => i).filter((i) => !d.files[i].why), skipped = d.files.length - good.length;
   const take = async (pick) => {
     const r = await post(`/api/attach/arhiva/${d.id}`, { pick });
@@ -69,31 +75,36 @@ async function openArchive(x, d) {
     A.items.splice(A.items.indexOf(x), 1, ...r.files.map((f) => ({ key: Math.random().toString(36).slice(2), name: f.name, id: f.id, kind: f.kind, st: f.id ? "work" : "bad", note: f.error, pct: 100 })));
     paintAtts(); pollAtts();
   };
-  if (good.length <= free) {
+  if (good.length <= 10) {
     try { await take(good); if (skipped) toast(`${skipped === 1 ? "Un fișier din arhivă a fost sărit" : `${skipped} fișiere din arhivă au fost sărite`}: tip neacceptat sau fișier gol.`); }
     catch (e) { x.st = "bad"; x.note = e.message; paintAtts(); }
     return;
   }
-  let dir = null, left = free;
+  let dir = null;
   const rows = d.files.map((f, i) => {
-    const cut = f.path.lastIndexOf("/"), folder = f.path.slice(0, Math.max(cut, 0)), on = f.pick && left > 0 && (left--, true);
+    const cut = f.path.lastIndexOf("/"), folder = f.path.slice(0, Math.max(cut, 0)), on = f.pick;
     const head = folder !== dir ? `<h4>${esc((dir = folder) || "În arhivă")}</h4>` : "";
     return `${head}<label class="${f.why ? "off" : ""}"><input type="checkbox" data-n="${i}" ${on ? "checked" : ""} ${f.why ? "disabled" : ""}><span>${esc(f.path.slice(cut + 1))}</span><small>${esc(f.why || fmtSize(f.size))}</small></label>`;
   }).join("");
-  const m = modal(`Alege din „${d.name}”`, `<p class="muted" style="margin-top:0">Se pot atașa cel mult ${free} fișiere odată. Cu cât sunt mai puține, cu atât modelul citește mai mult din fiecare.</p><div class="arch">${rows}</div>`,
+  const m = modal(`Alege din „${d.name}”`, `<p class="muted" style="margin-top:0">Poți alege oricâte. Dacă nu încap toate, modelul primește părțile potrivite cu întrebarea. Pozele se citesc mai greu, câteva secunde sau zeci de secunde fiecare.</p>
+    <div class="archall"><button data-pick="all">Bifează tot</button><button data-pick="docs">Fără poze</button><button data-pick="none">Debifează tot</button></div><div class="arch">${rows}</div>`,
     `<span class="muted" id="arN" role="status" style="margin-right:auto"></span><button data-x="no">Anulează</button><button class="primary" data-x="ok">Atașează</button>`, "", true);
   const picked = () => [...m.querySelectorAll("[data-n]:checked")].map((c) => +c.dataset.n);
   const count = () => {
     const n = picked().length;
-    $("#arN", m).textContent = `${n} din cel mult ${free}`;
-    $("[data-x=ok]", m).disabled = !n || n > free;
-    m.querySelectorAll("[data-n]").forEach((c) => { if (!c.closest(".off")) c.disabled = !c.checked && n >= free; });
+    $("#arN", m).textContent = `${n} din ${fisiere(good.length)}`;
+    $("[data-x=ok]", m).disabled = !n;
   };
   const cancel = () => { m.remove(); drop(); A.items = A.items.filter((y) => y !== x); paintAtts(); };
   count();
   m.addEventListener("change", count);
   m.addEventListener("keydown", (e) => { if (e.key === "Escape") cancel(); });
   m.addEventListener("click", async (e) => {
+    const all = e.target.dataset.pick;
+    if (all) {
+      m.querySelectorAll("[data-n]").forEach((c) => { if (!c.disabled) c.checked = all === "all" || (all === "docs" && !/\.(jpe?g|png|webp|bmp|tiff?)$/i.test(d.files[+c.dataset.n].path)); });
+      count();
+    }
     if (e.target.dataset.x === "no") cancel();
     if (e.target.dataset.x === "ok") {
       e.target.disabled = true;
@@ -107,7 +118,8 @@ function pollAtts() {
   clearTimeout(A.timer);
   if (!A.items.some((x) => x.st === "work")) return;
   A.timer = setTimeout(async () => {
-    for (const x of A.items.filter((y) => y.st === "work")) {
+    const work = A.items.filter((y) => y.st === "work");
+    for (const x of [...work.filter((y) => y.kind !== "nor").slice(0, 12), ...work.filter((y) => y.kind === "nor")]) {      // se citesc pe rând, deci ajung primele
       try {
         const d = await api("/api/attach/" + x.id);
         Object.assign(x, { note: d.note, plans: d.plans, step: d.step, done: d.done, total: d.total });
@@ -120,7 +132,16 @@ function pollAtts() {
 }
 
 $("#atts").addEventListener("click", (e) => {
-  const rm = e.target.closest("[data-rm]"), op = e.target.closest("[data-open]");
+  const rm = e.target.closest("[data-rm]"), op = e.target.closest("[data-open]"), all = e.target.dataset.all;
+  if (all === "show") { A.open = !A.open; paintAtts(); }
+  if (all === "bad" || all === "all") {
+    const out = A.items.filter((y) => all === "all" || y.st === "bad");
+    A.items = A.items.filter((y) => !out.includes(y));
+    if (!A.items.length) A.open = false;
+    paintAtts();
+    out.forEach((y) => y.xhr?.abort());
+    (async () => { for (const y of out) if (y.id) await api("/api/attach/" + y.id, { method: "DELETE" }).catch(() => {}); })();
+  }
   if (rm) {
     const x = A.items.find((y) => y.key === rm.dataset.rm);
     A.items = A.items.filter((y) => y !== x);

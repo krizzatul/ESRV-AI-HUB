@@ -85,7 +85,8 @@ def _contour_rows(p: list) -> list:
 _SHOWN = {"Address", "Land", "Parcel", "Building", "Points", "Person", "Deed", "FileDescription"}
 
 
-def cpxml(path: Path) -> tuple:
+def cp_tables(path: Path) -> dict:
+    """Tabelele CP-ului: {"Land": [{câmp: valoare}], "Building": [...], "Points": [...], …}"""
     raw = path.read_bytes()
     if b"<!DOCTYPE" in raw or "<!DOCTYPE".encode("utf-16-le") in raw or "<!DOCTYPE".encode("utf-16-be") in raw:
         raise GeoError("Fișierul CP conține definiții care nu au ce căuta într-un CP; nu îl citesc.")
@@ -96,9 +97,33 @@ def cpxml(path: Path) -> tuple:
     t: dict = {}
     for e in root:
         t.setdefault(e.tag.rpartition("}")[2], []).append({c.tag.rpartition("}")[2]: (c.text or "") for c in e})
-    lands, points = t.get("Land", []), t.get("Points", [])
-    if root.tag.rpartition("}")[2].upper() != "CPXML" or not (lands or points):
+    if root.tag.rpartition("}")[2].upper() != "CPXML" or not (t.get("Land") or t.get("Points")):
         raise GeoError("Fișierul nu e un CP: lipsesc imobilul și punctele.")
+    return t
+
+
+def cp_data(path: Path) -> dict:
+    """Terenul, construcțiile, persoanele și actele din CP, ca date."""
+    t = cp_tables(path)
+    addr, points, warn = {_val(a, "ADDRESSID"): a for a in t.get("Address", [])}, t.get("Points", []), []
+    lands = [{"cad": _val(l, "PAPERCADNO"), "cf": _val(l, "PAPERLANDBOOKNO"), "mp": _num(_val(l, "MEASUREDAREA")), "acte": _num(_val(l, "PARCELLEGALAREA")),
+              "strada": _val(addr.get(_val(l, "ADDRESSID"), {}), "STREETTYPE"), "puncte": _contour(points, "IMMOVABLEID", _val(l, "LANDID"), "Teren", warn)[0]} for l in t.get("Land", [])]
+    blds = [{"nr": _val(b, "BUILDNO"), "destinatie": _val(b, "BUILDINGDESTINATION"), "acte": _val(b, "ISLEGAL") == "true", "niveluri": _val(b, "LEVELSNO"),
+             "mp": _num(_val(b, "MEASUREDAREA")), "desfasurata": _num(_val(b, "TOTALAREA")), "strada": _val(addr.get(_val(b, "ADDRESSID"), {}), "STREETTYPE"),
+             "note": _val(b, "NOTES"), "puncte": _contour(points, "BUILDINGID", _val(b, "BUILDINGID"), "C" + _val(b, "BUILDNO"), warn)[0]} for b in t.get("Building", [])]
+    people = []
+    for x in t.get("Person", []):                             # FIRSTNAME ține numele de familie
+        a = addr.get(_val(x, "ADDRESSID"), {})
+        people.append({"nume": " ".join(v for v in (_val(x, "FIRSTNAME"), _val(x, "LASTNAME")) if v), "fizica": _val(x, "ISPHYSICAL") != "false", "cnp": _val(x, "IDCODE"), "serie": _val(x, "IDCARDSERIALNO"),
+                       "nrci": _val(x, "IDCARDNUMBER"), "tel": _val(x, "PHONE"), "email": _val(x, "EMAIL"), "siruta": _val(a, "SIRUTA"), "strada": _val(a, "STREETNAME"),
+                       "nr": ", ".join([_val(a, "POSTALNUMBER"), *(f"{p} {_val(a, k)}" for k, p in (("BLOCK", "bl."), ("ENTRY", "sc."), ("FLOOR", "et."), ("APNO", "ap.")) if _val(a, k))]).strip(", ")})
+    deeds = [{"nr": _val(x, "DEEDNUMBER"), "data": re.sub(r"^(\d{4})-(\d\d)-(\d\d).*", r"\3.\2.\1", _val(x, "DEEDDATE")), "tip": _val(x, "DEEDTYPE"), "emitent": _val(x, "AUTHORITY")} for x in t.get("Deed", [])]
+    return {"terenuri": lands, "constructii": blds, "persoane": people, "acte": deeds, "siruta": next((_val(addr.get(_val(l, "ADDRESSID"), {}), "SIRUTA") for l in t.get("Land", [])), "")}
+
+
+def cpxml(path: Path) -> tuple:
+    t = cp_tables(path)
+    lands, points = t.get("Land", []), t.get("Points", [])
     addr = {_val(a, "ADDRESSID"): a for a in t.get("Address", [])}
     warn, out = [], ["FIȘIER CP (ANCPI), citit exact de program"]
     for f in t.get("FileDescription", []):
@@ -186,7 +211,7 @@ def _dms(v: str) -> str:
     return f"{m[1]}°{m[2]}'{m[3]},{m[4][:5] or '0'}\"" if m else v
 
 
-def rw5(path: Path) -> tuple:
+def rw5_data(path: Path) -> dict:
     lines = [x.strip() for x in doctext._plain(path).splitlines() if x.strip()]
     recs = Counter(x.split(",", 1)[0].upper() for x in lines if re.match(r"[A-Za-z0-9]{2,3},", x))
     if not set(recs) & {"JB", "MO", "GPS", "SS", "TR", "OC", "SP", "BP"}:
@@ -243,6 +268,12 @@ def rw5(path: Path) -> tuple:
             ver = next((f"{k} {f[k]}" for k in ("ZE", "VA", "CE") if k in f), "–")
             dst = next((f"{k} {f[k]}" for k in ("SD", "HD") if k in f), "–")
             shots.append((kind, f"{f.get('OP', '–')} → {f.get('FP') or f.get('BP', '–')}", ang, ver, dst, f.get("--", "") or "–"))
+    return {"head": head, "points": points, "order": order, "shots": shots, "metres": metres, "lines": lines}
+
+
+def rw5(path: Path) -> tuple:
+    d = rw5_data(path)
+    head, points, order, shots, metres = d["head"], d["points"], d["order"], d["shots"], d["metres"]
     warn = [] if metres else ["Distanțele și coordonatele din fișier sunt în picioare, nu în metri."]
     rows = []
     for n in order:

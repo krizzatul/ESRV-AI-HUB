@@ -61,7 +61,7 @@
     <div class="msgs"><div class="docs" id="docs"></div></div>
   </main>
   <main class="main" id="calcView" hidden>
-    <div class="top"><button class="menu-btn" data-menu aria-label="Meniu">☰</button><div class="tabs2" role="tablist"><button role="tab" data-tool="calc" class="on">Coordonate</button><button role="tab" data-tool="cf">Extrase CF</button></div></div>
+    <div class="top"><button class="menu-btn" data-menu aria-label="Meniu">☰</button><div class="tabs2" role="tablist"><button role="tab" data-tool="calc" class="on">Coordonate</button><button role="tab" data-tool="cf">Extrase CF</button><button role="tab" data-tool="act">Actualizare</button></div></div>
     <div class="msgs"><div class="calc" id="toolCalc">
       <section>
         <label for="calcIn">Coordonate, câte un punct pe rând</label>
@@ -75,6 +75,13 @@
       <div class="drop" id="cfDrop"><b>Trage aici extrasele de carte funciară (PDF)</b><br>sau <button class="primary" id="cfPick">Alege fișiere</button><br><small>Extrase din ePay, eTerra sau de la ghișeu, nu scanate. Datele se citesc exact din tabele, fără model AI, și nu se păstrează pe server.</small>
         <input type="file" id="cfFile" accept=".pdf" multiple hidden></div>
       <div id="cfOut" aria-live="polite"></div>
+    </div>
+    <div class="cf act" id="toolAct" hidden>
+      <div class="drop" id="actDrop"><b>Trage aici folderul lucrării</b><br>sau <button class="primary" id="actDir">Alege folderul</button> <button id="actPick">Alege fișiere sau o arhivă</button><br><small>Hub-ul ia singur ce îi trebuie din CP, Dosar, Masuratori, OCPI și Planuri; restul nu se încarcă. Merge și arhiva lucrării (ZIP, RAR) sau fișierele alese pe rând. Datele nu se păstrează pe server.</small>
+        <input type="file" id="actDirIn" webkitdirectory hidden><input type="file" id="actFile" accept=".zip,.rar,.pdf,.dxf,.dwg,.cpxml,.rw5,.crd,.txt,.csv,.dat,.asc" multiple hidden></div>
+      <div id="actFiles" aria-live="polite"></div>
+      <div id="actForm"></div>
+      <div id="actOut" aria-live="polite"></div>
     </div></div>
   </main>
 </div>
@@ -83,6 +90,7 @@
 <script src="/static/docs.js"></script>
 <script src="/static/attach.js"></script>
 <script src="/static/tools.js"></script>
+<script src="/static/actualizare.js"></script>
 <script src="/static/backup.js"></script>
 </body>
 </html>

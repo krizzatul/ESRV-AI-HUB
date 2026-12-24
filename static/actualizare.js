@@ -1,0 +1,213 @@
+// eSurvey AI Hub — documentația de actualizare: fișierele lucrării, datele de completat, verificările și piesele Word
+// Fișierele citite stau doar în pagină. În browser se țin minte numai datele firmei (aparate, executant), nu ale lucrării.
+const U = { files: [], busy: 0, p: null, touched: new Set() };
+const ACT_KEEP = ["aparat_gps", "aparat_ts", "aparat_disto", "corectii", "executant", "autorizatie", "categorie", "scara", "comunicare", "plata", "suma", "cod"];
+const ACT_KIND = { extras: "extras CF", dupa: "extras de după avizare", plan: "plan pentru OCPI", eterra: "plan pentru eTerra", pad: "PAD", cp: "CP", gps: "carnet GPS", ts: "carnet stație totală", puncte: "puncte", atasamente: "atașamentele depuse", padpdf: "PAD.pdf", cereri: "cereri și anexe", eroare: "necitit" };
+const actKept = () => { try { return JSON.parse(localStorage.getItem("hub.actualizare") || "{}"); } catch { return {}; } };
+
+async function actSend(url, file) {
+  const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/octet-stream", "x-hub-request": "1" }, body: file });
+  if (r.status === 401) { location.href = "/login"; throw new Error("Sesiunea a expirat."); }
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(d.detail || `Eroare ${r.status}`);
+  return d;
+}
+function actAdd(d) {
+  if (d.tip === "gol") return;
+  const one = ["plan", "cp", "gps", "ts", "atasamente", "dosar", "padpdf", "cereri"].includes(d.tip);              // cel nou îl înlocuiește pe cel vechi de același fel
+  U.files = U.files.filter((x) => (one ? x.tip !== d.tip || (x.rol || "plan") !== (d.rol || "plan") : !(x.tip === d.tip && (x.nume === d.nume || (d.tip === "extras" && x.cerere === d.cerere)))));
+  U.files.push(d);
+}
+const actTime = (f) => { const d = new Date(f.lastModified - new Date(f.lastModified).getTimezoneOffset() * 60000); return d.toISOString().slice(0, 16).replace("T", " "); };
+async function actFolder(l) {                                              // [{path, file}]: se trimite cuprinsul, apoi doar fișierele alese
+  U.busy++; actFiles();
+  try {
+    const r = await post("/api/actualizare/alege", { lista: l.map((x) => ({ path: x.path, size: x.file.size, data: actTime(x.file) })) });
+    U.files = []; U.p = null; U.touched.clear();                           // alt folder înseamnă altă lucrare
+    $("#actForm").innerHTML = $("#actOut").innerHTML = "";
+    U.files.push({ tip: "dosar", nume: "folderul lucrării", lista: r.lista });
+    const at = new Map(l.map((x) => [x.path.replace(/^\/+/, ""), x.file]));
+    U.busy += r.alese.length;
+    for (const c of r.alese) {
+      const f = at.get(c.path);
+      try { if (f) actAdd(await actSend(`/api/actualizare/fisier?name=${encodeURIComponent(f.name)}&rol=${c.rol}`, f)); } catch (e) { toast(`${f.name}: ${e.message}`, true); }
+      U.busy--; actFiles();
+    }
+  } catch (e) { toast(e.message, true); }
+  U.busy--; actFiles();
+  await actPropose();
+}
+async function actRead(list) {
+  const files = [...list];
+  U.busy += files.length; actFiles();
+  for (const f of files) {
+    try {
+      if (/\.(zip|rar)$/i.test(f.name)) {
+        const d = await actSend("/api/actualizare/arhiva?name=" + encodeURIComponent(f.name), f);
+        U.p = null; U.touched.clear(); U.files = d.fisiere; $("#actForm").innerHTML = $("#actOut").innerHTML = "";
+      } else actAdd(await actSend("/api/actualizare/fisier?name=" + encodeURIComponent(f.name), f));
+    } catch (e) { toast(`${f.name}: ${e.message}`, true); }
+    U.busy--; actFiles();
+  }
+  await actPropose();
+}
+async function actWalk(entry, path, out) {                                 // un folder tras cu mouse-ul
+  if (entry.isFile) { out.push({ path: path + entry.name, file: await new Promise((ok, no) => entry.file(ok, no)) }); return; }
+  const rd = entry.createReader();
+  for (;;) {
+    const l = await new Promise((ok, no) => rd.readEntries(ok, no));
+    if (!l.length || out.length > 5000) return;
+    for (const e of l) await actWalk(e, path + entry.name + "/", out);
+  }
+}
+function actFiles() {
+  $("#actFiles").innerHTML = (U.files.length ? `<div class="chips2">${U.files.map((f, i) => f.tip === "dosar" ? "" : `<span class="pill">${esc(ACT_KIND[f.tip === "plan" || f.rol === "dupa" ? f.rol || "plan" : f.tip] || f.tip)}: ${esc(f.nume)} <button data-rm="${i}" title="Scoate" aria-label="Scoate ${esc(f.nume)}">✕</button></span>`).join("")}</div>` : "")
+    + (U.busy ? `<p class="muted">Se citesc fișierele… (${U.busy})</p>` : "");
+}
+async function actPropose() {
+  if (!U.files.some((f) => f.tip !== "dosar" && f.tip !== "eroare")) { U.p = null; U.touched.clear(); $("#actForm").innerHTML = $("#actOut").innerHTML = ""; return; }
+  const old = U.p ? actData() : null;
+  let p;
+  try { p = await post("/api/actualizare/propune", { fisiere: U.files }); } catch (e) { return toast(e.message, true); }
+  const kept = actKept();
+  for (const k of ACT_KEEP) if (kept[k] && !(k === "aparat_gps" && p.aparat_gps && !kept[k].includes(p.aparat_gps.split("SN: ")[1] || ""))) p[k] = kept[k];
+  if (old) {                                                               // ce a scris omul rămâne; ce era doar propus se reface
+    for (const t of U.touched) { const [g, k] = t.split(":"); if (g === "a") p[k] = old[k]; if (g === "g") p[k] = old[k]; if (g === "v") p.vecini[k] = old.vecini[k]; }
+    for (const o of p.vechi) o.act = old.vechi.find((x) => x.nr === o.nr)?.act || "";
+    if (U.touched.has("b:") && JSON.stringify(p.contururi.map((c) => c.mp)) === JSON.stringify(U.p.contururi.map((c) => c.mp))) p.constructii = old.constructii;
+  }
+  U.p = p; actForm();
+  if (U.p.contururi.some((c) => c.rol === "teren")) actCheck();
+}
+const actIn = (k, label, ph = "") => `<div class="form-row"><label for="a_${k}">${label}</label><input id="a_${k}" data-a="${k}" value="${esc(String(U.p[k] ?? ""))}" placeholder="${esc(ph)}"></div>`;
+const actArea = (k, label, rows, ph = "") => `<div class="form-row"><label for="a_${k}">${label}</label><textarea id="a_${k}" data-a="${k}" rows="${rows}" placeholder="${esc(ph)}">${esc(String(U.p[k] ?? ""))}</textarea></div>`;
+const actBox = (k, label) => `<div class="form-row"><label class="check"><input type="checkbox" data-a="${k}" ${U.p[k] ? "checked" : ""}> ${label}</label></div>`;
+const actTick = (g, v, label) => `<label class="check"><input type="checkbox" data-g="${g}" value="${esc(v)}" ${(U.p[g] || []).includes(v) ? "checked" : ""}> ${esc(label)}</label>`;
+const actContur = (c, i) => `${c.eticheta ? esc(c.eticheta) + ", " : ""}${esc(c.strat)}, ${num(c.mp)} mp`;
+
+function actForm() {
+  const p = U.p, has = (k) => !!p.fisiere[k];
+  if (!p.contururi.length) {
+    $("#actForm").innerHTML = `<div class="notice warnl">Mai trebuie planul (DXF sau DWG) ori CP-ul, ca să am conturul terenului.</div>`; $("#actOut").innerHTML = ""; return;
+  }
+  const land = p.contururi.findIndex((c) => c.rol === "teren");
+  const opt = (sel, skip) => p.contururi.map((c, i) => i === skip ? "" : `<option value="${i}" ${i === sel ? "selected" : ""}>${actContur(c, i)}</option>`).join("");
+  $("#actForm").innerHTML = `
+    ${has("ex") ? "" : `<div class="notice warnl">Lipsește extrasul de carte funciară: construcțiile vechi, proprietarii și suprafața din acte nu se pot verifica.</div>`}
+    <h3>Imobilul</h3>
+    <div class="agrid">${actIn("adresa", "Adresa, cum apare în piese")}${actIn("ie", "Identificator electronic (IE)")}${actIn("mp_acte", "Suprafața din acte (mp)")}
+      <div class="form-row"><label for="a_teren">Conturul terenului</label><select id="a_teren">${land < 0 ? `<option value="">alege…</option>` : ""}${opt(land)}</select></div>
+      ${actIn("proprietari", "Proprietari")}${actIn("imprejmuire", "Împrejmuirea: terenul este…", "împrejmuit parțial")}</div>
+    <div class="agrid four">${["N", "S", "E", "V"].map((k) => `<div class="form-row"><label for="v_${k}">Vecinătatea la ${k}</label><input id="v_${k}" data-v="${k}" value="${esc(p.vecini[k])}"></div>`).join("")}</div>
+    ${p.vechi.length ? `<h3>Construcțiile din cartea funciară</h3><div class="scroll"><table class="list"><thead><tr><th>Nr.</th><th>Destinația</th><th>Suprafața</th><th>Ce se întâmplă cu ea</th></tr></thead><tbody>
+      ${p.vechi.map((o, i) => `<tr><td>C${o.nr}</td><td>${esc(o.destinatie)}<br><small>${esc(o.situatie)}</small></td><td>${mp(o.mp)} mp</td><td><select data-old="${i}" aria-label="C${o.nr}">${[["", "alege…"], ["radiere", "se radiază"], ["ramane", "rămâne neschimbată"], ["modificare", "se modifică forma"]].map(([v, t]) => `<option value="${v}" ${o.act === v ? "selected" : ""}>${t}</option>`).join("")}</select></td></tr>`).join("")}</tbody></table></div>` : ""}
+    <h3>Construcțiile din planul nou</h3>
+    <div class="scroll"><table class="list" id="actB"><thead><tr><th>Nr. C</th><th>Conturul</th><th>Destinația</th><th>Regim</th><th>Desfășurată (mp)</th><th>Cu acte</th><th></th></tr></thead><tbody>
+      ${p.constructii.map((b, i) => `<tr data-b="${i}"><td><input data-k="nr" value="${esc(String(b.nr))}" size="3" inputmode="numeric" aria-label="Numărul"></td><td><select data-k="contur" aria-label="Conturul">${opt(+b.contur, land)}</select></td>
+        <td><input data-k="destinatie" value="${esc(b.destinatie || "")}" placeholder="construcție locuință" aria-label="Destinația"></td><td><input data-k="regim" value="${esc(b.regim || "")}" size="5" placeholder="P+1E" aria-label="Regimul"></td>
+        <td><input data-k="desf" value="${esc(String(b.desf))}" size="6" inputmode="decimal" aria-label="Suprafața desfășurată"></td><td><input type="checkbox" data-k="acte" ${b.acte ? "checked" : ""} aria-label="Cu acte"></td><td class="act"><button data-delb="${i}">Scoate</button></td></tr>`).join("")}</tbody></table></div>
+    ${p.contururi.length > 1 ? `<p><button id="actAdd">Adaugă o construcție</button></p>` : ""}
+    <h3>Actele și scopul</h3>
+    ${actArea("acte", "Situația juridică, câte un act pe rând", 3, "Declarație notarială nr. … din … – B.I.N. …")}
+    ${actArea("scop", "Scopul lucrării, dacă vrei alt text decât cel propus mai jos (începe cu „cu radierea…”)", 2)}
+    <h3>Măsurătorile</h3>
+    <div class="agrid">${has("gps") ? actIn("job_gps", "Lucrarea din GPS") + actIn("data_gps", "Data măsurătorilor GPS") : ""}${has("ts") ? actIn("job_ts", "Lucrarea din stația totală") + actIn("data_ts", "Data măsurătorilor cu stația totală") : ""}</div>
+    ${has("gps") ? actIn("aparat_gps", "GPS-ul: model, serie, precizie") + actIn("corectii", "Corecțiile RTK", "utilizând serviciul de poziționare în timp real ROMPOS…") : ""}
+    ${has("ts") ? actIn("aparat_ts", "Stația totală: model, serie, precizie", "stație totală South N6+ cu SN: …, care asigură o precizie de…") + actArea("statii", "Descrierea stațiilor, în ordinea din carnet", 4) : ""}
+    ${actBox("prezenta", "Proprietarul a fost chemat pe teren, iar imobilul a fost exportat din eTerra și introdus în GPS")}
+    ${actBox("verificat", "Am verificat limitele în eTerra și Geoportal: nu sunt diferențe sau suprapuneri cu vecinii")}
+    ${actBox("releveu", "Lucrarea are și planuri releveu")}
+    <div id="actDisto" ${p.releveu ? "" : "hidden"}>${actIn("aparat_disto", "Distomatul: model și precizie")}</div>
+    <h3>Executantul</h3>
+    <div class="agrid">${actIn("data", "Data întocmirii")}${actIn("scara", "Scara planului 1:")}${actIn("executant", "Executant", "Ing. …")}${actIn("autorizatie", "Autorizația", "Aut. Seria RO-… Nr. …")}${actIn("categorie", "Categoria autorizației", "A")}</div>
+    <h3>Cererea (Anexa 13) și declarația (Anexa 14)</h3>
+    <p class="muted">Ce rămâne gol apare cu puncte, de completat de mână. Verifică datele cu actul de identitate: vin din CP.</p>
+    ${p.persoane?.length ? `<div class="form-row"><label for="actWho">Cine semnează</label><select id="actWho">${p.persoane.map((o, i) => `<option value="${i}" ${o.nume === p.c_nume ? "selected" : ""}>${esc(o.nume)}${o.fizica ? "" : " (firmă: trece reprezentantul)"}</option>`).join("")}</select></div>` : ""}
+    <div class="agrid four">${[["c_nume", "Numele"], ["c_localitate", "Localitatea"], ["c_strada", "Strada"], ["c_nr", "Numărul"], ["c_serie", "Seria CI"], ["c_nrci", "Numărul CI"], ["c_cnp", "CNP"], ["c_tel", "Telefon"], ["c_email", "E-mail"], ["ocpi", "OCPI"], ["bcpi", "BCPI"], ["contract", "Contract nr."], ["data_contract", "Data contractului"], ["plata", "Plata (chitanță, card)"], ["suma", "Suma"], ["cod", "Cod serviciu"]].map(([k, l]) => actIn(k, l)).join("")}</div>
+    <div class="agrid"><div class="form-row"><label for="a_comunicare">Răspunsul se comunică</label><select id="a_comunicare" data-a="comunicare">${["", "online", "prin poștă", "la sediul biroului teritorial"].map((x) => `<option value="${x}" ${p.comunicare === x ? "selected" : ""}>${x || "alege…"}</option>`).join("")}</select></div>${actIn("notarea", "Partea II, notarea")}${actIn("radierea", "Partea II, radierea")}</div>
+    <div class="agrid"><fieldset><legend>Bife în plus în cerere</legend><small>Cele care reies din lucrare se bifează singure și apar la verificare.</small>${["modificarea limitei de proprietate", "actualizare categorii de folosință / destinații", "repoziționare", "alte informații tehnice cu privire la imobil"].map((x) => actTick("op", x, x)).join("")}</fieldset>
+      <fieldset><legend>Ce declară proprietarul</legend><small>E pe propria lui răspundere: bifează doar ce ți-a confirmat.</small>${[["limite", "a indicat limitele și vecinii"], ["suprafata", "solicită înscrierea suprafeței măsurate"], ["incerta", "e de acord cu poziționarea incertă"], ["informati", "i-a informat pe toți proprietarii"], ["fara_litigiu", "imobilul nu se află în litigiu"]].map(([k, l]) => actTick("decl", k, l)).join("")}</fieldset></div>
+    <div class="acts2"><button class="primary" id="actGo">Verifică</button><button id="actZip">Descarcă piesele (Word)</button></div>`;
+}
+function actData() {
+  const d = { vecini: {}, vechi: U.p.vechi.map((o) => ({ ...o })), constructii: [], teren: $("#a_teren")?.value ?? "", op: [], decl: [] };
+  document.querySelectorAll("#actForm [data-g]:checked").forEach((e) => d[e.dataset.g].push(e.value));
+  document.querySelectorAll("#actForm [data-a]").forEach((e) => { d[e.dataset.a] = e.type === "checkbox" ? e.checked : e.value; });
+  document.querySelectorAll("#actForm [data-v]").forEach((e) => { d.vecini[e.dataset.v] = e.value; });
+  document.querySelectorAll("#actForm [data-old]").forEach((e) => { d.vechi[+e.dataset.old].act = e.value; });
+  document.querySelectorAll("#actB tr[data-b]").forEach((r) => {
+    const b = {}; r.querySelectorAll("[data-k]").forEach((e) => { b[e.dataset.k] = e.type === "checkbox" ? e.checked : e.value.trim(); });
+    d.constructii.push(b);
+  });
+  return d;
+}
+function actKeep(d) {
+  try { localStorage.setItem("hub.actualizare", JSON.stringify({ ...actKept(), ...Object.fromEntries(ACT_KEEP.filter((k) => d[k]).map((k) => [k, d[k]])) })); } catch { /* fără memorie locală merge la fel */ }
+}
+const ACT_LVL = { grav: ["bad", "De rezolvat"], atentie: ["warnl", "De verificat"], info: ["", "De știut"], bine: ["ok", "În regulă"] };
+async function actCheck(scroll) {
+  const d = actData(), go = $("#actGo");
+  if (go) go.disabled = true;
+  try {
+    const r = await post("/api/actualizare/verifica", { fisiere: U.files, date: d });
+    $("#actOut").innerHTML = `<h3>Verificarea</h3>${Object.entries(ACT_LVL).map(([k, [cls, name]]) => { const l = r.rezultate.filter((x) => x.nivel === k); return l.length ? `<div class="notice ${cls}"><b>${name} (${l.length})</b><ul>${l.map((x) => `<li><b>${esc(x.titlu)}:</b> ${esc(x.text)}</li>`).join("")}</ul></div>` : ""; }).join("")}
+      <div class="notice"><b>Scopul propus în memoriu</b><br>${r.scop ? "Actualizarea documentației cadastrale și a cărții funciare " + esc(r.scop) + "." : "Alege ce se întâmplă cu construcțiile."}<br><br><b>De bifat în cerere</b><ul>${r.bife.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></div>`;
+    if (scroll) $("#actOut").scrollIntoView({ behavior: "smooth", block: "start" });
+  } catch (e) { $("#actOut").innerHTML = `<div class="notice bad">${esc(e.message)}</div>`; }
+  if (go) go.disabled = false;
+}
+async function actZip() {
+  const d = actData(), b = $("#actZip");
+  actKeep(d); b.disabled = true;
+  try {
+    const r = await fetch("/api/actualizare/zip", { method: "POST", headers: { "Content-Type": "application/json", "x-hub-request": "1" }, body: JSON.stringify({ fisiere: U.files, date: d }) });
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || "Piesele nu au putut fi făcute.");
+    saveBlob(await r.blob(), `Actualizare IE ${d.ie || "imobil"}.zip`.replace(/[\\/:*?"<>|]/g, " "));
+    actCheck();
+  } catch (e) { toast(e.message, true); }
+  b.disabled = false;
+}
+$("#actDir").addEventListener("click", () => $("#actDirIn").click());
+$("#actDirIn").addEventListener("change", (e) => { const l = [...e.target.files].map((f) => ({ path: f.webkitRelativePath || f.name, file: f })); e.target.value = ""; if (l.length) actFolder(l); });
+$("#actPick").addEventListener("click", () => $("#actFile").click());
+$("#actFile").addEventListener("change", (e) => { const l = [...e.target.files]; e.target.value = ""; if (l.length) actRead(l); });
+for (const ev of ["dragover", "dragleave", "drop"]) $("#actDrop").addEventListener(ev, (e) => {
+  e.preventDefault(); e.stopPropagation();
+  $("#actDrop").classList.toggle("over", ev === "dragover");
+  if (ev !== "drop" || !e.dataTransfer.files.length) return;
+  const files = [...e.dataTransfer.files], dirs = [...e.dataTransfer.items].map((i) => i.webkitGetAsEntry?.()).filter((x) => x?.isDirectory);
+  if (!dirs.length) return actRead(files);
+  const out = [];
+  (async () => { for (const d of dirs) await actWalk(d, "", out); await actFolder(out); })().catch(() => toast("Folderul nu a putut fi citit.", true));
+});
+$("#actFiles").addEventListener("click", (e) => { const i = e.target.dataset.rm; if (i === undefined) return; U.files.splice(+i, 1); actFiles(); actPropose(); });
+$("#actForm").addEventListener("click", (e) => {
+  if (e.target.id === "actGo") { actKeep(actData()); return actCheck(true); }
+  if (e.target.id === "actZip") return actZip();
+  const add = e.target.id === "actAdd", del = e.target.dataset.delb;
+  if (!add && del === undefined) return;
+  const d = actData(), land = +d.teren;
+  if (del !== undefined) d.constructii.splice(+del, 1);
+  else {
+    const used = new Set(d.constructii.map((b) => +b.contur)), i = U.p.contururi.findIndex((c, k) => k !== land && !used.has(k));
+    if (i < 0) return toast("Toate contururile din plan sunt deja folosite.", true);
+    const nr = Math.max(0, ...d.constructii.map((b) => +b.nr || 0), ...d.vechi.map((o) => o.nr)) + 1;
+    d.constructii.push({ nr, contur: i, destinatie: "", regim: "", desf: U.p.contururi[i].mp.toFixed(1), acte: false });
+  }
+  U.touched.add("b:");
+  U.p = { ...U.p, ...d, contururi: U.p.contururi.map((c, i) => ({ ...c, rol: i === land ? "teren" : "" })) };
+  actForm();
+});
+$("#actForm").addEventListener("input", (e) => {
+  const x = e.target.dataset;
+  if (x.a) U.touched.add("a:" + x.a); else if (x.g) U.touched.add("g:" + x.g); else if (x.v) U.touched.add("v:" + x.v); else if (x.k) U.touched.add("b:");
+});
+$("#actForm").addEventListener("change", (e) => {
+  if (e.target.id === "actWho") {
+    const o = U.p.persoane[+e.target.value];
+    for (const k of ["nume", "localitate", "strada", "nr", "serie", "nrci", "cnp", "tel", "email"]) { $("#a_c_" + k).value = o[k] || ""; U.touched.add("a:c_" + k); }
+    return;
+  }
+  if (e.target.dataset.a === "releveu") $("#actDisto").hidden = !e.target.checked;
+  if (e.target.matches("select, input[type=checkbox]")) actCheck();
+});
