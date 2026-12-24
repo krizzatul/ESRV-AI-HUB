@@ -20,7 +20,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Redirect
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 
-from . import actualizare, archive, attach, auth, backup, backuproutes, chats, docindex, docroutes, docs, docsearch, extras, jobs, ollama, sabloane, topo
+from . import actualizare, archive, attach, auth, backup, backuproutes, chats, docindex, docroutes, docs, docsearch, extras, jobs, localitati, ollama, sabloane, topo
 from .auth import (SESSION_COOKIE, audit, client_ip, external, get_session, require_admin, require_user)
 from .config import (BASE_DIR, CONFIG, CONFIG_FILE, DATA_DIR, DEFAULT_SYSTEM_PROMPT, STATIC_DIR, VERSION, load_config, read_json, resolve_path,
                      save_config)
@@ -759,6 +759,11 @@ async def _act(request: Request, work):
 @app.post(ACT_PATH + "/propune")
 async def api_act_propose(request: Request, s=Depends(require_user)):
     return await _act(request, lambda files, _: actualizare.propose(files))
+
+
+@app.get(ACT_PATH + "/localitati")
+async def api_act_places(q: str = "", s=Depends(require_user)):
+    return {"l": await run_in_threadpool(localitati.find, q[:80])}
 
 
 @app.post(ACT_PATH + "/verifica")

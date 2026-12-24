@@ -3,8 +3,11 @@
 ## 0.14.0 — CP-ul și DXF-urile făcute de Hub
 - În Actualizare, Hub-ul face **DXF-ul pentru OCPI** și **DXF-ul pentru eTerra** direct din `PAD.dwg`. DXF-ul pentru OCPI ia punctele măsurate și textele planului, fără cartuș, tabele, cote, hașuri și caroiaj. Are nevoie de ODA File Converter pe server.
 - Hub-ul face și **CP-ul (.cpxml)**, în formatul programului Generare CP 2.78. Terenul și construcțiile vin din plan, destinațiile și mențiunile din PAD, iar numerele și datele actelor din numele fișierelor din Dosar.
-- De completat rămân: numărul CP-ului, datele proprietarilor din actele de identitate, felul și emitentul actelor, codurile SIRUTA și valoarea de impozitare. CNP-ul se verifică după cifra de control. Cât timp lipsește ceva obligatoriu, CP-ul nu se scrie, iar verificarea spune ce lipsește.
-- Codurile SIRUTA folosite se țin minte pe localitate, în browser. Datele persoanelor nu se păstrează.
+- De completat rămân: numărul CP-ului, datele proprietarilor din actele de identitate, felul și emitentul actelor și valoarea de impozitare. CNP-ul se verifică după cifra de control. Cât timp lipsește ceva obligatoriu, CP-ul nu se scrie, iar verificarea spune ce lipsește.
+- **Localitatea** se alege dintr-o listă cu toate localitățile din țară, iar codurile SIRUTA se pun singure. Lista, felurile de artere și felurile de acte sunt cele din kitul Generare CP 2.78.14.
+- La un CP deja făcut, Hub-ul compară localitatea și felul arterei cu adresa imobilului, inclusiv la fiecare construcție.
+- Verificarea spune dinainte ce ar semnala „Validare” din Generare CP: valoarea de impozitare lipsă, construcții în extravilan, diferența de suprafață peste 2% și 5%.
+- Datele persoanelor nu se păstrează în Hub.
 - CP-ul se deschide și se validează în Generare CP înainte de depunere.
 
 ## 0.13.3 — construcții pe stratul greșit

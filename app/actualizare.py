@@ -14,7 +14,7 @@ from datetime import date, datetime
 from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
 
-from . import cad, cpgen, extras, geodata, topo, word
+from . import cad, cpgen, extras, geodata, localitati, topo, word
 
 EXT = {".pdf", ".dxf", ".dwg", ".cpxml", ".rw5", ".crd", ".txt", ".csv", ".dat", ".asc"}
 MAX_POINTS = 5000
@@ -28,7 +28,7 @@ APARATE = {"aparat_gps": "sistemul GPS South G1 cu SN: SG1397126313416EDN, care 
            "aparat_disto": "distomat electronic Leica Disto D2, care asigură o precizie de măsurare a distanțelor de ±1.5 mm / 100 m"}
 POZITIONARE = "utilizând serviciul de poziționare în timp real ROMPOS"
 COLT, STATIE = 0.05, 0.02            # peste atâția metri, un colț „nu e măsurat”, respectiv două determinări ale stației „nu se potrivesc”
-CATEG = {"A": "arabil", "CC": "curti constructii", "V": "vie", "VN": "vie", "VH": "vie", "L": "livada", "P": "pasune", "F": "faneata", "DR": "drum", "N": "neproductiv", "PD": "padure", "HR": "ape curgatoare", "HB": "ape statatoare"}
+CATEG = {"A": "arabil", "CC": "curti constructii", "V": "vie", "VN": "vie", "VH": "vie", "L": "livada", "P": "pasune", "F": "faneata", "DR": "drum", "N": "neproductiv", "PD": "padure", "HR": "ape curgatoare", "HB": "ape statatoare", "CF": "cai ferate"}
 
 
 class ActError(ValueError):
@@ -319,9 +319,9 @@ def _padpdf(path: Path) -> dict:
         return topo._num(m[1]) if m else None
     b = [{"nr": int(m[1]), "destinatie": m[2], "mp": topo._num(m[3]), "note": ro(m[4])[:200]} for m in re.finditer(r"\bC(\d{1,3}) (C[A-Z]{1,3}) (\d+(?:[.,]\d+)?)(?= |$)(.*?)(?=\bC\d{1,3} C[A-Z]{1,3} \d|$)", t)]
     scale = re.search(r"Scara\s*1\s*:\s*(\d+)", t, re.I)
-    place = re.search(r"\bLoc\. ([^,]{2,40}), ((?:Str|Bd|Aleea|Calea|Splaiul|Drumul|Intrarea|[SȘŞ]os)\b\.? [^,]{2,60}?),? Nr\. ?(\d+\s?[A-Z]?(?:/\d+)?)(?= |$)", t)      # de lângă dată, cu adresa nouă
+    place = re.search(r"\bLoc\. ([^,]{2,40}), ((?:Str|Bd|Aleea|Calea|Splaiul|Drumul|Intrarea|Stradela|Prelungirea|Pia[tțţ]a|Fund[aă]tura|[SȘŞ]os)\b\.? [^,]{2,60}?),? Nr\. ?(\d+\s?[A-Z]?(?:/\d+)?)(?= |$)", t)      # de lângă dată, cu adresa nouă
     return {"tip": "padpdf", "adresa": f"Loc. {ro(place[1])}, {ro(place[2])} Nr. {place[3].strip()}" if place else "", "pagini": len(pages), "text": len(t.strip()) > 100, "masurata": one(r"masurata a imobilului\s*=\s*([\d.,]+)"), "acte": one(r"din acte a imobilului\s*=\s*([\d.,]+)"),
-            "constructii": b, "teren": [{"cat": m[1].upper(), "note": ro(m[2]).strip()[:400]} for m in re.finditer(r"\b\d+ (Cc|CC|A|V|VN|VH|L|P|F|DR|Dr|N|PD|HR|HB) \d+(?:[.,]\d+)? (?!mp)(.*?)(?= Data:| ANEXA| C\d{1,3} C[A-Z]| Total|$)", t)][:5],
+            "constructii": b, "teren": [{"cat": m[1].upper(), "note": ro(m[2]).strip()[:400]} for m in re.finditer(r"\b\d+ (Cc|CC|A|V|VN|VH|L|P|F|DR|Dr|N|PD|HR|HB|CF) \d+(?:[.,]\d+)? (?!mp)(.*?)(?= Data:| ANEXA| C\d{1,3} C[A-Z]| Total|$)", t)][:5],
             "scara": scale[1] if scale else "", "releveu": sum(bool(re.search(r"\breleveu", _key(p))) for p in pages)}
 
 
@@ -441,7 +441,7 @@ def _same_street(a: str, b: str) -> bool:
     return x <= y
 
 
-PERSON = ("familie", "prenume", "cnp", "serie", "nrci", "sirsup", "siruta", "tip_strada", "strada", "numar", "bloc", "scara", "etaj", "ap", "tel", "email")
+PERSON = ("familie", "prenume", "cnp", "serie", "nrci", "loc", "tip_strada", "strada", "numar", "bloc", "scara", "etaj", "ap", "tel", "email")
 WHO = ("nume", "localitate", "strada", "nr", "serie", "nrci", "cnp", "tel", "email")
 
 
@@ -511,7 +511,7 @@ def propose(files: list) -> dict:
     adr = re.sub(r",\s*Nr\.", " Nr.", adr)
     t = ((cp or {}).get("terenuri") or [{}])[0]
     if t.get("strada_nume") and not _same_street(f"{t['strada_nume']} {t['strada_nr']}", (ex or {}).get("adresa", "")):      # adresa nouă, care se notează acum în cartea funciară
-        kind = {"STR": "Str.", "BD": "Bd."}.get(t["strada"].upper().rstrip("."), t["strada"].capitalize())
+        kind = {"STR": "Str.", "BDUL": "Bd.", "SOS": "Șos."}.get(t["strada"].upper().rstrip("."), cpgen.ARTERE.get(t["strada"].upper(), t["strada"].capitalize()))
         adr = ", ".join([*re.findall(r"(?:UAT|Loc\.) [^,]+", adr), f"{kind} {ro(t['strada_nume'])}" + (f" Nr. {t['strada_nr']}" if t["strada_nr"] else "")])
     if not cp and (new := (d["padpdf"] or {}).get("adresa")) and not _same_street(new.partition(", ")[2], adr):
         adr = ", ".join([*re.findall(r"UAT [^,]+", adr), new])
@@ -529,7 +529,7 @@ def propose(files: list) -> dict:
                 acts.append(f"Act nr. {m[1]} din {m[2]}.{m[3]}.{m[4]}")
     people = _owners(d, adr)
     return {"adresa": adr, "ie": (ex or {}).get("cf", "") or ((cp or {}).get("terenuri") or [{}])[0].get("cad", ""), "cat": (t.get("categorii") or [soil.get("cat", "")])[0], "intravilan": (cp or {}).get("intravilan", True), "mentiuni_teren": t.get("mentiuni", "") or soil.get("note", ""),
-            "sirsup": (cp or {}).get("sirsup", ""), "siruta": (cp or {}).get("siruta", ""), "nr_cp": "", "gen_cp": cp is None, "gen_dxf": not (d["planuri"].get("plan") and d["planuri"].get("eterra")), "proprietari": ", ".join(dict.fromkeys(ro(q["nume"]) for e in (extras.owners(ex) if ex else []) for q in e["persoane"])),
+            "loc": _place(ex, cp, adr), "nr_cp": "", "gen_cp": cp is None, "gen_dxf": not (d["planuri"].get("plan") and d["planuri"].get("eterra")), "proprietari": ", ".join(dict.fromkeys(ro(q["nume"]) for e in (extras.owners(ex) if ex else []) for q in e["persoane"])),
             "mp_acte": _legal(ex), "acte": "\n".join(acts), "persoane": people, "ocpi": ro((ex or {}).get("ocpi", "")), "bcpi": ro((ex or {}).get("birou", "")), **_who(people[0] if people else {}), "vechi": old, "contururi": outlines, "constructii": blds, "vecini": {k: ", ".join(v) for k, v in near.items()},
             "rol": d["plan"].get("rol", "") if plan else "", "job_gps": (gps or {}).get("job", ""), "job_ts": (ts or {}).get("job", ""), "data_gps": when_gps, "data_ts": (ts or {}).get("data", ""),
             **APARATE, **(use := _used(d)), "corectii": POZITIONARE + (f", având corecții de la stația permanentă virtuală {' și '.join(gps['retea'])}" if gps and gps.get("retea") else ""), "statii": _stations(ts), "fisiere": {k: d[k]["nume"] if d[k] else "" for k in ("ex", "dupa", "plan", "cp", "ts", "gps")},
@@ -547,6 +547,16 @@ def _dia(s: str) -> str:
     return s[:1].lower() + s[1:]
 
 
+def _place(ex: dict | None, cp: dict | None, adr: str) -> str:
+    """Localitatea imobilului, din adresă; fără o potrivire sigură, cea din CP."""
+    full = (ex or {}).get("adresa", "")
+
+    def part(rx, s):
+        return m[1] if (m := re.search(rx, s, re.I)) else ""
+    got = localitati.place(part(r"\bJud\.?\s*([^,]+)", full), part(r"\bUAT\s+([^,]+)", adr) or (ex or {}).get("uat", ""), part(r"\bLoc\.\s*([^,]+)", adr))
+    return got or ((localitati.by_code((cp or {}).get("siruta", "")) or [""] * 6)[5])
+
+
 def _owners(d: dict, adr: str) -> list:
     """Persoanele din CP, pentru cerere și declarație. Localitatea se știe doar când domiciliul e în localitatea imobilului."""
     cp = d["cp"] or {}
@@ -556,7 +566,11 @@ def _owners(d: dict, adr: str) -> list:
         return [{**dict.fromkeys((*PERSON, "localitate", "nr"), ""), "fizica": not firm.search(n), "nume": n.upper(), "familie": (n if firm.search(n) else n.split()[0]).title(),
                  "prenume": "" if firm.search(n) else " ".join(n.split()[1:]).title()} for n in names if n.strip()]
     here = m[1].strip() if (m := re.search(r"Loc\.\s*([^,]+)", adr)) else ""
-    return [{**p, "nume": ro(p["nume"]).upper(), "localitate": here if p["siruta"] and p["siruta"] == cp.get("siruta") else "", "strada": ro(p["strada"])} for p in cp.get("persoane", [])]
+    out = []
+    for p in cp.get("persoane", []):
+        x = localitati.by_code(p["siruta"])
+        out.append({**p, "nume": ro(p["nume"]).upper(), "loc": x[5] if x else "", "localitate": here if p["siruta"] and p["siruta"] == cp.get("siruta") else x[0] if x else "", "strada": ro(p["strada"])})
+    return out
 
 
 def _legal(ex: dict | None):
@@ -609,11 +623,15 @@ def build(files: list, form: dict) -> dict:
     people = []
     for p in (form.get("persoane") or [])[:40]:
         people.append({**{k: re.sub(r"\s+", " ", ro(str(p.get(k) or "")))[:120] for k in PERSON}, "fizica": p.get("fizica") is not False})
+        people[-1]["sirsup"], people[-1]["siruta"] = localitati.codes(people[-1]["loc"])
+        people[-1]["tip_strada"] = people[-1]["tip_strada"] if people[-1]["tip_strada"] in cpgen.ARTERE else ""
+    place = localitati.codes(str(form.get("loc") or "")[:120])
     v = form.get("vecini") if isinstance(form.get("vecini"), dict) else {}
     return {**d, **_used(d), "teren": land, "mp": abs(topo.area(land)), "arce": outlines[lands[0]].get("arce"), "constructii": blds, "vechi": old, "mp_acte": number(form.get("mp_acte")),
             "vecini": {k: ro(str(v.get(k) or ""))[:300] for k in "NSEV"}, "verificat": form.get("verificat") is True, "prezenta": form.get("prezenta") is True, "releveu": form.get("releveu") is True, "interior": form.get("interior") is True, "anexe": form.get("anexe") is True,
             "persoane": people, "gen_cp": form.get("gen_cp") is True, "gen_dxf": form.get("gen_dxf") is True, "intravilan": form.get("intravilan") is not False, "cat": form.get("cat") if form.get("cat") in CATEG else "",
-            **{k: s(k) for k in ("nr_cp", "sirsup", "siruta", "mentiuni_teren", "tip", "adresa", "ie", "imprejmuire", "job_gps", "job_ts", "data_gps", "data_ts", "aparat_gps", "aparat_ts", "aparat_disto", "corectii", "scara", "data", "executant", "autorizatie", "categorie", "ocpi", "bcpi", "contract", "data_contract",
+            "sirsup": place[0], "siruta": place[1],
+            **{k: s(k) for k in ("nr_cp", "loc", "mentiuni_teren", "tip", "adresa", "ie", "imprejmuire", "job_gps", "job_ts", "data_gps", "data_ts", "aparat_gps", "aparat_ts", "aparat_disto", "corectii", "scara", "data", "executant", "autorizatie", "categorie", "ocpi", "bcpi", "contract", "data_contract",
                               "comunicare", "plata", "suma", "cod", "notarea", "radierea", *(f"c_{x}" for x in WHO))},
             "op": [x for x in OPS if x in (form.get("op") or [])], "decl": [x for x in DECL if x in (form.get("decl") or [])],
             "proprietari": s("proprietari", 2000), "statii": s("statii", 3000), "scop": s("scop", 3000), "acte": [ro(x)[:400].rstrip(";. ") for x in str(form.get("acte") or "").splitlines() if x.strip()][:30]}
@@ -784,6 +802,24 @@ def check(d: dict) -> list:
             add("grav", "CP-ul nu se poate face încă", "Lipsesc: " + "; ".join(lack) + ".")
         else:
             add("bine", "CP-ul", f"{cpgen.filename(d)} are toate câmpurile obligatorii. Deschide-l în Generare CP, apasă „Validare” și salvează-l de acolo.")
+    if d["cp"]:
+        a, b = localitati.by_code(d["cp"].get("siruta", "")), localitati.by_code(d["siruta"])
+        if a and b and a != b:
+            add("grav", "Localitatea din CP", f"CP-ul are {a[0]} (SIRUTA {a[4]}), iar imobilul e în {b[0]} (SIRUTA {b[4]}).")
+        s = cpgen.street(d["adresa"])["tip"]
+        spots = [("teren", (d["cp"].get("terenuri") or [{}])[0].get("strada", "")), *((f"C{b['nr']}", b.get("strada", "")) for b in d["cp"].get("constructii", []))]
+        if s and (odd := [f"„{cpgen.ARTERE[t.upper()]}” la {who}" for who, t in spots if t.upper() in cpgen.ARTERE and t.upper() != s]):
+            add("atentie", "Artera din CP", f"CP-ul are {', '.join(odd)}, iar adresa imobilului are „{cpgen.ARTERE[s]}”.")
+    if d["gen_cp"]:                                               # regulile din „Validare” (Data/ValidariCP.xml) pe care programul doar le semnalează
+        if free := [b for b in d["constructii"] if not b["impozit"]]:
+            add("info", "Valoarea de impozitare", f"Lipsește la {_list(free)}. Generare CP va atenționa, dar lasă CP-ul să fie salvat.")
+        if d["constructii"] and not d["intravilan"]:
+            add("atentie", "Construcții în extravilan", "Generare CP atenționează că un imobil cu construcții trebuie să fie în intravilan.")
+        if sum(b["mp"] for b in d["constructii"]) > d["mp"]:
+            add("grav", "Construcțiile depășesc terenul", "Suma suprafețelor construite e mai mare decât terenul; Generare CP nu validează CP-ul.")
+        if d["mp_acte"] and abs(d["mp"] - d["mp_acte"]) / d["mp_acte"] > 0.02:
+            p = (d["mp"] - d["mp_acte"]) / d["mp_acte"] * 100
+            add("atentie", "Diferența față de acte", f"Suprafața măsurată diferă cu {p:+.1f}% față de acte. Generare CP atenționează peste 2%" + (", iar la minus peste 5% recomandă o declarație scrisă a beneficiarului." if p < -5 else ", respectiv peste 5%."))
     if d["gen_cp"] and not cpgen.street(d["adresa"])["nume"]:
         add("atentie", "Adresa din CP", "În adresă nu apare o stradă, deci în CP câmpurile străzii rămân goale. Dacă imobilul are adresă nouă, trece-o la „Adresa, cum apare în piese”.")
     if d["gen_dxf"] and not (d["planuri"].get("pad") or {}).get("ocpi"):

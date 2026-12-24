@@ -2,12 +2,18 @@
 // Fișierele citite stau doar în pagină. În browser se țin minte numai datele firmei (aparate, executant), nu ale lucrării.
 const U = { files: [], busy: 0, p: null, touched: new Set() };
 const ACT_KEEP = ["comunicare", "plata", "suma", "cod"];
-const ACT_PERS = [["familie", "Numele / firma"], ["prenume", "Prenumele"], ["cnp", "CNP / CUI"], ["serie", "Seria CI"], ["nrci", "Numărul CI"], ["localitate", "Localitatea"], ["sirsup", "SIRUTA UAT"], ["siruta", "SIRUTA localitate"], ["strada", "Strada"], ["numar", "Numărul"], ["bloc", "Bloc"], ["scara", "Scara"], ["etaj", "Etaj"], ["ap", "Ap."], ["tel", "Telefon"], ["email", "E-mail"]];
-const ACT_CAT = { CC: "curți construcții", A: "arabil", V: "vie", L: "livadă", P: "pășune", F: "fâneață", DR: "drum", N: "neproductiv", PD: "pădure", HR: "ape curgătoare", HB: "ape stătătoare" };
+const ACT_PERS = [["familie", "Numele / firma"], ["prenume", "Prenumele"], ["cnp", "CNP / CUI"], ["serie", "Seria CI"], ["nrci", "Numărul CI"], ["loc", "Localitatea, din listă"], ["strada", "Strada, fără „Str.”"], ["numar", "Numărul"], ["bloc", "Bloc"], ["scara", "Scara"], ["etaj", "Etaj"], ["ap", "Ap."], ["tel", "Telefon"], ["email", "E-mail"]];
+const ACT_CAT = { CC: "curți construcții", A: "arabil", V: "vie", L: "livadă", P: "pășune", F: "fâneață", DR: "drum", N: "neproductiv", PD: "pădure", CF: "căi ferate", HR: "ape curgătoare", HB: "ape stătătoare" };
 const ACT_COD = { CL: "locuință", CAS: "comercial, social", CIE: "industrial, edilitar", CA: "anexă" };
-// codurile SIRUTA folosite deja: se țin minte pe localitate, nu pe persoană
-const actLoc = (s) => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toLowerCase();
-const actCodes = () => actKept().siruta || {};
+const ACT_ART = { STR: "Strada", AL: "Aleea", BDUL: "Bulevardul", CAL: "Calea", CAREU: "Careul", DRUMUL: "Drumul", FND: "Fundătura", FNDC: "Fundacul", INTR: "Intrarea", PREL: "Prelungirea", PSJ: "Pasajul", PTA: "Piața", SOS: "Șoseaua", SPLAIUL: "Splaiul", STRADELA: "Stradela", ZONA: "Zona" };
+let actLocT = 0;
+function actPlaces(q) {                                                    // localitățile vin din nomenclatorul ANCPI, cu tot cu codurile SIRUTA
+  clearTimeout(actLocT);
+  if (q.trim().length < 2 || q.endsWith(")")) return;
+  actLocT = setTimeout(async () => {
+    try { const r = await fetch("/api/actualizare/localitati?q=" + encodeURIComponent(q)), d = await r.json(); if ($("#actLocs")) $("#actLocs").innerHTML = (d.l || []).map((x) => `<option value="${esc(x)}">`).join(""); } catch { /* se poate scrie și de mână */ }
+  }, 150);
+}
 const ACT_KIND = { extras: "extras CF", dupa: "extras de după avizare", plan: "plan pentru OCPI", eterra: "plan pentru eTerra", pad: "PAD", cp: "CP", gps: "carnet GPS", ts: "carnet stație totală", puncte: "puncte", atasamente: "atașamentele depuse", padpdf: "PAD.pdf", cereri: "cereri și anexe", eroare: "necitit" };
 const actKept = () => { try { return JSON.parse(localStorage.getItem("hub.actualizare") || "{}"); } catch { return {}; } };
 
@@ -83,8 +89,6 @@ async function actPropose() {
     if (U.touched.has("b:") && JSON.stringify(p.contururi.map((c) => c.mp)) === JSON.stringify(U.p.contururi.map((c) => c.mp))) p.constructii = old.constructii;
   }
   if (old && U.touched.has("p:")) p.persoane = old.persoane;
-  const here = actCodes()[actLoc(actVillage(p.adresa))];
-  if (here && !p.siruta) [p.sirsup, p.siruta] = here;
   U.p = p; actForm();
   if (U.p.contururi.some((c) => c.rol === "teren")) actCheck();
 }
@@ -92,8 +96,8 @@ const actIn = (k, label, ph = "") => `<div class="form-row"><label for="a_${k}">
 const actArea = (k, label, rows, ph = "") => `<div class="form-row"><label for="a_${k}">${label}</label><textarea id="a_${k}" data-a="${k}" rows="${rows}" placeholder="${esc(ph)}">${esc(String(U.p[k] ?? ""))}</textarea></div>`;
 const actBox = (k, label) => `<div class="form-row"><label class="check"><input type="checkbox" data-a="${k}" ${U.p[k] ? "checked" : ""}> ${label}</label></div>`;
 const actTick = (g, v, label) => `<label class="check"><input type="checkbox" data-g="${g}" value="${esc(v)}" ${(U.p[g] || []).includes(v) ? "checked" : ""}> ${esc(label)}</label>`;
-const actVillage = (a) => (/Loc\.\s*([^,]+)/.exec(a || "") || [])[1] || "";
-const actPers = (o, i) => `<fieldset data-p="${i}"><legend>${o.fizica ? "Persoană fizică" : "Firmă sau instituție"} ${i + 1}</legend><div class="agrid four">${ACT_PERS.map(([k, l]) => `<div class="form-row"><label for="p_${i}_${k}">${l}</label><input id="p_${i}_${k}" data-pk="${k}" value="${esc(String(o[k] ?? ""))}" autocomplete="off"></div>`).join("")}</div>
+const actPers = (o, i) => `<fieldset data-p="${i}"><legend>${o.fizica ? "Persoană fizică" : "Firmă sau instituție"} ${i + 1}</legend><div class="agrid four">${ACT_PERS.map(([k, l]) => `<div class="form-row"><label for="p_${i}_${k}">${l}</label><input id="p_${i}_${k}" data-pk="${k}" ${k === "loc" ? 'list="actLocs"' : ""} value="${esc(String(o[k] ?? ""))}" autocomplete="off"></div>`).join("")}
+  <div class="form-row"><label for="p_${i}_art">Felul arterei</label><select id="p_${i}_art" data-pk="tip_strada">${Object.entries(ACT_ART).map(([k, t]) => `<option value="${k}" ${(o.tip_strada || "STR") === k ? "selected" : ""}>${t}</option>`).join("")}</select></div></div>
   <label class="check"><input type="checkbox" data-pk="fizica" ${o.fizica ? "checked" : ""}> Persoană fizică</label> <button data-delp="${i}">Scoate persoana</button></fieldset>`;
 const actContur = (c, i) => `${c.eticheta ? esc(c.eticheta) + ", " : ""}${esc(c.strat)}, ${num(c.mp)} mp`;
 
@@ -129,11 +133,11 @@ function actForm() {
     ${actBox("gen_cp", "Fă CP-ul (.cpxml)")}
     <div id="actCp" ${p.gen_cp ? "" : "hidden"}>
     <p class="muted">Deschide apoi CP-ul în Generare CP și apasă „Validare” înainte de depunere. Datele persoanelor nu se păstrează în Hub: se șterg când închizi pagina.</p>
-    <div class="agrid four">${actIn("nr_cp", "Numărul CP-ului", "124")}${actIn("sirsup", "SIRUTA UAT")}${actIn("siruta", "SIRUTA localitate")}
+    <div class="agrid four">${actIn("nr_cp", "Numărul CP-ului", "124")}<div class="form-row"><label for="a_loc">Localitatea, din listă</label><input id="a_loc" data-a="loc" list="actLocs" value="${esc(p.loc || "")}" autocomplete="off"></div>
       <div class="form-row"><label for="a_cat">Categoria de folosință</label><select id="a_cat" data-a="cat"><option value="">alege…</option>${Object.entries(ACT_CAT).map(([k, t]) => `<option value="${k}" ${p.cat === k ? "selected" : ""}>${k} – ${t}</option>`).join("")}</select></div></div>
     ${actIn("mentiuni_teren", "Mențiunile parcelei, ca în PAD", "Imprejmuit pe toate laturile cu gard din plasa metalica.")}
     ${actBox("intravilan", "Terenul este în intravilan")}
-    <div id="actPers">${(p.persoane || []).map(actPers).join("")}</div>
+    <datalist id="actLocs"></datalist><div id="actPers">${(p.persoane || []).map(actPers).join("")}</div>
     <p><button id="actAddP">Adaugă o persoană</button></p></div>
     <h3>Măsurătorile</h3>
     <div class="agrid">${has("gps") ? actIn("job_gps", "Lucrarea din GPS") + actIn("data_gps", "Data măsurătorilor GPS") : ""}${has("ts") ? actIn("job_ts", "Lucrarea din stația totală") + actIn("data_ts", "Data măsurătorilor cu stația totală") : ""}</div>
@@ -160,7 +164,7 @@ function actForm() {
   actKinds();
 }
 // CP-ul nu spune ce fel de act e fiecare: pentru rândurile „Act nr. …” se alege din listă
-const ACT_DOCS = ["Autorizație de construire", "Certificat de atestare a edificării construcției", "Proces verbal de recepție la terminarea lucrărilor", "Certificat de performanță energetică", "Adeverință cu nomenclator stradal", "Certificat de atestare fiscală", "Act de constatare", "Poliță de asigurare obligatorie", "Certificat de urbanism", "Declarație notarială", "Contract de vânzare", "Certificat de moștenitor", "Titlu de proprietate"];
+const ACT_DOCS = ["Autorizație de construire", "Certificat de atestare a edificării construcției", "Proces verbal de recepție la terminarea lucrărilor", "Certificat de performanță energetică", "Adeverință cu nomenclator stradal", "Certificat de atestare fiscală", "Act de constatare", "Poliță de asigurare obligatorie", "Certificat de urbanism", "Declarație notarială", "Contract de vânzare", "Hotărâre judecătorească", "Certificat de grefă", "Certificat de moștenitor", "Titlu de proprietate"];
 function actKinds() {
   const l = $("#a_acte").value.split("\n").map((t, i) => [t.trim(), i, /^Act( notarial)? nr/.test(t), !/\bdin\s+[\d./-]+\s*[–-]\s*\S/.test(t)]).filter(([t, , a, b]) => t && (a || b));
   $("#actKinds").innerHTML = l.length ? `<p class="muted">Completează felul și emitentul actelor de mai jos; din numele fișierelor și din CP nu reies toate.</p>${l.map(([t, i, kind, who]) => `<div class="form-row two"><label for="${kind ? "k" : "e"}_${i}">${esc(t)}</label><span>${kind ? `<select id="k_${i}" data-line="${i}"><option value="">alege felul…</option>${ACT_DOCS.map((x) => `<option>${x}</option>`).join("")}</select>` : ""}${who ? `<input id="e_${i}" data-who="${i}" placeholder="emitentul: Primăria…, B.I.N. …" aria-label="Emitentul pentru ${esc(t)}">` : ""}</span></div>`).join("")}` : "";
@@ -177,18 +181,14 @@ function actData() {
   });
   d.persoane = [...document.querySelectorAll("#actPers [data-p]")].map((f) => {
     const o = { ...(U.p.persoane?.[+f.dataset.p] || {}) }; f.querySelectorAll("[data-pk]").forEach((e) => { o[e.dataset.pk] = e.type === "checkbox" ? e.checked : e.value.trim(); });
+    o.localitate = (o.loc || "").split(" (")[0];
     o.nume = [o.familie, o.prenume].filter(Boolean).join(" ").toUpperCase();
     return o;
   });
   return d;
 }
 function actKeep(d) {
-  const codes = { ...actCodes() };
-  for (const [l, a, b] of [[actVillage(d.adresa), d.sirsup, d.siruta], ...d.persoane.map((o) => [o.localitate, o.sirsup, o.siruta])]) if (actLoc(l) && /^\d+$/.test(a) && /^\d+$/.test(b)) {
-    const other = Object.keys(codes).find((k) => k !== actLoc(l) && codes[k][1] === b);        // același cod la două localități: una e greșită
-    if (other) toast(`Codul SIRUTA ${b} e deja folosit pentru „${other}”. Verifică-l pentru ${l}.`, true); else codes[actLoc(l)] = [a, b];
-  }
-  try { localStorage.setItem("hub.actualizare", JSON.stringify({ ...actKept(), siruta: codes, ...Object.fromEntries(ACT_KEEP.filter((k) => d[k]).map((k) => [k, d[k]])) })); } catch { /* fără memorie locală merge la fel */ }
+  try { localStorage.setItem("hub.actualizare", JSON.stringify({ ...actKept(), ...Object.fromEntries(ACT_KEEP.filter((k) => d[k]).map((k) => [k, d[k]])) })); } catch { /* fără memorie locală merge la fel */ }
 }
 const ACT_LVL = { grav: ["bad", "De rezolvat"], atentie: ["warnl", "De verificat"], info: ["", "De știut"], bine: ["ok", "În regulă"] };
 async function actCheck(scroll) {
@@ -255,6 +255,7 @@ $("#actForm").addEventListener("click", (e) => {
 $("#actForm").addEventListener("input", (e) => {
   const x = e.target.dataset;
   if (x.a) U.touched.add("a:" + x.a); else if (x.g) U.touched.add("g:" + x.g); else if (x.v) U.touched.add("v:" + x.v); else if (x.k) U.touched.add("b:"); else if (x.pk) U.touched.add("p:");
+  if (x.a === "loc" || x.pk === "loc") actPlaces(e.target.value);
 });
 $("#actForm").addEventListener("change", (e) => {
   if (e.target.id === "actWho") {
@@ -271,10 +272,6 @@ $("#actForm").addEventListener("change", (e) => {
     const l = $("#a_acte").value.split("\n"), i = +e.target.dataset.who;
     if (e.target.value.trim()) { l[i] = `${l[i].trim().replace(/[\s–-]+$/, "")} – ${e.target.value.trim()}`; $("#a_acte").value = l.join("\n"); U.touched.add("a:acte"); actKinds(); actCheck(); }
     return;
-  }
-  if (e.target.dataset.pk === "localitate") {                              // codurile folosite data trecută pentru aceeași localitate
-    const c = actCodes()[actLoc(e.target.value)], f = e.target.closest("[data-p]");
-    if (c) ["sirsup", "siruta"].forEach((k, n) => { f.querySelector(`[data-pk=${k}]`).value = c[n]; });
   }
   if (e.target.dataset.a === "gen_cp") $("#actCp").hidden = !e.target.checked;
   if (e.target.dataset.a === "acte") actKinds();

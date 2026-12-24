@@ -12,11 +12,13 @@ from decimal import ROUND_HALF_UP, Decimal
 from xml.sax.saxutils import escape
 
 VERSIUNE = "2.78.14.0"
-DESTINATII = ("CL", "CAS", "CIE", "CA")
-STRAZI = {"str": "STR", "strada": "STR", "splaiul": "SPLAIUL"}        # codurile văzute în CP-uri reale; altele nu se ghicesc
-_PRIVAT = r"constatare|poli[țt]|asigurare|performan|sub semn"
-_NOTAR = r"notarial|v[âa]nzare|mo[șs]tenitor|dona[țt]ie|partaj"
-_ALTELE = r"hot[ăa]r[âa]re|sentin|instan|gref|ordonan|soma[țt]ie|registrul cadastral"
+# felurile de artere și de acte din dicționarul programului (Data/Dictionary.xml, ST și DOCT)
+ARTERE = {"STR": "Strada", "AL": "Aleea", "BDUL": "Bulevardul", "CAL": "Calea", "CAREU": "Careul", "DRUMUL": "Drumul", "FND": "Fundătura", "FNDC": "Fundacul", "INTR": "Intrarea", "PREL": "Prelungirea",
+          "PSJ": "Pasajul", "PTA": "Piața", "SOS": "Șoseaua", "SPLAIUL": "Splaiul", "STRADELA": "Stradela", "ZONA": "Zona"}
+_PRESC = {"str": "STR", "bd": "BDUL", "bdul": "BDUL", "bul": "BDUL", "al": "AL", "cal": "CAL", "sos": "SOS", "spl": "SPLAIUL", "intr": "INTR", "fdt": "FND", "fnd": "FND", "prel": "PREL", "psj": "PSJ", "pta": "PTA", "dr": "DRUMUL"}
+_ACTE = (("HOTARARE_JUDECATOREASCA", r"hotarare judec|sentint|decizi[ea] civil"), ("CERTIFICAT_GREFA1", r"gref"), ("ACTIUNE_INSTANTA", r"actiune|cerere de chemare"), ("ORDONANTA", r"ordonant"), ("SOMATIE", r"somati"),
+         ("REGISTRU_CADASTRAL_AL_PROPRIETARILOR", r"registrul cadastral"), ("ACT_NORMATIV", r"act normativ|\blege|hotarare(a)? (de|a) guvern"), ("ACT_NOTARIAL", r"notarial|vanzare|mostenitor|donatie|partaj"),
+         ("INSCRIS_SUB_SEMNATURA_PRIVATA", r"constatare|polit|asigurare|performant|sub semn"))
 
 
 def plain(s: str) -> str:
@@ -40,9 +42,8 @@ def deed(line: str) -> dict:
     m = re.match(r"(.*?)\s*\bnr\.?\s*(\S+)\s+din\s+(\d{1,2})[./-](\d{1,2})[./-](\d{4})\s*(?:[–-]\s*(.*))?$", line.strip().rstrip(";. "), re.I)
     if not m:
         return {"text": line, "nr": "", "data": "", "emitent": "", "tip": ""}
-    kind, who = m[1], (m[6] or "").strip()
-    t = "" if re.search(_ALTELE, kind, re.I) else "ACT_NOTARIAL" if re.search(_NOTAR, kind, re.I) or re.match(r"B\.?\s?(I|N)\.?\s?(N|P)", who) else \
-        "INSCRIS_SUB_SEMNATURA_PRIVATA" if re.search(_PRIVAT, kind, re.I) else "" if re.fullmatch(r"act", kind.strip(), re.I) else "ADMINISTRATIVE_1"
+    kind, who = plain(m[1]).lower().strip(), (m[6] or "").strip()
+    t = next((c for c, rx in _ACTE if re.search(rx, kind)), "") or ("ACT_NOTARIAL" if re.match(r"B\.?\s?(I|N)\.?\s?(N|P)", who) else "" if kind == "act" else "ADMINISTRATIVE_1")
     who += "." if re.search(r"\b(S\.A|S\.R\.L|S\.A\.R|S\.P)$", who) else ""
     return {"text": line, "nr": m[2], "data": f"{m[5]}-{int(m[4]):02d}-{int(m[3]):02d}", "emitent": who, "tip": t}
 
@@ -50,10 +51,13 @@ def deed(line: str) -> dict:
 def street(adresa: str) -> dict:
     """Artera și numărul din adresa scrisă în piese: „UAT X, Loc. Y, Str. Z Nr. 4”."""
     rest = ", ".join(x.strip() for x in adresa.split(",") if not re.match(r"\s*(UAT|Loc\.|Jud\.)", x))
-    m = re.match(r"(?:(Str|Strada|Splaiul|Bd|Bdul|Bulevardul|Aleea|Calea|Drumul|Intrarea|[ȘS]os|[ȘS]oseaua)\.?\s+)?(.*?)(?:[ ,]+Nr\.?\s*(.+))?$", rest.strip(), re.I)
-    if not m[1]:                                                  # „Lot 5, Cvartal 9” nu e o stradă
-        return {"tip": "", "nume": "", "nr": "", "scris": ""}
-    return {"tip": STRAZI.get(plain(m[1]).lower(), ""), "nume": m[2].strip(), "nr": (m[3] or "").strip(), "scris": m[1]}
+    kinds = {**_PRESC, **{plain(v).lower(): k for k, v in ARTERE.items()}}
+    first = re.match(r"([^\W\d]+(?:-[^\W\d]+)?)\.?\s+(?=\S)", rest.strip())                   # „Str.”, „B-dul”, „Aleea”
+    code = kinds.get(plain(first[1]).lower().replace("-", ""), "") if first else ""
+    if not code:                                                  # „Lot 5, Cvartal 9” nu e o stradă
+        return {"tip": "", "nume": "", "nr": ""}
+    m = re.match(r"(.*?)(?:[ ,]+Nr\.?\s*(.+))?$", rest.strip()[first.end():], re.I)
+    return {"tip": code, "nume": m[1].strip(), "nr": (m[2] or "").strip()}
 
 
 def levels(regim: str) -> str:
@@ -79,19 +83,19 @@ def missing(d: dict) -> list:
     if not re.fullmatch(r"\d+", d["ie"]):
         out.append("identificatorul electronic")
     if not (re.fullmatch(r"\d{2,6}", d["sirsup"]) and re.fullmatch(r"\d{2,6}", d["siruta"])):
-        out.append("codurile SIRUTA ale imobilului")
+        out.append("localitatea imobilului, aleasă din listă")
     if not d["cat"]:
         out.append("categoria de folosință")
     if not d["mp_acte"]:
         out.append("suprafața din acte")
     s = street(d["adresa"])
-    if s["nume"] and not s["tip"]:
-        out.append(f"codul pentru „{s['scris']}” (știu doar strada și splaiul)")
+    if long := [v for v in (s["nume"], s["nr"], *(p[k] for p in d["persoane"] for k in ("strada", "numar", "bloc", "scara", "etaj", "ap", "cnp", "serie"))) if len(v) > 50]:
+        out.append(f"o variantă mai scurtă pentru „{long[0][:60]}…” (programul primește cel mult 50 de caractere)")
     if not d["persoane"]:
         out.append("proprietarii")
     for i, p in enumerate(d["persoane"], 1):
         who = " ".join(x for x in (p["familie"], p["prenume"]) if x) or f"persoana {i}"
-        lack = [n for n, ok in (("numele", p["familie"]), ("prenumele", p["prenume"] or not p["fizica"]), ("codurile SIRUTA ale domiciliului", re.fullmatch(r"\d{2,6}", p["sirsup"]) and re.fullmatch(r"\d{2,6}", p["siruta"]))) if not ok]
+        lack = [n for n, ok in (("numele", p["familie"]), ("prenumele", p["prenume"] or not p["fizica"]), ("localitatea de domiciliu, aleasă din listă", re.fullmatch(r"\d{2,6}", p["sirsup"]) and re.fullmatch(r"\d{2,6}", p["siruta"]))) if not ok]
         if p["fizica"] and not cnp_ok(p["cnp"]):
             lack.append("CNP-ul" if not p["cnp"] else "un CNP corect (cifra de control nu se potrivește)")
         elif not p["fizica"] and not p["cnp"]:
