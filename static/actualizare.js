@@ -401,7 +401,9 @@ $("#actForm").addEventListener("click", (e) => {
   const d = actData(), land = +d.teren;
   if (del !== undefined) d.constructii.splice(+del, 1);
   else {
-    const used = new Set(d.constructii.map((b) => +b.contur)), i = U.p.contururi.findIndex((c, k) => k !== land && !used.has(k));
+    const used = new Set(d.constructii.map((b) => +b.contur)), free = (c, k) => k !== land && !used.has(k);
+    let i = U.p.contururi.findIndex((c, k) => free(c, k) && c.rol === "constructie");              // ramele planșei din PAD nu sunt construcții
+    if (i < 0) i = U.p.contururi.findIndex((c, k) => free(c, k) && c.mp < (U.p.contururi[land]?.mp || Infinity));
     if (i < 0) return toast("Toate contururile din plan sunt deja folosite.", true);
     const nr = Math.max(0, ...d.constructii.map((b) => +b.nr || 0), ...d.vechi.map((o) => o.nr)) + 1;
     d.constructii.push({ nr, contur: i, destinatie: "", regim: "", desf: U.p.contururi[i].mp.toFixed(1), acte: false, mentiuni: "" });

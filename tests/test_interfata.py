@@ -376,3 +376,15 @@ def test_arhiva_pleaca_cu_ce_scrie_acum_in_formular(site):         # AUD-001
     site.page.wait_for_timeout(200)
     p = site.page.evaluate("zips[0].date.persoane[0]")
     assert p["loc"] == "Nouă (Test, jud. Test)" and "loc" in p["manual"]
+
+
+def test_constructia_adaugata_nu_e_rama_plansei(site):
+    p = proposal([])
+    sq = p["contururi"][0]["puncte"]
+    p["contururi"] = [{"strat": "Cartus", "eticheta": "", "puncte": sq, "mp": 2500, "rol": ""}, p["contururi"][0], {"strat": "0", "eticheta": "", "puncte": sq, "mp": 9, "rol": ""}, {"strat": "Cladiri", "eticheta": "", "puncte": sq, "mp": 5, "rol": "constructie"}]
+    site.proposals.append(p)
+    site.page.evaluate("() => { actNew(); U.files = [{ tip: 'plan', nume: 'p' }]; actPropose(); }")
+    site.page.wait_for_function("() => document.querySelector('#actPers') !== null")
+    for _ in range(2):
+        site.page.click("text=Adaugă o construcție")
+    assert site.page.eval_on_selector_all("#actB [data-k=contur]", "l => l.map((e) => e.value)") == ["3", "2"]
