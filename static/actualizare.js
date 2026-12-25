@@ -94,7 +94,7 @@ function actFiles() {
   $("#actFiles").innerHTML = (U.files.length ? `<div class="chips2">${U.files.map((f, i) => f.tip === "dosar" ? "" : `<span class="pill">${esc(ACT_KIND[f.tip === "plan" || f.rol === "dupa" ? f.rol || "plan" : f.tip] || f.tip)}: ${esc(f.nume)} <button data-rm="${i}" title="Scoate" aria-label="Scoate ${esc(f.nume)}">✕</button></span>`).join("")}</div>` : "")
     + (U.busy ? `<p class="muted">Se citesc fișierele… (${U.busy})</p>` : "");
 }
-const actSlim = () => U.files.map((f) => f.tip === "act" || f.tip === "ci" ? { ...f, pagini: undefined, texte: undefined } : f);          // paginile scanate nu se mai trimit la propuneri și verificări
+const actSlim = () => U.files.map((f) => f.tip === "act" || f.tip === "ci" ? { ...f, pagini: undefined, texte: undefined, scris: undefined } : f);          // paginile scanate nu se mai trimit la propuneri și verificări
 // Actele scanate se citesc pe rând, cu modelul de pe server, cât timp omul completează restul.
 async function actScans() {
   const lot = U.lot;
@@ -128,6 +128,7 @@ async function actScans() {
         for (const f of todo) { f.stare = "necitit"; f.texte = undefined; }
         U.scanErr = e.message; break;
       }
+      a.scris = a.tip === "act" && !(a.fel && a.emitent) ? a.texte?.join("\n\n").trim() : "";       // doar în pagină, ca omul să vadă ce a ieșit
       a.texte = undefined;
       if (a.stare === "citit") a.pagini = undefined;                       // cele necitite se pot încerca din nou
       else U.scanErr = a.motiv;
@@ -180,7 +181,7 @@ async function actFillPers() {                                             // do
 function actScanHtml() {
   if (U.scanNote) return `<p class="muted">${esc(U.scanNote)}</p>`;
   const none = U.files.filter((f) => f.tip === "act" && f.stare === "necitit"), bad = U.files.filter((f) => f.tip === "act" && f.stare === "citit" && !(f.fel && f.emitent));
-  return (U.scanErr ? `<div class="notice warnl">${esc(U.scanErr)}</div>` : "") + (bad.length ? `<p class="muted">La ${bad.length === 1 ? "actul" : "actele"} ${esc(bad.map((f) => f.nr).join(", "))} nu a reieșit limpede ${bad.every((f) => f.fel) ? "emitentul" : "felul sau emitentul"}. Completează mai jos.</p>` : "")
+  return (U.scanErr ? `<div class="notice warnl">${esc(U.scanErr)}</div>` : "") + (bad.length ? `<p class="muted">La ${bad.length === 1 ? "actul" : "actele"} ${esc(bad.map((f) => f.nr).join(", "))} nu a reieșit limpede ${bad.every((f) => f.fel) ? "emitentul" : "felul sau emitentul"}. Completează mai jos.</p>` + bad.filter((f) => f.scris).map((f) => `<details class="muted"><summary>Ce a citit modelul din actul ${esc(f.nr)}</summary><pre class="scris">${esc(f.scris)}</pre></details>`).join("") : "")
     + (none.length ? `<p class="muted">${none.length === 1 ? "Necitit: actul" : "Necitite: actele"} ${esc(none.map((f) => f.nr).join(", "))}.</p>${actAgainHtml("act")}` : "");
 }
 async function actFill() {                                                 // completează doar rândurile rămase „Act nr. …” sau fără emitent

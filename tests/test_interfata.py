@@ -260,3 +260,12 @@ def test_actele_necitite_se_vad_si_se_reiau(site):
     site.page.wait_for_function("() => document.querySelector('#a_acte').value.includes('Exemplu Ana')")
     site.page.wait_for_timeout(200)
     assert site.sent.count("act") == n + 1 and "Necitit" not in site.page.inner_text("#actScan")
+
+
+def test_textul_citit_se_poate_vedea(site):
+    a = {"tip": "act", "nume": "71-04022026.pdf", "nr": "71", "data": "04.02.2026", "fel": "", "emitent": "", "impozit": [], "stare": "scanat", "pagini": ["Rând <b>neclar</b> 123"]}
+    site.open([person("Popescu", "Ana")], [a], "Act nr. 71 din 04.02.2026")
+    site.page.wait_for_selector("#actScan details")
+    site.page.click("#actScan summary")
+    assert site.page.inner_text("#actScan pre") == "Rând <b>neclar</b> 123"
+    assert site.page.evaluate("JSON.stringify(actSlim()).includes('neclar')") is False

@@ -25,6 +25,17 @@ OCR_PROMPT = ("Transcrie fidel tot textul din această pagină scanată, în ord
               "Dacă pagina nu conține text, răspunde doar: [fără text]")
 
 
+def _stuck(t: str) -> int:
+    """De unde începe coada în care modelul repetă la nesfârșit același lucru (cod de bare, linii de puncte); 0 = nu repetă."""
+    m = re.search(r"(?s)(.{1,60}?)\1{9,}.{0,60}$", t[-4000:])
+    if not m or len(m[0]) < 300:
+        return 0
+    n, k = len(t) - len(t[-4000:]) + m.start(), len(m[1])
+    while n >= k and t[n - k:n] == m[1]:
+        n -= k
+    return n + k
+
+
 class NoText(ValueError):
     """Modelul a răspuns, dar fără textul paginii. Altceva decât o pagină goală, la care răspunde „[fără text]”."""
 
@@ -150,11 +161,18 @@ def ocr(img, model: str, prompt: str = "") -> str:
     tries = [msgs]
     if "thinking" in ollama.caps(model):                          # a doua oară răspunsul e deja început, ca modelul să nu mai raționeze
         tries.append([*msgs, {"role": "assistant", "content": "Textul paginii:\n"}])
-    for m in tries:
+
+    def ask(m, **more) -> tuple:
         d = ollama.api("/api/chat", {"model": model, "stream": False, "keep_alive": CONFIG.get("keep_alive", "30m"),
-                                     "options": {"temperature": 0, "num_ctx": 8192, "num_predict": 6000}, "messages": m}, timeout=900)
+                                     "options": {"temperature": 0, "num_ctx": 8192, "num_predict": 6000, **more}, "messages": m}, timeout=900)
         t = re.sub(r"(?s)^\s*<think>.*?(</think>|$)", "", (d.get("message") or {}).get("content") or "").strip()
         t = re.sub(r"^```\w*\n|\n```$", "", t)
+        n = _stuck(t) if d.get("done_reason") == "length" else 0
+        return (t[:n], True) if n else (t, False)
+    for m in tries:
+        t, stuck = ask(m)
+        if stuck:                                                 # încă o dată, cu repetiția descurajată; rămâne varianta mai completă
+            t = max(t, ask(m, repeat_penalty=1.15)[0], key=len)
         if t:
             return "" if t.strip("[] .").lower() in ("fără text", "fara text") else clean(t)
     raise NoText(f"Modelul „{model}” nu a scos niciun text din pagină." + (" El raționează înainte să scrie și uneori nu mai ajunge la text; descarcă din Server Manager varianta „qwen3-vl:8b-instruct”."

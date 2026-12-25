@@ -29,7 +29,7 @@ FEL = (
     ("Autorizație de construire", rf"autorizatie{_S}de{_S}construire"),
     ("Autorizație de desființare", rf"autorizatie{_S}de{_S}desfiintare"),
     ("Act de constatare", rf"act{_S}de{_S}constatare"),
-    ("Poliță de asigurare obligatorie", rf"(?:polita{_S}de{_S}asigurare{_S}obligatorie|asigurarea{_S}obligatorie{_S}a{_S}locuintei)"),
+    ("Poliță de asigurare obligatorie", rf"(?:polita{_S}de{_S}asigurare{_S}obligatorie|asigurarea{_S}obligatorie{_S}a{_S}locuinte(?:i|lor))"),
     ("Contract de vânzare", rf"contract{_S}de{_S}vanzare"),
     ("Contract de donație", rf"contract{_S}de{_S}donatie"),
     ("Act de partaj", rf"(?:act|contract){_S}de{_S}partaj"),
@@ -58,13 +58,15 @@ def _title(s: str) -> str:
 
 
 def kind(first: str) -> str:
-    t, best = _flat(first), None
+    t, best = re.sub(r"[ \t]*\|[ \t]*", "\n", _flat(first)), None        # într-un tabel, titlul poate începe o celulă, nu un rând
     if re.search(FEL[0][1], t[:800]):
         return FEL[0][0]
     for name, rx in FEL:
         m = re.search(rf"(?m)^[^\w\n]*{rx}", t)
         if m and (best is None or m.start() < best[0]):
             best = (m.start(), name)
+    if best is None and re.search(rf"pool{_S}ul{_S}de{_S}asigurare{_S}impotriva{_S}dezastrelor", t[:800]) and re.search(r"260\s*/\s*2008", t):
+        return "Poliță de asigurare obligatorie"                  # antetul e al ei, chiar dacă titlul a ieșit lipit de altceva
     if best and best[1] == "Declarație notarială" and not re.search(r"notar", t):
         return ""
     return best[1] if best else ""
@@ -127,7 +129,8 @@ def issuer(fel: str, t: str) -> str:
     if fel in ("Act de constatare", "Certificat de performanță energetică"):
         return _engineer(t)
     if fel == "Poliță de asigurare obligatorie":
-        m = re.search(r"(?im)^\W*prin\s*:?\s*([^\n]{4,80}?)\s*[,.]?\s*\b(S\.?\s?A|S\.?\s?R\.?\s?L)\b", t)
+        firm = r"([^\n|:;]{4,80}?)\s*[,.]?\s*\b(S\.?\s?A|S\.?\s?R\.?\s?L)\b"
+        m = re.search(rf"(?im)(?:^\W*prin\s*:?|\bprin\s*:)[\s|]*{firm}", t) or re.search(rf"(?i)\bdistribuit[ăa]?\s+de\s+{firm}\s*\.?\s*prin\b", t)
         return _title(m[1].strip(" .,–-")) + (" S.A." if "A" in m[2].upper() else " S.R.L.") if m else ""
     if fel.startswith("Extras"):
         m = re.search(r"(?i)biroul\s+de\s+cadastru\s+[șs]i\s+publicitate\s+imobiliar[ăa]\s+([^\n]{3,40})", t)
@@ -163,7 +166,7 @@ def fill(lines: list, acts: list, unify: bool = False) -> list:
 
 
 def recognise(pages: list) -> dict:
-    pages = [_ro(p) for p in pages if p.strip()]
+    pages = [re.sub(r"\*{1,3}|</?[a-z][^<>\n]{0,60}>", lambda m: "" if m[0][0] == "*" else "|", _ro(p)) for p in pages if p.strip()]      # fără semnele de formatare puse de model
     if not pages:
         return {"fel": "", "emitent": "", "impozit": []}
     fel, t = kind(pages[0]), "\n".join(pages)

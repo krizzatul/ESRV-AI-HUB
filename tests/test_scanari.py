@@ -1,7 +1,7 @@
 """Citirea scanărilor când modelul raționează și nu mai ajunge la text. Toate datele sunt inventate."""
 import pytest
 
-from app import buletin, docindex, doctext, main
+from app import acte, buletin, docindex, doctext, main
 
 from .conftest import CONFIG
 from .test_acte import text_pdf
@@ -77,3 +77,39 @@ def test_diacriticele_din_extras_raman(extras, want):
     c = {"tip": "ci", "nume": "CI Balan Stefania.pdf", "persoana": "Balan Stefania", "stare": "citit", **dict.fromkeys(buletin.FIELDS, ""), "familie": "Balan", "prenume": "Stefania"}
     p = buletin.fill([{"nume": extras, "familie": a, "prenume": b, "sursa": "extras"}], [c])["persoane"][0]
     assert (p["familie"], p["prenume"], p["nume"]) == (*want, extras)
+
+
+HEAD, BY = "POOL-UL DE ASIGURARE ÎMPOTRIVA DEZASTRELOR NATURALE S.A.\nB-dul Exemplu 4\n", "prin: EXEMPLU BROKER DE ASIGURARE SA\nCalea Test, nr. 1\n"
+TITLE = "ASIGURAREA OBLIGATORIE A LOCUINȚEI ÎN BAZA LEGII NR. 260/2008"
+
+
+@pytest.mark.parametrize("text", [
+    HEAD + BY + TITLE, HEAD + BY + "PAD " + TITLE, HEAD + BY + "Seria: RA-065 Nr: 00123 " + TITLE,
+    HEAD.strip() + " " + BY + TITLE, f"PAD | {HEAD.strip()} | {BY.strip()} | {TITLE}", f"**{HEAD.strip()}**\n**prin:** EXEMPLU BROKER DE ASIGURARE S.A.\n**{TITLE}**",
+    f"<table><tr><td>PAD</td><td>{HEAD}</td></tr><tr><td>{BY}</td></tr><tr><td>{TITLE}</td></tr></table>",
+    HEAD + TITLE + "\neste distribuit de EXEMPLU BROKER DE ASIGURARE SA prin RAF1."])
+def test_polita_oricum_ar_iesi_asezata(text):
+    r = acte.recognise([text])
+    assert (r["fel"], r["emitent"]) == ("Poliță de asigurare obligatorie", "Exemplu Broker de Asigurare S.A.")
+
+
+def test_polita_doar_pomenita_nu_schimba_felul():
+    t = "ACT DE CONSTATARE\nIng. Exemplu Ana\nlocuința are asigurarea obligatorie după Legea 260/2008, la Pool-ul de Asigurare Împotriva Dezastrelor"
+    assert acte.recognise([t])["fel"] == "Act de constatare"
+    assert acte.recognise(["Cerere\npoliță în baza Legii 260/2008, prin: EXEMPLU BROKER SA"])["fel"] == ""
+
+
+def test_blocat_pe_repetitie(user, ollama, page, monkeypatch):
+    ollama.extra, ollama.looped = [PLAIN], "PAD\n" + "*0 0 1 2 " * 900
+    monkeypatch.setattr(ollama, "page_text", HEAD + BY + TITLE)
+    r = ask(user, page)
+    assert (r["fel"], ollama.reads) == ("Poliță de asigurare obligatorie", 2)
+
+
+def test_repetitia_se_taie_doar_la_coada():
+    import time
+    t = "ACT DE CONSTATARE\n" + "." * 5000
+    assert doctext._stuck(t) == len("ACT DE CONSTATARE\n") + 1
+    normal = "\n".join(f"{i} | punct {i * 7} | {i * 1.37:.2f}" for i in range(400))
+    s = time.time()
+    assert doctext._stuck(normal) == 0 and doctext._stuck("Rând" + "_" * 80) == 0 and time.time() - s < 1
