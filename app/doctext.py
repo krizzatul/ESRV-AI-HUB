@@ -25,6 +25,21 @@ OCR_PROMPT = ("Transcrie fidel tot textul din această pagină scanată, în ord
               "Dacă pagina nu conține text, răspunde doar: [fără text]")
 
 
+def _stuck(t: str) -> int:
+    """De unde începe coada în care modelul repetă la nesfârșit același lucru (cod de bare, linii de puncte); 0 = nu repetă."""
+    m = re.search(r"(?s)(.{1,60}?)\1{9,}.{0,60}$", t[-4000:])
+    if not m or len(m[0]) < 300:
+        return 0
+    n, k = len(t) - len(t[-4000:]) + m.start(), len(m[1])
+    while n >= k and t[n - k:n] == m[1]:
+        n -= k
+    return n + k
+
+
+class NoText(ValueError):
+    """Modelul a răspuns, dar fără textul paginii. Altceva decât o pagină goală, la care răspunde „[fără text]”."""
+
+
 class TextError(ValueError):
     """Documentul nu poate fi citit (motivul e pentru utilizator)."""
 
@@ -131,19 +146,53 @@ def _jpeg(img, px: int = OCR_PX) -> bytes:
 
 def ocr_model() -> str:
     """Modelul care citește scanările, dacă e descărcat și înțelege imagini; altfel „”."""
-    name = ollama.installed(CONFIG.get("ocr_model") or "")
-    return name if name and "vision" in ollama.caps(name) else ""
+    want = CONFIG.get("ocr_model") or ""
+    names = [want]
+    if m := re.fullmatch(r"(qwen3-vl)(?::(\d+b))?(-instruct)?", want):   # „qwen3-vl:8b” e varianta care raționează; „-instruct” scrie direct textul
+        base = f"{m[1]}:{m[2] or '8b'}"
+        names = [base + "-instruct", want, base]
+    return next((n for x in names if (n := ollama.installed(x)) and "vision" in ollama.caps(n)), "")
+
+
+def ocr_page(img, model: str, prompt: str = "") -> tuple:
+    """(textul paginii, dacă e întreg). Cel mult trei cereri: cea obișnuită, apoi câte una pentru fiecare fel de eșec.
+
+    Un răspuns terminat normal are întâietate față de unul tăiat, oricât de lung ar fi acela.
+    """
+    prompt = "Text Recognition:" if "glm-ocr" in model.lower() else prompt or OCR_PROMPT
+    msgs = [{"role": "user", "content": prompt, "images": [base64.b64encode(_jpeg(img)).decode()]}]
+    thinks, more, best = "thinking" in ollama.caps(model), {}, ""
+    for _ in range(3):
+        d = ollama.api("/api/chat", {"model": model, "stream": False, "keep_alive": CONFIG.get("keep_alive", "30m"),
+                                     "options": {"temperature": 0, "num_ctx": 8192, "num_predict": 6000, **more}, "messages": msgs}, timeout=900)
+        t = re.sub(r"(?s)^\s*<think>.*?(</think>|$)", "", (d.get("message") or {}).get("content") or "").strip()
+        t = re.sub(r"^```\w*\n|\n```$", "", t)
+        full = d.get("done_reason") != "length"
+        n = 0 if full else _stuck(t)
+        t = clean(t[:n] if n else t).strip()
+        if t and full:
+            if t.strip("[] .").lower() not in ("fără text", "fara text"):
+                return t, True
+            return best, not best                                 # „fără text” după un fragment citit se contrazice cu el: rămâne fragmentul, ca necomplet
+        best = max(best, t, key=len)
+        if not t:
+            if not thinks or len(msgs) > 1:
+                break
+            msgs = [*msgs, {"role": "assistant", "content": "Textul paginii:\n"}]      # răspunsul e deja început, ca modelul să nu mai raționeze
+        elif more:
+            break
+        else:                                                     # s-a blocat repetând același lucru sau pagina e mai lungă decât limita
+            more = {"repeat_penalty": 1.15} if n else {"num_ctx": 16384, "num_predict": 12000}
+    if best:
+        return best, False
+    raise NoText(f"Modelul „{model}” nu a scos niciun text din pagină." + (" El raționează înainte să scrie și uneori nu mai ajunge la text; descarcă din Server Manager varianta „qwen3-vl:8b-instruct”."
+                                                                          if thinks else ""))
 
 
 def ocr(img, model: str, prompt: str = "") -> str:
-    prompt = "Text Recognition:" if "glm-ocr" in model.lower() else prompt or OCR_PROMPT
-    d = ollama.api("/api/chat", {"model": model, "stream": False, "keep_alive": CONFIG.get("keep_alive", "30m"),
-                                 "options": {"temperature": 0, "num_ctx": 8192, "num_predict": 6000},
-                                 "messages": [{"role": "user", "content": prompt, "images": [base64.b64encode(_jpeg(img)).decode()]}]},
-                   timeout=900)
-    t = re.sub(r"(?s)^\s*<think>.*?</think>", "", (d.get("message") or {}).get("content") or "").strip()
-    t = re.sub(r"^```\w*\n|\n```$", "", t)
-    return "" if t.strip("[] .").lower() in ("fără text", "fara text") else clean(t)
+    """Textul unei pagini, pentru bibliotecă și chat; dacă e tăiat, scrie la capăt."""
+    t, full = ocr_page(img, model, prompt)
+    return t if full else f"{t}\n[pagina a fost citită doar parțial]"
 
 
 # ============================================================ Word, text

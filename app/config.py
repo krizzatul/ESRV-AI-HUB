@@ -55,7 +55,7 @@ DEFAULT_CONFIG = {
     "keep_alive": "30m",
     # documente: modelul care transformă textul în vectori (căutarea după sens) și cel care citește scanările („” = oprit)
     "embed_model": "bge-m3",
-    "ocr_model": "qwen3-vl:8b",
+    "ocr_model": "qwen3-vl:8b-instruct",
     # contextul folosit când conversația are fișiere atașate (imaginile și planurile cer mai mult loc)
     "attach_context": 16384,
     # unde stau documentele și baza lor; „” = data\. Se schimbă din Server Manager → eSurvey AI Hub → Stocare, care le și mută.

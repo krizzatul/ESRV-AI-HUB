@@ -768,15 +768,25 @@ async def api_act_propose(request: Request, s=Depends(require_user)):
     return await _act(request, lambda files, _: actualizare.propose(files))
 
 
+def _scan_place(d: dict, before, most: int) -> int | None:
+    """A câta pagină e cea trimisă; „texte” sunt paginile actului, cu null la cele necitite."""
+    at = d.get("poz")
+    if not isinstance(d.get("pagina"), str) or not isinstance(before, list) or len(before) > most or not all(t is None or isinstance(t, str) and len(t) <= 20000 for t in before) \
+            or at is not None and (type(at) is not int or not 0 <= at < most):
+        _err(ValueError("Date incomplete."))
+    return at
+
+
 @app.post(ACT_PATH + "/act")
 async def api_act_scan(request: Request, s=Depends(require_user)):
     """O pagină scanată a unui act: se citește cu modelul de pe server și nu se păstrează."""
     d = await _body(request)
     before = d.get("texte") or []
-    if not isinstance(d.get("pagina"), str) or not isinstance(before, list) or len(before) > acte.PAGES or not all(isinstance(t, str) and len(t) <= 20000 for t in before):
+    at, base = _scan_place(d, before, acte.PAGES), d.get("baza") or ""
+    if not isinstance(base, str) or len(base) > 20000:
         _err(ValueError("Date incomplete."))
     try:
-        return await run_in_threadpool(acte.ocr, d["pagina"], before)
+        return await run_in_threadpool(acte.ocr, d["pagina"], before, at, base)
     except (ValueError, ollama.OllamaError) as e:
         _err(e, 503 if isinstance(e, ollama.OllamaError) else 400)
 
@@ -800,10 +810,9 @@ async def api_act_card(request: Request, s=Depends(require_user)):
     """O pagină scanată a unui act de identitate: se citește pe server și nu se păstrează."""
     d = await _body(request)
     before = d.get("texte") or []
-    if not isinstance(d.get("pagina"), str) or not isinstance(before, list) or len(before) > buletin.PAGES or not all(isinstance(t, str) and len(t) <= 20000 for t in before):
-        _err(ValueError("Date incomplete."))
+    at = _scan_place(d, before, buletin.PAGES)
     try:
-        r = await run_in_threadpool(buletin.ocr, d["pagina"], before, str(d.get("persoana") or "")[:200])
+        r = await run_in_threadpool(buletin.ocr, d["pagina"], before, str(d.get("persoana") or "")[:200], at)
         return {**r, "gata": buletin.complete(r)}
     except (ValueError, ollama.OllamaError) as e:
         _err(e, 503 if isinstance(e, ollama.OllamaError) else 400)

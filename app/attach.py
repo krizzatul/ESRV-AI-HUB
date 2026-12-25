@@ -470,7 +470,11 @@ def build(items: list, question: str, model: str, num_ctx: int, reserve: int, ta
             yield f"Citesc „{r['name']}”, {im['title'].lower()} ({k + 1} din {len(todo)})"
             from PIL import Image
             with Image.open(_dir(r["id"]) / im["file"]) as pic:
-                f.write_text(doctext.ocr(pic, ocr), encoding="utf-8")
+                try:
+                    f.write_text(doctext.ocr(pic, ocr), encoding="utf-8")
+                except doctext.NoText:                                # nu se păstrează: data viitoare se încearcă din nou
+                    notes.append(f"din „{r['name']}”, {im['title'].lower()}, modelul nu a scos niciun text")
+                    continue
         read[(r["id"], im.get("page", 0))] = f.read_text(encoding="utf-8")
     if late:
         notes.append(f"{'o poză sau pagină scanată nu a' if late == 1 else f'{late} poze sau pagini scanate nu au'} fost încă citite, ca să nu aștepți prea mult; pune din nou întrebarea și citirea continuă")

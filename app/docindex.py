@@ -70,6 +70,8 @@ def _read_page(src, n: int, model: str) -> str:
     for k in range(3):
         try:
             return doctext.ocr(img, model)
+        except doctext.NoText:                                        # pagina rămâne fără text; restul documentului se citește
+            return ""
         except ollama.OllamaError as e:
             if k == 2:
                 raise Wait(f"citirea paginii {n} a eșuat: {e}") from None

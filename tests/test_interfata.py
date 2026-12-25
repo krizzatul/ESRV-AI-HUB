@@ -47,7 +47,8 @@ def proposal(people, rows=""):
 class Site:
     """Serverul simulat: fiecare rută răspunde imediat sau rămâne în așteptare până la `release`."""
     def __init__(self, page):
-        self.page, self.held, self.hold, self.proposals, self.sent = page, [], set(), [], []
+        self.page, self.held, self.hold, self.proposals, self.sent, self.silent = page, [], set(), [], [], set()
+        self.cut, self.fail = set(), {}                            # pagini citite pe jumătate; pagina → codul erorii
         page.route("**/*", self.handle)
         page.on("pageerror", lambda e: self.errors.append(str(e)))
         self.errors = []
@@ -60,6 +61,19 @@ class Site:
             return buletin.fill(body["persoane"], body["buletine"])
         if path.endswith("/acte"):
             return {"randuri": acte.fill(body["randuri"], body["acte"], body.get("unif") is True), "impozit": ""}
+        if path.endswith(("/act", "/buletin")):                    # „pagina” spune ce iese din ea: „-” = modelul nu a scos text
+            text = "" if body["pagina"] in (*self.silent, "GOALĂ") else body["pagina"]
+            why = "Modelul „x” nu a scos niciun text din pagină." if body["pagina"] in self.silent else ""
+            pages = list(body["texte"])
+            pages[body.get("poz", len(pages)):body.get("poz", len(pages)) + 1] = [None if why else text]
+            part = {"text": text, "necitit": why, "partial": body["pagina"] in self.cut}
+            if path.endswith("/act") and body.get("baza"):         # imaginea dintr-o pagină cu text
+                text, odd = acte._with_picture(body["baza"], text)
+                pages[body["poz"]] = text
+                return {**acte.recognise(pages), **part, "text": text, "partial": part["partial"] or bool(odd), "motiv": odd}
+            if path.endswith("/act"):
+                return {**acte.recognise(pages), **part}
+            return {**buletin.recognise(pages, body["persoana"]), **part, "gata": False}
         if path.endswith("/propune"):
             return self.proposals.pop(0)
         if path.endswith("/verifica"):
@@ -76,6 +90,8 @@ class Site:
         name = u.path.rsplit("/", 1)[-1]
         data = self.answer(u.path, body)
         self.sent.append(name)
+        if code := self.fail.get(body.get("pagina")) if isinstance(body, dict) else None:
+            return route.fulfill(status=code, body=json.dumps({"detail": f"Eroare de probă {code}"}), content_type="application/json")
         if name in self.hold:
             self.held.append((name, route, data))
         else:
@@ -236,6 +252,126 @@ def test_motivul_blocarii_apare(site):
     assert "Nu ies ca piese finale" in t and "CP-ul: C1 și C2 se suprapun" in t and "PROVIZORIU" in t
 
 
+def test_actele_necitite_se_vad_si_se_reiau(site):
+    def scan(nr, page):
+        return {"tip": "act", "nume": f"{nr}-04022026.pdf", "nr": nr, "data": "04.02.2026", "fel": "", "emitent": "", "impozit": [], "stare": "scanat", "pagini": [page]}
+    first, last = "ACT DE CONSTATARE\nIng. Exemplu Ana", "ACT DE CONSTATARE\nIng. Exemplu Dan"
+    site.silent = {first, "CI"}
+    ci = {**card("", ""), "nume": "CI Popescu Ana.pdf", "persoana": "Popescu Ana", "stare": "scanat", "pagini": ["CI"]}
+    site.open([person("Popescu", "Ana")], [scan("71", first), scan("72", last), ci], "Act nr. 71 din 04.02.2026\nAct nr. 72 din 04.02.2026")
+    site.page.wait_for_function("() => U.files.every((f) => f.stare !== 'scanat') && !U.scanNote")
+    site.page.wait_for_timeout(200)
+    assert site.page.input_value("#a_acte").split("\n") == ["Act nr. 71 din 04.02.2026", "Act de constatare nr. 72 din 04.02.2026 – Ing. Exemplu Dan"]
+    note = site.page.inner_text("#actScan")
+    assert "Necitit: actul 71" in note and "nu a scos niciun text" in note and "nu a reieșit limpede" not in note
+    assert "necitit; încearcă din nou" in site.page.inner_text("#ciScan") and "numele nu se citește" not in site.page.inner_text("#ciScan")
+    site.silent, n = {"CI"}, site.sent.count("act")
+    site.page.click("#actScan [data-again]")
+    site.page.wait_for_function("() => document.querySelector('#a_acte').value.includes('Exemplu Ana')")
+    site.page.wait_for_timeout(200)
+    assert site.sent.count("act") == n + 1 and "Necitit" not in site.page.inner_text("#actScan")
+
+
+def test_textul_citit_se_poate_vedea(site):
+    a = {"tip": "act", "nume": "71-04022026.pdf", "nr": "71", "data": "04.02.2026", "fel": "", "emitent": "", "impozit": [], "stare": "scanat", "pagini": ["Rând <b>neclar</b> 123"]}
+    site.open([person("Popescu", "Ana")], [a], "Act nr. 71 din 04.02.2026")
+    site.page.wait_for_selector("#actScan details")
+    site.page.click("#actScan summary")
+    assert site.page.inner_text("#actScan pre") == "Rând <b>neclar</b> 123"
+    assert site.page.evaluate("JSON.stringify(actSlim()).includes('neclar')") is False
+
+
+def scan(nr, *pages):
+    return {"tip": "act", "nume": f"{nr}-04022026.pdf", "nr": nr, "data": "04.02.2026", "fel": "", "emitent": "", "impozit": [], "stare": "scanat", "pagini": list(pages)}
+
+
+def rows(*nr):
+    return "\n".join(f"Act nr. {n} din 04.02.2026" for n in nr)
+
+
+def settle(site):
+    site.page.wait_for_function("() => !U.scan && !U.scanNote && !document.querySelector('#actScan')?.innerText.includes('Citesc')")
+    site.page.wait_for_timeout(250)
+
+
+def again(site):
+    site.page.click("#actScan [data-again]")
+    site.page.wait_for_timeout(100)
+    settle(site)
+
+
+FIRST, REST = "ACT DE CONSTATARE\nfila 1", "semnat\nIng. Exemplu Ana"
+
+
+@pytest.mark.parametrize("second", ["Proces verbal de recepție, pomenit\nfila 2", "GOALĂ"])
+def test_prima_pagina_necitita_se_poate_relua(site, second):       # OCR-001
+    site.silent = {FIRST}
+    site.open([], [scan("71", FIRST, second, REST)], rows("71"))
+    settle(site)
+    assert site.page.input_value("#a_acte") == rows("71") and "parțial" in site.page.inner_text("#actScan")
+    site.silent, n = set(), site.sent.count("act")
+    again(site)
+    assert site.page.input_value("#a_acte") == "Act de constatare nr. 71 din 04.02.2026 – Ing. Exemplu Ana"
+    assert site.sent.count("act") == n + 1 and site.page.locator("#actScan [data-again]").count() == 0      # doar pagina lipsă
+
+
+def test_documentul_fara_niciun_text_nu_e_citit(site):             # OCR-001
+    site.open([], [scan("71", "GOALĂ", "GOALĂ")], rows("71"))
+    settle(site)
+    assert "Necitit: actul 71" in site.page.inner_text("#actScan") and site.page.locator("#actScan [data-again]").count() == 1
+
+
+def test_pagina_taiata_se_poate_relua(site):                       # OCR-005, în pagină
+    site.cut = {FIRST}
+    site.open([], [scan("71", FIRST)], rows("71"))
+    settle(site)
+    assert "parțial" in site.page.inner_text("#actScan") and site.page.locator("#actScan [data-again]").count() == 1
+
+
+GOOD = "ACT DE CONSTATARE\nIng. Exemplu Dan"
+
+
+def test_eroarea_unui_act_nu_le_opreste_pe_celelalte(site):        # OCR-002
+    site.fail = {"rea": 400}
+    site.open([], [scan("71", "rea"), scan("72", GOOD)], rows("71", "72"))
+    settle(site)
+    note = site.page.inner_text("#actScan")
+    assert "Exemplu Dan" in site.page.input_value("#a_acte") and "Necitit: actul 71" in note and "72" not in note
+
+
+def test_cand_modelul_lipseste_coada_asteapta(site):               # OCR-002
+    site.fail = {"unu": 503, GOOD: 503}
+    ci = {**card("", ""), "nume": "CI Popescu Ana.pdf", "persoana": "Popescu Ana", "stare": "scanat", "pagini": ["unu"]}
+    site.open([person("Popescu", "Ana")], [ci, scan("72", GOOD)], rows("72"))
+    settle(site)
+    note = site.page.inner_text("#actScan")
+    assert site.sent.count("act") == 0 and "În așteptare: actul 72" in note and "Necitit" not in note and "în așteptare" in site.page.inner_text("#ciScan")
+    site.fail = {}
+    again(site)
+    assert "Exemplu Dan" in site.page.input_value("#a_acte") and site.sent.count("buletin") == 2
+
+
+def test_actul_reluat_se_completeaza_si_dupa_o_editare(site):      # OCR-003
+    site.silent = {GOOD}
+    site.open([], [scan("71", GOOD), scan("72", GOOD.replace("Dan", "Ana")), scan("73", GOOD)], rows("71", "72", "73"))
+    settle(site)
+    site.page.select_option("#k_2", "Certificat de urbanism")       # omul alege felul actului 73
+    was = site.page.input_value("#a_acte").split("\n")
+    site.page.fill("#a_acte", "\n".join([was[0], "Act de constatare nr. 72 din 04.02.2026 – scris de om", was[2]]))
+    site.page.locator("#a_acte").blur()
+    site.silent = set()
+    again(site)
+    assert site.page.input_value("#a_acte").split("\n") == ["Act de constatare nr. 71 din 04.02.2026 – Ing. Exemplu Dan", "Act de constatare nr. 72 din 04.02.2026 – scris de om",
+                                                          "Certificat de urbanism nr. 73 din 04.02.2026 – Ing. Exemplu Dan"]
+
+
+def test_certificatul_fiscal_se_citeste_pana_la_capat(site):       # a doua clădire poate fi pe pagina următoare
+    one = "CERTIFICAT DE ATESTARE FISCALĂ\nPRIMĂRIA COMUNEI TUZLA\nValoare impunere cladire: 1000"
+    site.open([], [scan("71", one, "Valoare impunere cladire: 2000")], rows("71"))
+    settle(site)
+    assert site.sent.count("act") == 2
+
+
 def test_arhiva_pleaca_cu_ce_scrie_acum_in_formular(site):         # AUD-001
     site.open([person("Popescu", "Ana", loc="Veche (Test, jud. Test)", siruta="1")])
     site.page.evaluate("() => { window.zips = []; const f = fetch; window.fetch = (u, o) => { if (String(u).endsWith('/zip')) zips.push(JSON.parse(o.body)); return f(u, o); }; }")
@@ -256,3 +392,95 @@ def test_constructia_adaugata_nu_e_rama_plansei(site):
     for _ in range(2):
         site.page.click("text=Adaugă o construcție")
     assert site.page.eval_on_selector_all("#actB [data-k=contur]", "l => l.map((e) => e.value)") == ["3", "2"]
+
+
+def test_actul_taiat_dar_recunoscut_ramane_de_reluat(site):       # OCR-001
+    site.cut = {GOOD}
+    site.open([], [scan("71", GOOD)], rows("71"))
+    settle(site)
+    note = site.page.inner_text("#actScan")
+    assert "Exemplu Dan" in site.page.input_value("#a_acte") and "Citit parțial: actul 71" in note and site.page.evaluate("U.files.find((f) => f.nr === '71').pagini.length") == 1
+    site.page.click("#actScan summary")
+    assert "Exemplu Dan" in site.page.inner_text("#actScan pre")    # se poate verifica ce s-a citit
+    site.cut = set()
+    again(site)
+    assert site.page.locator("#actScan [data-again]").count() == 0 and "parțial" not in site.page.inner_text("#actScan") and site.sent.count("act") == 2
+
+
+def test_emitentul_sters_de_om_nu_revine_singur(site):
+    site.cut = {GOOD}
+    site.open([], [scan("71", GOOD), scan("72", GOOD.replace("Dan", "Ana"))], rows("71", "72"))
+    settle(site)
+    site.page.fill("#a_acte", "Act de constatare nr. 71 din 04.02.2026\n" + site.page.input_value("#a_acte").split("\n")[1])
+    site.page.evaluate("() => actFill()")
+    site.page.wait_for_timeout(200)
+    assert "Exemplu Dan" not in site.page.input_value("#a_acte")
+
+
+F1 = "CERTIFICAT DE ATESTARE FISCALĂ\nPRIMĂRIA COMUNEI TUZLA\nValoare impunere cladire: 1000"
+
+
+def test_certificatul_fiscal_lung_se_citeste_tot(site):            # OCR-009
+    site.open([], [scan("71", F1, "pagina 2", "Valoare impunere cladire: 2000", "pagina 4", "pagina 5")], rows("71"))
+    settle(site)
+    assert site.sent.count("act") == 5 and site.page.evaluate("U.files.find((f) => f.nr === '71').impozit") == ["1000", "2000"]
+
+
+def test_alt_act_lung_se_citeste_doar_cat_trebuie(site):
+    site.open([], [scan("71", "fila 1", "fila 2", "fila 3", "fila 4", "fila 5"), scan("72", GOOD, "2", "3", "4")], rows("71", "72"))
+    settle(site)
+    assert site.sent.count("act") == 3 + 1                         # primele două și ultima; la celălalt ajunge prima
+
+
+def test_paginile_peste_limita_lasa_certificatul_incomplet(site):
+    site.open([], [{**scan("71", F1, "pagina 2"), "omise": 4}], rows("71"))
+    settle(site)
+    assert "Citit parțial: actul 71" in site.page.inner_text("#actScan") and site.page.evaluate("U.files.find((f) => f.nr === '71').impozit") == []
+
+
+def test_actul_pe_jumatate_scanat_citeste_doar_scanarea(site):
+    a = {**scan("71", None, "Valoare impunere cladire: 2000"), "texte": [F1, None], "fel": "Certificat de atestare fiscală", "emitent": "Primăria Loc. Tuzla"}
+    site.open([], [a], rows("71"))
+    settle(site)
+    assert site.sent.count("act") == 1 and site.page.evaluate("U.files.find((f) => f.nr === '71').impozit") == ["1000", "2000"]
+
+
+def fiscal_mixed(picture):
+    """Certificat fiscal cu text digital pe ambele pagini; pe a doua e și un tabel ca imagine."""
+    return {**scan("71", None, picture), "texte": [F1, "pagina 2, cu text"], "mixte": [1], "baze": [None, "pagina 2, cu text"], "fel": "Certificat de atestare fiscală", "emitent": "Primăria Loc. Tuzla"}
+
+
+MORE = "Valoare impunere cladire: 2000"
+WORTH = "U.files.find((f) => f.nr === '71').impozit"
+
+
+def test_tabelul_din_imagine_se_adauga_la_textul_paginii(site):    # OCR-009
+    site.open([], [fiscal_mixed(MORE)], rows("71"))
+    settle(site)
+    assert site.sent.count("act") == 1 and site.page.evaluate(WORTH) == ["1000", "2000"] and "parțial" not in site.page.inner_text("#actScan")
+
+
+def test_tabelul_necitit_lasa_valoarea_goala_si_se_reia(site):
+    site.silent = {MORE}
+    site.open([], [fiscal_mixed(MORE)], rows("71"))
+    settle(site)
+    assert "Citit parțial: actul 71" in site.page.inner_text("#actScan") and site.page.evaluate(WORTH) == [] and "Primăria Loc. Tuzla" in site.page.input_value("#a_acte")
+    site.silent = set()
+    again(site)
+    assert site.page.evaluate(WORTH) == ["1000", "2000"] and site.page.locator("#actScan [data-again]").count() == 0
+
+
+def test_sumele_nelegate_din_imagine_se_spun(site):
+    site.open([], [fiscal_mixed("C2 casă 2000,50")], rows("71"))
+    settle(site)
+    assert "2000,50" in site.page.inner_text("#actScan") and "Verifică tu certificatul" in site.page.inner_text("#actScan") and site.page.evaluate(WORTH) == []
+
+
+def test_fara_model_valoarea_ramane_goala(site):
+    site.fail = {MORE: 503}
+    site.open([], [fiscal_mixed(MORE)], rows("71"))
+    settle(site)
+    assert "În așteptare: actul 71" in site.page.inner_text("#actScan") and site.page.evaluate(WORTH) == []
+    site.fail = {}
+    again(site)
+    assert site.page.evaluate(WORTH) == ["1000", "2000"]

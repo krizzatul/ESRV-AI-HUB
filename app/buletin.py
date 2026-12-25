@@ -144,7 +144,7 @@ def _nice(s: str) -> str:
 
 def recognise(pages: list, owner: str = "") -> dict:
     """Datele din textul actului. „semne”: ce trebuie privit de om."""
-    t = "\n".join(acte._ro(p) for p in pages if p.strip())
+    t = "\n".join(acte._ro(p) for p in pages if p and p.strip())
     opt, seen, marks = mrz(t), _printed(t), []
     out = {k: "" for k in FIELDS} | {"expira": opt.get("expira", "")}
     for k, what in (("cnp", "CNP-ul"), ("serie", "seria"), ("nrci", "numărul")):
@@ -215,9 +215,9 @@ def read(path: Path, name: str) -> dict:
         pdf.close()
 
 
-def ocr(image: str, before: list, owner: str) -> dict:
-    text = acte.page_text(image, PROMPT)
-    return {**recognise([*before, text], owner), "text": text[:20000]}
+def ocr(image: str, before: list, owner: str, at: int | None = None) -> dict:
+    pages, r = acte.one_page(image, before, at, PROMPT)
+    return {**recognise(pages, owner), **r}
 
 
 def _fits(person: dict, card: dict) -> bool:
@@ -265,6 +265,12 @@ def differences(person: dict, card: dict) -> tuple:
 ADDRESS = ("loc", "strada", "numar", "bloc", "scara", "etaj", "ap")
 
 
+def _spelt(name: str, other: str) -> str:
+    """Numele, cu diacriticele din cealaltă scriere: rândurile optice ale buletinului nu le au."""
+    by = {_flat(w): w for w in re.findall(rf"{_L}+", acte._ro(other)) if _flat(w) != w.lower()}
+    return _nice(re.sub(rf"{_L}+", lambda m: by.get(m[0].lower(), m[0]), name)) if by else name
+
+
 def fill(people: list, cards: list) -> dict:
     """Persoanele cu ce lipsea luat din acte. „manual”: câmpurile scrise sau șterse de om, care nu se ating niciodată."""
     sure, maybe = match(people, cards)
@@ -279,8 +285,9 @@ def fill(people: list, cards: list) -> dict:
                 new["tip_strada"] = c.get("tip_strada") or "STR"
             p = {**p, **new}
             if split and _words(f"{p.get('familie')} {p.get('prenume')}") <= _words(f"{c['familie']} {c['prenume']}"):
-                p["familie"], p["prenume"] = c["familie"], c["prenume"]
-                p["nume"] = f"{c['familie']} {c['prenume']}".upper()
+                was = f"{p.get('nume') or ''} {p.get('familie') or ''} {p.get('prenume') or ''}"
+                p["familie"], p["prenume"] = _spelt(c["familie"], was), _spelt(c["prenume"], was)
+                p["nume"] = f"{p['familie']} {p['prenume']}".upper()
             if c.get("familie") and c.get("prenume") and (_words(p.get("familie") or "") != _words(c["familie"]) or _words(p.get("prenume") or "") != _words(c["prenume"])):
                 odd.setdefault(c["nume"], []).append("numele și prenumele")
             for x in differences(p, c):

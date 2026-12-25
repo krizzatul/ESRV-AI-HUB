@@ -79,6 +79,8 @@ class _FakeOllama(BaseHTTPRequestHandler):
     extra: list = []          # modele în plus: [(nume, capabilități)]
     page_text = "EXTRAS DE CARTE FUNCIARĂ nr. 108234 Tuzla, teren intravilan în suprafață de 500 mp"
     reads = 0
+    mute: dict = {}           # {model: câte feluri de cereri rămân fără text}: 1 = doar cele obișnuite, 2 = și cele cu răspunsul început
+    looped = ""               # ce răspunde când se blochează repetând același lucru, până i se descurajează repetiția
 
     def log_message(self, *a):
         pass
@@ -124,6 +126,11 @@ class _FakeOllama(BaseHTTPRequestHandler):
             return self._json({"eval_count": 100, "eval_duration": 2_500_000_000, "load_duration": 1_000_000_000, "done": True})
         if self.path == "/api/chat" and body.get("stream") is False:       # citirea unei scanări
             _FakeOllama.reads += 1
+            if _FakeOllama.looped and "repeat_penalty" not in body["options"]:
+                return self._json({"message": {"content": _FakeOllama.looped}, "done": True, "done_reason": "length"})
+            started = body["messages"][-1]["role"] == "assistant"
+            if _FakeOllama.mute.get(body["model"], 0) > started:              # a raționat până la limită, fără să scrie textul
+                return self._json({"message": {"content": "", "thinking": "Mă gândesc la pagină…"}, "done": True, "done_reason": "length"})
             return self._json({"message": {"content": _FakeOllama.page_text}, "done": True})
         if self.path == "/api/chat":
             _FakeOllama.last_chat = body
@@ -152,6 +159,6 @@ def ollama(monkeypatch):
     monkeypatch.setitem(CONFIG, "ollama_url", f"http://127.0.0.1:{srv.server_address[1]}")
     from app import ollama as mod
     mod._caps_cache.clear()
-    _FakeOllama.extra, _FakeOllama.reads = [], 0
+    _FakeOllama.extra, _FakeOllama.reads, _FakeOllama.mute, _FakeOllama.looped = [], 0, {}, ""
     yield _FakeOllama
     srv.shutdown()
