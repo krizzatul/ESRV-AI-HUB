@@ -198,3 +198,22 @@ def test_codul_localitatii_nu_ramane_cel_vechi(made):  # noqa: F811
     assert (lambda p: (p["sirsup"], p["siruta"]))(act.build(made, f)["persoane"][0]) == localitati.codes(b)
     f["persoane"][0]["loc"] = "Localitate Inexistentă"
     assert any("localitatea" in r["text"] for r in act.check(act.build(made, f)) if "cp" in r["opreste"])
+
+
+# ------------------------------------------------------------ REV-003: piesele Word, când planul are probleme grave
+def words(d):
+    import io
+    import zipfile
+    return [n for n in zipfile.ZipFile(io.BytesIO(act.archive(d, act.check(d)))).namelist() if n.endswith(".docx")]
+
+
+@pytest.mark.parametrize("dxf_too", [True, False])
+def test_piesele_word_sunt_provizorii_cand_planul_e_gresit(made, dxf_too):  # noqa: F811
+    d = {**build(made), "anexe": True, "gen_dxf": dxf_too}
+    assert final(words(d)) == words(d) and act.drafts(d, act.check(d)) == {}
+    only_cp = {**d, "nr_cp": ""}                                  # lipsește ceva doar pentru CP: Word-urile rămân finale
+    assert set(act.drafts(only_cp, act.check(only_cp))) == {"cp"} and final(words(only_cp)) == words(only_cp)
+    bad = {**d, "constructii": [d["constructii"][0], {**d["constructii"][0]}]}
+    got = words(bad)
+    assert [n for n in got if n.startswith("Documente/") and "Carnet" not in n] == [] and sum(n.startswith(act.DRAFT) for n in got) == 4
+    assert "Raport de verificare (intern).docx" in got and ("word" in act.drafts(bad, act.check(bad)))

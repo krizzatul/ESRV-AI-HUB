@@ -318,7 +318,7 @@ async function actCheck(scroll) {
   try {
     const r = await post("/api/actualizare/verifica", { fisiere: actSlim(), date: d });
     if (lot !== U.lot || seq !== U.chk) return;
-    const stop = Object.entries(r.oprite || {}).map(([k, why]) => `<li><b>${k === "cp" ? "CP-ul" : "DXF-urile"}:</b> ${esc(why.join("; "))}</li>`).join("");
+    const stop = Object.entries(r.oprite || {}).map(([k, why]) => `<li><b>${ACT_PIECE[k] || k}:</b> ${esc(why.join("; "))}</li>`).join("");
     $("#actOut").innerHTML = `<h3>Verificarea</h3>${stop ? `<div class="notice bad"><b>Nu ies ca piese finale</b><ul>${stop}</ul>Până rezolvi, în arhivă intră doar variante marcate „PROVIZORIU”, care nu se depun.</div>` : ""}${Object.entries(ACT_LVL).map(([k, [cls, name]]) => { const l = r.rezultate.filter((x) => x.nivel === k); return l.length ? `<div class="notice ${cls}"><b>${name} (${l.length})</b><ul>${l.map((x) => `<li><b>${esc(x.titlu)}:</b> ${esc(x.text)}</li>`).join("")}</ul></div>` : ""; }).join("")}
       <div class="notice"><b>Scopul propus în memoriu</b><br>${r.scop ? "Actualizarea documentației cadastrale și a cărții funciare " + esc(r.scop) + "." : "Alege ce se întâmplă cu construcțiile."}<br><br><b>De bifat în cerere</b><ul>${r.bife.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></div>`;
     if (scroll) $("#actOut").scrollIntoView({ behavior: "smooth", block: "start" });
@@ -328,6 +328,7 @@ function actRedraw(d) {
   U.p = { ...U.p, ...d, contururi: U.p.contururi.map((c, i) => ({ ...c, rol: i === +d.teren && d.teren !== "" ? "teren" : "" })) };
   actForm();
 }
+const ACT_PIECE = { cp: "CP-ul", dxf: "DXF-urile", word: "Memoriul și inventarele" };
 async function actZip() {
   const d = actData(), b = $("#actZip"), lot = U.lot;
   actKeep(d); b.disabled = true;
@@ -337,7 +338,7 @@ async function actZip() {
     saveBlob(await r.blob(), `Actualizare IE ${d.ie || "imobil"}.zip`.replace(/[\\/:*?"<>|]/g, " "));
     if (lot !== U.lot) return;
     const stop = (r.headers.get("x-hub-provizoriu") || "").split(",").filter(Boolean);
-    if (stop.length) toast(`${stop.map((k) => (k === "cp" ? "CP-ul" : "DXF-urile")).join(" și ")} din arhivă: doar variantă provizorie, nu se depune. Motivele sunt la verificare.`, true);
+    if (stop.length) toast(`${stop.map((k) => ACT_PIECE[k] || k).join(", ")} din arhivă: doar variantă provizorie, nu se depune. Motivele sunt la verificare.`, true);
     actCheck();
   } catch (e) { if (lot === U.lot) toast(e.message, true); } finally { b.disabled = false; }
 }

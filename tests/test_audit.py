@@ -128,8 +128,8 @@ def test_ruta_spune_ce_e_provizoriu(user, made):  # noqa: F811
     assert ok.status_code == 200 and ok.headers["x-hub-provizoriu"] == ""
     f["constructii"] = f["constructii"] * 2
     bad = user.post("/api/actualizare/zip", json={"fisiere": made, "date": f})
-    assert bad.headers["x-hub-provizoriu"] == "cp,dxf"
-    assert set(user.post("/api/actualizare/verifica", json={"fisiere": made, "date": f}).json()["oprite"]) == {"cp", "dxf"}
+    assert bad.headers["x-hub-provizoriu"] == "cp,dxf,word"
+    assert set(user.post("/api/actualizare/verifica", json={"fisiere": made, "date": f}).json()["oprite"]) == {"cp", "dxf", "word"}
 
 
 # ------------------------------------------------------------ AUD-006, până la mai multe parcele în CP

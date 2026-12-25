@@ -1606,9 +1606,9 @@ def raport(d: dict, res: list) -> bytes:
     w.p("Raport de verificare", bold=True, size=16)
     w.p(d["adresa"], after=2)
     w.p("Document intern, nu face parte din dosar. " + "Fișiere comparate: " + ", ".join(d[k]["nume"] for k in ("ex", "dupa", "plan", "cp", "ts", "gps", "padpdf", "cereri", "atasamente") if d[k]) + ".", italic=True, after=8)
-    for k, why in stopped(res).items():
+    for k, why in drafts(d, res).items():
         if d["gen_cp" if k == "cp" else "gen_dxf"]:
-            w.p((("CP-ul nu e final: " if k == "cp" else "DXF-urile nu sunt finale: "), {"bold": True}), "; ".join(why) + ". Nu se depune varianta provizorie din arhivă.", after=4)
+            w.p(({"cp": "CP-ul nu e final: ", "dxf": "DXF-urile nu sunt finale: ", "word": "Memoriul și inventarele nu sunt finale: "}[k], {"bold": True}), "; ".join(why) + ". Nu se depune varianta provizorie din arhivă.", after=4)
     for k, (name, color) in NIVEL.items():
         rows = [r for r in res if r["nivel"] == k]
         if rows:
@@ -1642,18 +1642,25 @@ def stopped(res: list) -> dict:
     return out
 
 
+def drafts(d: dict, res: list) -> dict:
+    """Ce iese doar ca variantă provizorie, din ce s-a cerut. Memoriul și inventarele au aceleași suprafețe și coordonate ca DXF-urile, deci merg împreună."""
+    stop = stopped(res)
+    return {k: v for k, v in (("cp", stop.get("cp") if d["gen_cp"] else None), ("dxf", stop.get("dxf") if d["gen_dxf"] else None), ("word", stop.get("dxf"))) if v}
+
+
 def archive(d: dict, res: list) -> bytes:
     f = io.BytesIO()
     with zipfile.ZipFile(f, "w", zipfile.ZIP_DEFLATED) as z:
+        stop = drafts(d, res)
+        docs = DRAFT if "word" in stop else "Documente/"          # carnetele sunt măsurătorile brute: rămân cum sunt
         if d["anexe"]:
-            z.writestr("Documente/Cerere de receptie si inscriere [Anexa 13].docx", cerere(d))
-            z.writestr("Documente/Declaratie proprietar [Anexa 14].docx", declaratie(d))
-        z.writestr("Documente/Memoriu Tehnic [Ordin 600].docx", memoriu(d))
-        z.writestr("Documente/Inventare si calcul analitic.docx", inventare(d))
+            z.writestr(docs + "Cerere de receptie si inscriere [Anexa 13].docx", cerere(d))
+            z.writestr(docs + "Declaratie proprietar [Anexa 14].docx", declaratie(d))
+        z.writestr(docs + "Memoriu Tehnic [Ordin 600].docx", memoriu(d))
+        z.writestr(docs + "Inventare si calcul analitic.docx", inventare(d))
         for k, n in (("gps", "GPS"), ("ts", "TS")):
             if d[k]:
                 z.writestr(f"Documente/Carnet de masuratori {n}.docx", carnet(d, k))
-        stop = stopped(res)
         if d["gen_dxf"]:
             name, at = cpgen.plan_name(d["adresa"]), DRAFT if "dxf" in stop else "Planuri/"
             z.writestr(f"{at}eTerra {name}.dxf", cpgen.dxf_eterra(d))
