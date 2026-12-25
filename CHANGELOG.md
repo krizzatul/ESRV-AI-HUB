@@ -13,7 +13,9 @@
 - **Orice problemă gravă oprește piesele**, dacă nu e trecută anume ca informativă (de exemplu diferențele față de un CP vechi). Oprește și construcția din cartea funciară la care nu ai ales ce se întâmplă, și PAD-ul care diferă de planul DXF.
 - **Memoriul, inventarele, cererea și declarația** ies și ele ca PROVIZORIU când planul are probleme grave, fiindcă folosesc aceleași suprafețe și coordonate. Când e oprit doar CP-ul, rămân finale.
 - **Buletinul altei persoane** oprește CP-ul. Un prenume în plus sau numele inversat doar se semnalează.
-- **CP-ul altui imobil**, rămas în folder, nu mai completează nimic în lucrarea deschisă.
+- **CP-ul altui imobil**, rămas în folder, nu mai schimbă nimic: nici datele propuse, nici categoria, scopul, cererea sau CP-ul nou.
+- **PAD-ul e sursa pieselor** când în folder sunt și DXF-uri. Planurile se compară în ambele sensuri: o clădire care e doar într-unul oprește piesele.
+- **Schimbarea categoriei de folosință** se ia din ce alegi în pagină.
 - **În PAD** se văd și arcele din poliliniile vechi, contururile desenate de două ori și clădirile din afara terenului. O clădire desenată și pe alt strat nu se mai pierde.
 - Un **nor de puncte text** (PLY, PTS) cu mai puține puncte decât scrie în el e refuzat.
 - Un **nor de puncte citit doar parțial** e refuzat, cu numărul de puncte citite.
