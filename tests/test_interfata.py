@@ -47,7 +47,7 @@ def proposal(people, rows=""):
 class Site:
     """Serverul simulat: fiecare rută răspunde imediat sau rămâne în așteptare până la `release`."""
     def __init__(self, page):
-        self.page, self.held, self.hold, self.proposals, self.sent = page, [], set(), [], []
+        self.page, self.held, self.hold, self.proposals, self.sent, self.silent = page, [], set(), [], [], set()
         page.route("**/*", self.handle)
         page.on("pageerror", lambda e: self.errors.append(str(e)))
         self.errors = []
@@ -60,6 +60,12 @@ class Site:
             return buletin.fill(body["persoane"], body["buletine"])
         if path.endswith("/acte"):
             return {"randuri": acte.fill(body["randuri"], body["acte"], body.get("unif") is True), "impozit": ""}
+        if path.endswith(("/act", "/buletin")):                    # „pagina” spune ce iese din ea: „-” = modelul nu a scos text
+            text = "" if body["pagina"] in self.silent else body["pagina"]
+            why = "" if text else "Modelul „x” nu a scos niciun text din pagină."
+            if path.endswith("/act"):
+                return {**acte.recognise([*body["texte"], text]), "text": text, "necitit": why}
+            return {**buletin.recognise([*body["texte"], text], body["persoana"]), "text": text, "necitit": why, "gata": False}
         if path.endswith("/propune"):
             return self.proposals.pop(0)
         if path.endswith("/verifica"):
@@ -234,3 +240,23 @@ def test_motivul_blocarii_apare(site):
     site.page.wait_for_timeout(200)
     t = site.page.inner_text("#actOut")
     assert "Nu ies ca piese finale" in t and "CP-ul: C1 și C2 se suprapun" in t and "PROVIZORIU" in t
+
+
+def test_actele_necitite_se_vad_si_se_reiau(site):
+    def scan(nr, page):
+        return {"tip": "act", "nume": f"{nr}-04022026.pdf", "nr": nr, "data": "04.02.2026", "fel": "", "emitent": "", "impozit": [], "stare": "scanat", "pagini": [page]}
+    first, last = "ACT DE CONSTATARE\nIng. Exemplu Ana", "ACT DE CONSTATARE\nIng. Exemplu Dan"
+    site.silent = {first, "CI"}
+    ci = {**card("", ""), "nume": "CI Popescu Ana.pdf", "persoana": "Popescu Ana", "stare": "scanat", "pagini": ["CI"]}
+    site.open([person("Popescu", "Ana")], [scan("71", first), scan("72", last), ci], "Act nr. 71 din 04.02.2026\nAct nr. 72 din 04.02.2026")
+    site.page.wait_for_function("() => U.files.every((f) => f.stare !== 'scanat') && !U.scanNote")
+    site.page.wait_for_timeout(200)
+    assert site.page.input_value("#a_acte").split("\n") == ["Act nr. 71 din 04.02.2026", "Act de constatare nr. 72 din 04.02.2026 – Ing. Exemplu Dan"]
+    note = site.page.inner_text("#actScan")
+    assert "Necitit: actul 71" in note and "nu a scos niciun text" in note and "nu a reieșit limpede" not in note
+    assert "necitit; încearcă din nou" in site.page.inner_text("#ciScan") and "numele nu se citește" not in site.page.inner_text("#ciScan")
+    site.silent, n = {"CI"}, site.sent.count("act")
+    site.page.click("#actScan [data-again]")
+    site.page.wait_for_function("() => document.querySelector('#a_acte').value.includes('Exemplu Ana')")
+    site.page.wait_for_timeout(200)
+    assert site.sent.count("act") == n + 1 and "Necitit" not in site.page.inner_text("#actScan")

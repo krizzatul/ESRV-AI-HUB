@@ -1,5 +1,10 @@
 # Noutăți eSurvey AI Hub
 
+## 0.16.2 — citirea scanărilor
+- **Actele și buletinele scanate rămâneau uneori necitite**, deși erau lizibile: modelul `qwen3-vl:8b` raționează înainte să scrie și uneori nu mai ajunge la text. Hub-ul folosește acum **`qwen3-vl:8b-instruct`**, care scrie direct textul, imediat ce îl descarci din Server Manager. Până atunci rămâne pe cel vechi și, când nu primește text, mai încearcă o dată fără raționament.
+- **„Necitit” nu mai arată ca „neclar”:** pagina spune ce acte și buletine nu s-au citit și de ce, iar butonul „Citește din nou ce nu s-a citit” le reia doar pe acelea. Un act necitit nu le mai oprește pe celelalte.
+- **Numele proprietarilor** își păstrează diacriticele din extrasul CF când buletinul e citit fără ele.
+
 ## 0.16.1 — reparații după auditul independent
 - **Lucrările nu se mai amestecă** (AUD-001): un răspuns întârziat al unei lucrări închise nu mai schimbă nimic în cea deschisă. Fiecare persoană are identificatorul ei, deci ștergerea sau reordonarea nu mută datele la altcineva.
 - **Ce ai scris sau ai șters de mână rămâne** (AUD-002): citirea buletinelor și a actelor completează doar câmpurile neatinse. Diferențele se afișează, iar când nu e sigur al cui e un buletin, alegi tu.

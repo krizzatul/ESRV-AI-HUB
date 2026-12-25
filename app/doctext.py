@@ -25,6 +25,10 @@ OCR_PROMPT = ("Transcrie fidel tot textul din această pagină scanată, în ord
               "Dacă pagina nu conține text, răspunde doar: [fără text]")
 
 
+class NoText(ValueError):
+    """Modelul a răspuns, dar fără textul paginii. Altceva decât o pagină goală, la care răspunde „[fără text]”."""
+
+
 class TextError(ValueError):
     """Documentul nu poate fi citit (motivul e pentru utilizator)."""
 
@@ -131,19 +135,30 @@ def _jpeg(img, px: int = OCR_PX) -> bytes:
 
 def ocr_model() -> str:
     """Modelul care citește scanările, dacă e descărcat și înțelege imagini; altfel „”."""
-    name = ollama.installed(CONFIG.get("ocr_model") or "")
+    want = CONFIG.get("ocr_model") or ""
+    names = [want]
+    if m := re.fullmatch(r"(qwen3-vl)(?::(\d+b))?(-instruct)?", want):   # „qwen3-vl:8b” e varianta care raționează; „-instruct” scrie direct textul
+        base = f"{m[1]}:{m[2] or '8b'}"
+        names = [base + "-instruct", want, base]
+    name = next((n for x in names if (n := ollama.installed(x))), "")
     return name if name and "vision" in ollama.caps(name) else ""
 
 
 def ocr(img, model: str, prompt: str = "") -> str:
     prompt = "Text Recognition:" if "glm-ocr" in model.lower() else prompt or OCR_PROMPT
-    d = ollama.api("/api/chat", {"model": model, "stream": False, "keep_alive": CONFIG.get("keep_alive", "30m"),
-                                 "options": {"temperature": 0, "num_ctx": 8192, "num_predict": 6000},
-                                 "messages": [{"role": "user", "content": prompt, "images": [base64.b64encode(_jpeg(img)).decode()]}]},
-                   timeout=900)
-    t = re.sub(r"(?s)^\s*<think>.*?</think>", "", (d.get("message") or {}).get("content") or "").strip()
-    t = re.sub(r"^```\w*\n|\n```$", "", t)
-    return "" if t.strip("[] .").lower() in ("fără text", "fara text") else clean(t)
+    msgs = [{"role": "user", "content": prompt, "images": [base64.b64encode(_jpeg(img)).decode()]}]
+    tries = [msgs]
+    if "thinking" in ollama.caps(model):                          # a doua oară răspunsul e deja început, ca modelul să nu mai raționeze
+        tries.append([*msgs, {"role": "assistant", "content": "Textul paginii:\n"}])
+    for m in tries:
+        d = ollama.api("/api/chat", {"model": model, "stream": False, "keep_alive": CONFIG.get("keep_alive", "30m"),
+                                     "options": {"temperature": 0, "num_ctx": 8192, "num_predict": 6000}, "messages": m}, timeout=900)
+        t = re.sub(r"(?s)^\s*<think>.*?(</think>|$)", "", (d.get("message") or {}).get("content") or "").strip()
+        t = re.sub(r"^```\w*\n|\n```$", "", t)
+        if t:
+            return "" if t.strip("[] .").lower() in ("fără text", "fara text") else clean(t)
+    raise NoText(f"Modelul „{model}” nu a scos niciun text din pagină." + (" El raționează înainte să scrie și uneori nu mai ajunge la text; descarcă din Server Manager varianta „qwen3-vl:8b-instruct”."
+                                                                          if len(tries) > 1 else ""))
 
 
 # ============================================================ Word, text

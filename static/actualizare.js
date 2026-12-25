@@ -107,31 +107,40 @@ async function actScans() {
       if (!a) break;
       const all = U.files.filter(mine).length;
       actScanNote(`Citesc „${a.nume}” (${all - todo.length + 1} din ${all}). Poți completa între timp restul.`);
-      a.texte = [];
+      a.texte = []; a.motiv = "";
       try {
         if (a.tip === "ci") for (const pagina of a.pagini) {
-          const { text, gata, ...r } = await post("/api/actualizare/buletin", { pagina, texte: a.texte, persoana: a.persoana });
+          const { text, gata, necitit, ...r } = await post("/api/actualizare/buletin", { pagina, texte: a.texte, persoana: a.persoana });
           if (lot !== U.lot) return;
+          if (necitit) { a.motiv = necitit; continue; }
           a.texte.push(text); Object.assign(a, r);
           if (gata) break;
         } else for (const pagina of a.pagini) {
           const r = await post("/api/actualizare/act", { pagina, texte: a.texte });
           if (lot !== U.lot) return;
+          if (r.necitit) { a.motiv = r.necitit; continue; }
           a.texte.push(r.text); a.fel = r.fel; a.emitent = r.emitent; a.impozit = r.impozit;
           if (r.fel && r.emitent) break;
         }
-        a.stare = "citit";
+        a.stare = a.motiv && !a.texte.length ? "necitit" : "citit";
       } catch (e) {
         if (lot !== U.lot) return;
-        for (const f of todo) { f.stare = "necitit"; f.pagini = f.texte = undefined; }
+        for (const f of todo) { f.stare = "necitit"; f.texte = undefined; }
         U.scanErr = e.message; break;
       }
-      a.pagini = a.texte = undefined;
+      a.texte = undefined;
+      if (a.stare === "citit") a.pagini = undefined;                       // cele necitite se pot încerca din nou
+      else U.scanErr = a.motiv;
       await (a.tip === "ci" ? actFillPers() : actFill());
       if (lot !== U.lot) return;
     }
   } finally { if (lot === U.lot) { U.scan = 0; actScanNote(); } }
 }
+function actAgain() {                                                      // încă o dată doar ce nu s-a citit
+  for (const f of U.files) if (f.stare === "necitit" && f.pagini) f.stare = "scanat";
+  U.scanErr = ""; actScanNote("Reiau citirea…"); actScans();
+}
+const actAgainHtml = (tip) => { const n = U.files.filter((f) => f.tip === tip && f.stare === "necitit" && f.pagini).length; return n ? `<p><button data-again>Citește din nou ce nu s-a citit</button></p>` : ""; };
 function actScanNote(t) {
   U.scanNote = t || "";
   if ($("#actScan")) $("#actScan").innerHTML = actScanHtml();
@@ -144,10 +153,10 @@ function actCiHtml() {                                                     // ce
   const row = (f) => {
     if (f.stare === "scanat") return "se citește…";
     const lack = Object.entries(ACT_CI).filter(([k]) => !f[k]).map(([, t]) => t);
-    return [f.stare === "necitit" ? "nu a putut fi citit" : lack.length ? `de completat: ${lack.join(", ")}` : "citit; compară cu buletinul", ...(f.semne || []), ...(U.ciOdd[f.nume] ? [`în formular e altceva la: ${U.ciOdd[f.nume].join(", ")}`] : [])].join("; ");
+    return [f.stare === "necitit" ? "necitit; încearcă din nou sau completează de mână" : lack.length ? `de completat: ${lack.join(", ")}` : "citit; compară cu buletinul", ...(f.stare === "necitit" ? [] : f.semne || []), ...(U.ciOdd[f.nume] ? [`în formular e altceva la: ${U.ciOdd[f.nume].join(", ")}`] : [])].join("; ");
   };
   return (U.scanNote ? `<p class="muted">${esc(U.scanNote)}</p>` : U.scanErr ? `<div class="notice warnl">${esc(U.scanErr)}</div>` : "")
-    + `<ul class="muted">${l.map((f) => `<li>${esc(f.nume)}: ${esc(row(f))}${(U.ciFree || []).includes(f.nume) ? ` – nu se potrivește cu niciun proprietar de mai jos <button data-addci="${esc(f.nume)}">Adaugă persoana</button>` : ""}${U.ciAsk[f.nume] ? ` – nu e sigur al cui e, alege: ${U.ciAsk[f.nume].map((pid) => [pid, (U.p?.persoane || []).findIndex((x) => x.pid === pid)]).filter(([, i]) => i >= 0).map(([pid, i]) => `<button data-linkci="${esc(f.nume)}" data-to="${pid}">Persoana ${i + 1}</button>`).join(" ")}` : ""}</li>`).join("")}</ul>`;
+    + `<ul class="muted">${l.map((f) => `<li>${esc(f.nume)}: ${esc(row(f))}${(U.ciFree || []).includes(f.nume) ? ` – nu se potrivește cu niciun proprietar de mai jos <button data-addci="${esc(f.nume)}">Adaugă persoana</button>` : ""}${U.ciAsk[f.nume] ? ` – nu e sigur al cui e, alege: ${U.ciAsk[f.nume].map((pid) => [pid, (U.p?.persoane || []).findIndex((x) => x.pid === pid)]).filter(([, i]) => i >= 0).map(([pid, i]) => `<button data-linkci="${esc(f.nume)}" data-to="${pid}">Persoana ${i + 1}</button>`).join(" ")}` : ""}</li>`).join("")}</ul>` + (U.scanNote ? "" : actAgainHtml("ci"));
 }
 async function actFillPers() {                                             // doar câmpurile goale; ce a scris omul rămâne
   if (!$("#actPers")) return;
@@ -170,8 +179,9 @@ async function actFillPers() {                                             // do
 }
 function actScanHtml() {
   if (U.scanNote) return `<p class="muted">${esc(U.scanNote)}</p>`;
-  const bad = U.files.filter((f) => f.tip === "act" && f.stare !== "scanat" && !(f.fel && f.emitent));
-  return (U.scanErr ? `<div class="notice warnl">${esc(U.scanErr)}</div>` : "") + (bad.length ? `<p class="muted">La ${bad.length === 1 ? "actul" : "actele"} ${esc(bad.map((f) => f.nr).join(", "))} nu a reieșit limpede ${bad.every((f) => f.fel) ? "emitentul" : "felul sau emitentul"}. Completează mai jos.</p>` : "");
+  const none = U.files.filter((f) => f.tip === "act" && f.stare === "necitit"), bad = U.files.filter((f) => f.tip === "act" && f.stare === "citit" && !(f.fel && f.emitent));
+  return (U.scanErr ? `<div class="notice warnl">${esc(U.scanErr)}</div>` : "") + (bad.length ? `<p class="muted">La ${bad.length === 1 ? "actul" : "actele"} ${esc(bad.map((f) => f.nr).join(", "))} nu a reieșit limpede ${bad.every((f) => f.fel) ? "emitentul" : "felul sau emitentul"}. Completează mai jos.</p>` : "")
+    + (none.length ? `<p class="muted">${none.length === 1 ? "Necitit: actul" : "Necitite: actele"} ${esc(none.map((f) => f.nr).join(", "))}.</p>${actAgainHtml("act")}` : "");
 }
 async function actFill() {                                                 // completează doar rândurile rămase „Act nr. …” sau fără emitent
   const box = $("#a_acte");
@@ -364,6 +374,7 @@ $("#actForm").addEventListener("click", (e) => {
     d.persoane.push({ ...Object.fromEntries(ACT_PERS.map(([k]) => [k, f[k] || ""])), tip_strada: f.tip_strada || "STR", fizica: true, pid: `p${++U.pid}`, ci: f.nume, nume: `${f.familie || f.persoana} ${f.prenume || ""}`.trim().toUpperCase() });
     U.ciFree = U.ciFree.filter((n) => n !== f.nume); U.touched.add("p:"); return actRedraw(d);
   }
+  if (e.target.dataset.again !== undefined) return actAgain();
   if (e.target.dataset.linkci !== undefined) {                             // omul spune al cui e buletinul
     const d = actData(), o = d.persoane.find((x) => x.pid === e.target.dataset.to);
     if (!o) return;

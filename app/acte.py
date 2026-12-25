@@ -211,12 +211,22 @@ def page_text(image: str, prompt: str = "") -> str:
                 raise ValueError
             pic.load()
             return doctext.ocr(pic, model, prompt)
+    except doctext.NoText:
+        raise
     except (ValueError, OSError):
         raise ValueError("Pagina scanată nu poate fi citită.") from None
 
 
+def tried(image: str, prompt: str = "") -> tuple:
+    """(textul, de ce lipsește). O pagină din care modelul nu scoate nimic nu oprește citirea celorlalte."""
+    from . import doctext
+    try:
+        return page_text(image, prompt), ""
+    except doctext.NoText as e:
+        return "", str(e)
+
+
 def ocr(image: str, before: list) -> dict:
     """Încă o pagină scanată; la fiecare pagină se încearcă din nou felul și emitentul."""
-    text = page_text(image)
-    pages = [*before, text]
-    return {**recognise(pages), "text": text[:20000]}
+    text, why = tried(image)
+    return {**recognise([*before, text]), "text": text[:20000], "necitit": why}
