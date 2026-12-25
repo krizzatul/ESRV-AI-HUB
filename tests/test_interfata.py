@@ -67,6 +67,10 @@ class Site:
             pages = list(body["texte"])
             pages[body.get("poz", len(pages)):body.get("poz", len(pages)) + 1] = [None if why else text]
             part = {"text": text, "necitit": why, "partial": body["pagina"] in self.cut}
+            if path.endswith("/act") and body.get("baza"):         # imaginea dintr-o pagină cu text
+                text, odd = acte._with_picture(body["baza"], text)
+                pages[body["poz"]] = text
+                return {**acte.recognise(pages), **part, "text": text, "partial": part["partial"] or bool(odd), "motiv": odd}
             if path.endswith("/act"):
                 return {**acte.recognise(pages), **part}
             return {**buletin.recognise(pages, body["persoana"]), **part, "gata": False}
@@ -439,3 +443,44 @@ def test_actul_pe_jumatate_scanat_citeste_doar_scanarea(site):
     site.open([], [a], rows("71"))
     settle(site)
     assert site.sent.count("act") == 1 and site.page.evaluate("U.files.find((f) => f.nr === '71').impozit") == ["1000", "2000"]
+
+
+def fiscal_mixed(picture):
+    """Certificat fiscal cu text digital pe ambele pagini; pe a doua e și un tabel ca imagine."""
+    return {**scan("71", None, picture), "texte": [F1, "pagina 2, cu text"], "mixte": [1], "baze": [None, "pagina 2, cu text"], "fel": "Certificat de atestare fiscală", "emitent": "Primăria Loc. Tuzla"}
+
+
+MORE = "Valoare impunere cladire: 2000"
+WORTH = "U.files.find((f) => f.nr === '71').impozit"
+
+
+def test_tabelul_din_imagine_se_adauga_la_textul_paginii(site):    # OCR-009
+    site.open([], [fiscal_mixed(MORE)], rows("71"))
+    settle(site)
+    assert site.sent.count("act") == 1 and site.page.evaluate(WORTH) == ["1000", "2000"] and "parțial" not in site.page.inner_text("#actScan")
+
+
+def test_tabelul_necitit_lasa_valoarea_goala_si_se_reia(site):
+    site.silent = {MORE}
+    site.open([], [fiscal_mixed(MORE)], rows("71"))
+    settle(site)
+    assert "Citit parțial: actul 71" in site.page.inner_text("#actScan") and site.page.evaluate(WORTH) == [] and "Primăria Loc. Tuzla" in site.page.input_value("#a_acte")
+    site.silent = set()
+    again(site)
+    assert site.page.evaluate(WORTH) == ["1000", "2000"] and site.page.locator("#actScan [data-again]").count() == 0
+
+
+def test_sumele_nelegate_din_imagine_se_spun(site):
+    site.open([], [fiscal_mixed("C2 casă 2000,50")], rows("71"))
+    settle(site)
+    assert "2000,50" in site.page.inner_text("#actScan") and "Verifică tu certificatul" in site.page.inner_text("#actScan") and site.page.evaluate(WORTH) == []
+
+
+def test_fara_model_valoarea_ramane_goala(site):
+    site.fail = {MORE: 503}
+    site.open([], [fiscal_mixed(MORE)], rows("71"))
+    settle(site)
+    assert "În așteptare: actul 71" in site.page.inner_text("#actScan") and site.page.evaluate(WORTH) == []
+    site.fail = {}
+    again(site)
+    assert site.page.evaluate(WORTH) == ["1000", "2000"]

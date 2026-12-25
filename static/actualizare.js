@@ -94,7 +94,7 @@ function actFiles() {
   $("#actFiles").innerHTML = (U.files.length ? `<div class="chips2">${U.files.map((f, i) => f.tip === "dosar" ? "" : `<span class="pill">${esc(ACT_KIND[f.tip === "plan" || f.rol === "dupa" ? f.rol || "plan" : f.tip] || f.tip)}: ${esc(f.nume)} <button data-rm="${i}" title="Scoate" aria-label="Scoate ${esc(f.nume)}">✕</button></span>`).join("")}</div>` : "")
     + (U.busy ? `<p class="muted">Se citesc fișierele… (${U.busy})</p>` : "");
 }
-const actSlim = () => U.files.map((f) => f.tip === "act" || f.tip === "ci" ? { ...f, pagini: undefined, texte: undefined, scris: undefined, rele: undefined } : f);          // paginile scanate nu se mai trimit la propuneri și verificări
+const actSlim = () => U.files.map((f) => f.tip === "act" || f.tip === "ci" ? { ...f, pagini: undefined, texte: undefined, scris: undefined, rele: undefined, baze: undefined } : f);          // paginile scanate nu se mai trimit la propuneri și verificări
 // Actele scanate se citesc pe rând, cu modelul de pe server, cât timp omul completează restul.
 async function actScans() {
   const lot = U.lot;
@@ -119,26 +119,27 @@ const ACT_FISC = "Certificat de atestare fiscală", ACT_DOWN = [401, 429, 502, 5
 // Citește paginile rămase ale unui act. Întoarce false dacă nu merge modelul; altfel starea spune cât s-a citit: citit, partial sau necitit.
 async function actScan(a, lot) {
   a.texte ||= a.pagini.map(() => null); a.rele ||= new Set(); a.motiv = "";
-  if (!a.rele.size && !a.texte.some((t, i) => t === null && a.pagini[i])) a.texte = a.texte.map((t, i) => (a.pagini[i] ? null : t));     // toate au ieșit goale: se iau de la capăt
+  const base = (i) => a.baze?.[i] || "", mixed = new Set(a.mixte || []);      // pagini cu text digital, din care se citește doar imaginea
+  if (!a.rele.size && !mixed.size && !a.texte.some((t, i) => t === null && a.pagini[i])) a.texte = a.texte.map((t, i) => (a.pagini[i] ? null : t));     // toate au ieșit goale: se iau de la capăt
   const tried = new Set(), last = a.pagini.length - 1, fisc = () => a.fel === ACT_FISC, full = () => (a.tip === "ci" ? a.gata : a.fel && a.emitent);
   const next = () => {                                                     // întâi paginile citite prost, apoi cele necitite, cât mai e nevoie de ele
     const free = a.pagini.map((_, i) => i).filter((i) => a.pagini[i] && !tried.has(i)), bad = free.find((i) => a.rele.has(i));
     if (bad !== undefined || full() && !fisc()) return bad;
-    return free.find((i) => a.texte[i] === null && (fisc() || i < 2 || i === last));      // în certificatul fiscal, altă clădire poate fi pe orice pagină
+    return free.find((i) => (a.texte[i] === null || fisc() && mixed.has(i)) && (fisc() || i < 2 || i === last));      // în certificatul fiscal, altă clădire poate fi pe orice pagină
   };
   for (let i = next(); i !== undefined; i = next()) {
     tried.add(i);
     let r;
-    try { r = await post(`/api/actualizare/${a.tip === "ci" ? "buletin" : "act"}`, { pagina: a.pagini[i], poz: i, texte: a.texte, persoana: a.persoana }); } catch (e) {
+    try { r = await post(`/api/actualizare/${a.tip === "ci" ? "buletin" : "act"}`, { pagina: a.pagini[i], poz: i, texte: a.texte, persoana: a.persoana, baza: base(i) }); } catch (e) {
       if (lot !== U.lot) return;
       if (!e.status || ACT_DOWN.includes(e.status)) { if (fisc()) a.impozit = []; U.scanErr = e.message; U.scanStop = true; return false; }
       a.motiv = e.message; a.rele.add(i); continue;                        // doar pagina asta are ceva
     }
     if (lot !== U.lot) return;
-    const { text, necitit, partial, ...found } = r;
+    const { text, necitit, partial, motiv, ...found } = r;
     if (necitit) { a.motiv = necitit; a.rele.add(i); continue; }
-    if (partial) { a.motiv = "Modelul s-a oprit înainte de capătul unei pagini."; a.rele.add(i); } else a.rele.delete(i);
-    a.texte[i] = text; Object.assign(a, found);
+    if (partial) { a.motiv = motiv || "Modelul s-a oprit înainte de capătul unei pagini."; a.rele.add(i); } else a.rele.delete(i);
+    a.texte[i] = text; mixed.delete(i); a.mixte = [...mixed]; Object.assign(a, found);
   }
   const some = a.texte.some((t) => t?.trim()), cut = fisc() && a.omise > 0, whole = !a.rele.size && !cut;
   if (cut) a.motiv ||= `Actul are ${a.pagini.length + a.omise} pagini și am citit doar ${a.pagini.length}. Verifică tu valorile.`;
@@ -146,7 +147,7 @@ async function actScan(a, lot) {
   a.stare = !some ? "necitit" : whole ? "citit" : "partial";               // „parțial” și când felul și emitentul s-au găsit: restul paginii nu s-a văzut
   if (!some && !a.motiv) a.motiv = "Modelul nu a găsit text în pagini.";
   a.scris = a.tip === "act" && !(full() && whole) ? a.texte.filter(Boolean).join("\n\n").trim() : "";       // doar în pagină, ca omul să vadă ce a ieșit
-  if (a.stare === "citit" || a.stare === "partial" && !a.rele.size) a.pagini = a.texte = a.rele = undefined;      // la celelalte, paginile rămân pentru reluare
+  if (a.stare === "citit" || a.stare === "partial" && !a.rele.size) a.pagini = a.texte = a.rele = a.baze = undefined;      // la celelalte, paginile rămân pentru reluare
 }
 function actAgain() {                                                      // încă o dată doar paginile care nu s-au citit
   for (const f of U.files) if (["necitit", "partial"].includes(f.stare) && f.pagini) { f.stare = "scanat"; f.pus = false; }

@@ -782,9 +782,11 @@ async def api_act_scan(request: Request, s=Depends(require_user)):
     """O pagină scanată a unui act: se citește cu modelul de pe server și nu se păstrează."""
     d = await _body(request)
     before = d.get("texte") or []
-    at = _scan_place(d, before, acte.PAGES)
+    at, base = _scan_place(d, before, acte.PAGES), d.get("baza") or ""
+    if not isinstance(base, str) or len(base) > 20000:
+        _err(ValueError("Date incomplete."))
     try:
-        return await run_in_threadpool(acte.ocr, d["pagina"], before, at)
+        return await run_in_threadpool(acte.ocr, d["pagina"], before, at, base)
     except (ValueError, ollama.OllamaError) as e:
         _err(e, 503 if isinstance(e, ollama.OllamaError) else 400)
 

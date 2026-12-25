@@ -158,11 +158,68 @@ def issuer(fel: str, t: str) -> str:
     return ""
 
 
+_TAX = r"valoare impunere cladire\s*:?\s*(\d[\d.,]*\d)"
+
+
+def _money(s: str) -> str:
+    """„2.000,50”, „2000.50” și „2000,5” sunt aceeași sumă."""
+    m = re.fullmatch(r"(.*?)(?:[.,](\d{1,2}))?", s)
+    return (re.sub(r"\D", "", m[1]).lstrip("0") or "0") + "." + (m[2] or "").ljust(2, "0")
+
+
 def tax_values(fel: str, t: str) -> list:
     """Valorile de impunere ale clădirilor din certificatul fiscal."""
     if fel != "Certificat de atestare fiscală":
         return []
-    return list(dict.fromkeys(re.findall(r"valoare impunere cladire\s*:?\s*(\d[\d.,]*\d)", _flat(t))))[:20]
+    by: dict = {}
+    for v in re.findall(_TAX, _flat(t)):
+        by.setdefault(_money(v), v)
+    return list(by.values())[:20]
+
+
+def _with_picture(base: str, said: str) -> tuple:
+    """(textul paginii cu valorile din imaginea ei, de ce nu e sigur). Textul digital rămâne cum e: citirea unei imagini îl poate doar strica."""
+    low, own = _flat(said), {_money(v) for v in re.findall(r"\d[\d.,]*\d", base)}
+    found = re.findall(_TAX, low)
+    text = base + "".join(f"\nValoare impunere cladire: {v}" for v in found)
+    own |= {_money(v) for v in found}
+    loose = [v for v in re.findall(r"(?<![\d.,/])(?:\d{1,3}(?:[. ]\d{3})+|\d+)[.,]\d{2}(?![\d.,/])", low) if len(_money(v)) > 5 and _money(v) not in own]      # de la 100 în sus: nu ore, nu date
+    if loose or len(re.findall(r"valoare impunere cladir", low)) > len(found):
+        return text, "Într-o imagine din pagină apar valori pe care nu le-am putut lega sigur de o clădire" + (f" ({', '.join(loose[:5])})" if loose else "") + ". Verifică tu certificatul."
+    return text, ""
+
+
+def _telling(page) -> tuple | None:
+    """Chenarul imaginilor care pot avea text, într-o pagină cu text digital; None dacă are doar o stemă, o siglă sau un cod QR."""
+    import pypdfium2
+    w, h = page.get_size()
+    boxes = []
+    for o in page.get_objects(filter=[pypdfium2.raw.FPDF_PAGEOBJ_IMAGE], max_depth=15):
+        l, b, r, t = o.get_bounds()
+        spots, form = [(l, b), (l, t), (r, b), (r, t)], o.container
+        while form is not None:                                   # în interiorul altui obiect, poziția e față de acela
+            m = form.get_matrix()
+            spots, form = [m.on_point(*p) for p in spots], form.container
+        x, y = [p[0] for p in spots], [p[1] for p in spots]
+        boxes.append((min(x), min(y), max(x), max(y)))
+    big = [b for b in boxes if b[2] - b[0] >= 0.15 * w or b[3] - b[1] >= 0.15 * h]
+    if not big and sum((b[2] - b[0]) * (b[3] - b[1]) for b in boxes) >= 0.04 * w * h:       # un tabel tăiat în fâșii
+        big = boxes
+    return (min(b[0] for b in big), min(b[1] for b in big), max(b[2] for b in big), max(b[3] for b in big)) if big else None
+
+
+def _shot(page, box: tuple | None = None) -> str:
+    """Pagina ca imagine pentru model; cu chenar, doar partea aceea."""
+    from . import doctext
+    w, h = page.get_size()
+    left, low, _, top = page.get_bbox()
+    if box and not page.get_rotation():
+        x0, y0, x1, y1 = max(0, box[0] - left - 6), max(0, top - box[3] - 6), min(w, box[2] - left + 6), min(h, top - box[1] + 6)
+        if x1 - x0 > 5 and y1 - y0 > 5:
+            k = max(0.3, min(4.0, doctext.OCR_PX / max(x1 - x0, y1 - y0)))
+            pic = page.render(scale=k).to_pil()
+            return base64.b64encode(doctext._jpeg(pic.crop((int(x0 * k), int(y0 * k), int(x1 * k), int(y1 * k))))).decode()
+    return base64.b64encode(doctext._jpeg(page.render(scale=max(0.3, min(4.0, doctext.OCR_PX / max(w, h, 1)))).to_pil())).decode()
 
 
 def fill(lines: list, acts: list, unify: bool = False) -> list:
@@ -200,7 +257,6 @@ def read(path: Path, name: str) -> dict | None:
     """Un act din Dosar. Cele scanate se întorc ca imagini, de citit pe rând cu modelul de pe server."""
     import pypdfium2
 
-    from . import doctext
     m = NAME.fullmatch(name)
     if not m:
         return None
@@ -220,19 +276,18 @@ def read(path: Path, name: str) -> dict | None:
         pages = some(TEXT_PAGES)
         texts = [text(i) for i in pages]
         r = recognise(texts)
-        if None not in texts or r["fel"] and r["emitent"] and r["fel"] != FISCAL:
+        # În certificatul fiscal, valoarea unei clădiri poate fi într-un tabel lipit ca imagine peste o pagină cu text.
+        boxes = {i: b for i, t in zip(pages, texts) if t is not None and (b := _telling(pdf[i]))} if r["fel"] == FISCAL or texts and texts[0] is None else {}
+        if None not in texts and not boxes or r["fel"] and r["emitent"] and r["fel"] != FISCAL:
             out.update(r, omise=n - len(pages))
             if r["fel"] == FISCAL and out["omise"]:               # valoarea unei clădiri poate fi tocmai pe o pagină sărită
                 out.update(stare="partial", impozit=[], motiv=f"Actul are {n} pagini și am citit doar {len(pages)}. Verifică tu valorile.")
             return out
-        pages, texts, pics = some(PAGES), [dict(zip(pages, texts))[i] for i in some(PAGES)], []
-        for i, t in zip(pages, texts):
-            if t is not None:
-                pics.append(None)
-                continue
-            w, h = pdf[i].get_size()
-            pics.append(base64.b64encode(doctext._jpeg(pdf[i].render(scale=max(0.3, min(4.0, doctext.OCR_PX / max(w, h, 1)))).to_pil())).decode())
-        return {**out, **recognise(texts), "impozit": [], "stare": "scanat", "pagini": pics, "texte": texts, "omise": n - len(pages)}
+        by, pages = dict(zip(pages, texts)), some(PAGES)
+        texts = [None if by[i] is None else by[i][:20000] for i in pages]
+        pics = [_shot(pdf[i], boxes.get(i)) if t is None or i in boxes else None for i, t in zip(pages, texts)]
+        return {**out, **recognise(texts), "impozit": [], "stare": "scanat", "pagini": pics, "texte": texts, "omise": n - len(pages),
+                "mixte": [k for k, i in enumerate(pages) if i in boxes], "baze": [t if i in boxes else None for i, t in zip(pages, texts)]}
     finally:
         pdf.close()
 
@@ -273,7 +328,14 @@ def one_page(image: str, before: list, at: int | None = None, prompt: str = "") 
     return pages, {"text": (text or "")[:20000], "necitit": why, "partial": not full}
 
 
-def ocr(image: str, before: list, at: int | None = None) -> dict:
-    """Încă o pagină scanată; la fiecare pagină se încearcă din nou felul și emitentul."""
+def ocr(image: str, before: list, at: int | None = None, base: str = "") -> dict:
+    """Încă o pagină scanată; la fiecare pagină se încearcă din nou felul și emitentul. „base” e textul digital al paginii, când se citește doar imaginea din ea."""
     pages, r = one_page(image, before, at)
-    return {**recognise(pages), **r}
+    if not base:
+        return {**recognise(pages), **r}
+    at = len(before) if at is None else at
+    pages[at], odd = _with_picture(base, r["text"])
+    got = recognise(pages)
+    if not got["emitent"] and r["text"]:                          # emitentul poate fi tocmai în imagine
+        got = {**got, "emitent": recognise([*pages[:at], pages[at] + "\n" + r["text"], *pages[at + 1:]])["emitent"]}
+    return {**got, **r, "text": pages[at][:20000], "partial": r["partial"] or bool(odd), "motiv": odd}
