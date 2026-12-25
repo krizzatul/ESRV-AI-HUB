@@ -234,3 +234,13 @@ def test_motivul_blocarii_apare(site):
     site.page.wait_for_timeout(200)
     t = site.page.inner_text("#actOut")
     assert "Nu ies ca piese finale" in t and "CP-ul: C1 și C2 se suprapun" in t and "PROVIZORIU" in t
+
+
+def test_arhiva_pleaca_cu_ce_scrie_acum_in_formular(site):         # AUD-001
+    site.open([person("Popescu", "Ana", loc="Veche (Test, jud. Test)", siruta="1")])
+    site.page.evaluate("() => { window.zips = []; const f = fetch; window.fetch = (u, o) => { if (String(u).endsWith('/zip')) zips.push(JSON.parse(o.body)); return f(u, o); }; }")
+    site.page.fill("#actPers [data-pk=loc]", "Nouă (Test, jud. Test)")
+    site.page.click("#actZip")
+    site.page.wait_for_timeout(200)
+    p = site.page.evaluate("zips[0].date.persoane[0]")
+    assert p["loc"] == "Nouă (Test, jud. Test)" and "loc" in p["manual"]

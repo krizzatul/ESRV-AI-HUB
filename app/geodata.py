@@ -235,6 +235,10 @@ def rw5_data(path: Path) -> dict:
             if note.startswith("GS,"):
                 f = _fields(note.split(","))
                 cur = point(f.get("PN", "?"))
+                a, b = _num(f.get("N", "")), _num(f.get("E", ""))
+                if None not in (a, b, cur.get("x"), cur.get("y")) and math.hypot(a - cur["x"], b - cur["y"]) > 0.05:      # același nume, alt loc: prima determinare nu se pierde
+                    cur.setdefault("vechi", []).append({k: v for k, v in cur.items() if k != "vechi"})
+                    cur["s"] = {}
                 cur.update(x=_num(f.get("N", "")), y=_num(f.get("E", "")), z=_num(f.get("EL", "")), code=f.get("--", cur.get("code", "")), how="GPS")
             elif m := re.match(r"(Valid|Fixed) Readings:\s*(\d+) of (\d+)", note):
                 if cur:
