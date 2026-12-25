@@ -54,6 +54,40 @@ def _flat(s: str) -> str:
     return "".join((unicodedata.normalize("NFD", c)[0].lower() or c)[:1] for c in s)
 
 
+# cuvintele din titluri și din rubricile după care se recunosc actele; „dotație” și „contact” sunt cuvinte bune, deși seamănă
+WORDS = frozenset("""funciara certificat atestare edificarii edificarea extinderii privind fiscala performanta energetica nomenclatura nomenclator stradala urbanism mostenitor
+    receptie terminarea autorizatie construire desfiintare constatare asigurare asigurarea obligatorie locuintei locuintelor locuinta contract vanzare donatie proprietate sentinta decizia
+    hotarare judecatoreasca declaratie notariala adeverinta impotriva dezastrelor asigurat asigurata contractant perioada perioade valabilitate acoperite riscuri valoare impunere cladire""".split())
+_FINE = WORDS | {"dotatie", "contact"}
+
+
+@lru_cache(maxsize=4096)
+def _word(w: str) -> str:
+    """Cuvântul din titluri pe care modelul l-a scris cu o literă greșită („locuitei”); altfel rămâne cum e.
+
+    Începutul și ultimele două litere trebuie să fie aceleași: „autorizația de construire” dintr-o frază nu devine titlul „autorizație de construire”.
+    """
+    if len(w) < 6 or w in _FINE:
+        return w
+    near = []
+    for x in WORDS:
+        if len(x) < 7 or x[0] != w[0] or x[-2:] != w[-2:] or abs(len(x) - len(w)) > 2:
+            continue
+        row = list(range(len(x) + 1))                             # distanța de editare
+        for i, a in enumerate(w, 1):
+            old, row = row, [i] + [0] * len(x)
+            for j, b in enumerate(x, 1):
+                row[j] = min(old[j] + 1, row[j - 1] + 1, old[j - 1] + (a != b))
+        if row[-1] <= (2 if len(x) > 10 else 1):
+            near.append(x)
+    return near[0] if len(near) == 1 else w
+
+
+def _mend(flat: str) -> str:
+    """Textul din _flat, cu greșelile de o literă ale modelului îndreptate în cuvintele din titluri. Doar pentru recunoaștere, nu se afișează."""
+    return re.sub(r"[a-z]{6,}", lambda m: _word(m[0]), flat)
+
+
 def _title(s: str) -> str:
     return " ".join(w.lower() if w.lower() in ("de", "din", "și", "a", "al", "la") and i else w[:1].upper() + w[1:].lower() for i, w in enumerate(s.split()))
 
@@ -79,7 +113,7 @@ def _policy(t: str) -> bool:
 
 
 def kind(first: str) -> str:
-    t, best = re.sub(r"[ \t]*\|[ \t]*", "\n", _flat(first)), None        # într-un tabel, titlul poate începe o celulă, nu un rând
+    t, best = re.sub(r"[ \t]*\|[ \t]*", "\n", _mend(_flat(first))), None        # într-un tabel, titlul poate începe o celulă, nu un rând
     if re.search(FEL[0][1], t[:800]):
         return FEL[0][0]
     for name, rx in FEL:
@@ -172,14 +206,14 @@ def tax_values(fel: str, t: str) -> list:
     if fel != "Certificat de atestare fiscală":
         return []
     by: dict = {}
-    for v in re.findall(_TAX, _flat(t)):
+    for v in re.findall(_TAX, _mend(_flat(t))):
         by.setdefault(_money(v), v)
     return list(by.values())[:20]
 
 
 def _with_picture(base: str, said: str) -> tuple:
     """(textul paginii cu valorile din imaginea ei, de ce nu e sigur). Textul digital rămâne cum e: citirea unei imagini îl poate doar strica."""
-    low, own = _flat(said), {_money(v) for v in re.findall(r"\d[\d.,]*\d", base)}
+    low, own = _mend(_flat(said)), {_money(v) for v in re.findall(r"\d[\d.,]*\d", base)}
     found = re.findall(_TAX, low)
     text = base + "".join(f"\nValoare impunere cladire: {v}" for v in found)
     own |= {_money(v) for v in found}

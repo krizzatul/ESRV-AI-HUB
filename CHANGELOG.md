@@ -1,5 +1,9 @@
 # Noutăți eSurvey AI Hub
 
+## 0.16.3 — titluri scrise greșit de model
+- **Actul se recunoaște și când modelul greșește o literă în titlu**, de exemplu „LOCUIȚEI” în loc de „LOCUINȚEI”. Valabil pentru toate felurile de acte și pentru valoarea din certificatul fiscal.
+- Numele, numerele și emitenții nu se îndreaptă niciodată singure.
+
 ## 0.16.2 — citirea scanărilor
 - **Actele și buletinele scanate rămâneau uneori necitite**, deși erau lizibile: modelul `qwen3-vl:8b` raționează înainte să scrie și uneori nu mai ajunge la text. Hub-ul folosește acum **`qwen3-vl:8b-instruct`**, care scrie direct textul, imediat ce îl descarci din Server Manager. Până atunci rămâne pe cel vechi și, când nu primește text, mai încearcă o dată fără raționament.
 - **„Necitit” nu mai arată ca „neclar”:** pagina spune ce acte și buletine nu s-au citit și de ce, iar butonul „Citește din nou ce nu s-a citit” le reia doar pe acelea. Un act necitit nu le mai oprește pe celelalte.
