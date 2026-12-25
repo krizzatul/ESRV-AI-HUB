@@ -3,6 +3,11 @@
 ## 0.16.2 — citirea scanărilor
 - **Actele și buletinele scanate rămâneau uneori necitite**, deși erau lizibile: modelul `qwen3-vl:8b` raționează înainte să scrie și uneori nu mai ajunge la text. Hub-ul folosește acum **`qwen3-vl:8b-instruct`**, care scrie direct textul, imediat ce îl descarci din Server Manager. Până atunci rămâne pe cel vechi și, când nu primește text, mai încearcă o dată fără raționament.
 - **„Necitit” nu mai arată ca „neclar”:** pagina spune ce acte și buletine nu s-au citit și de ce, iar butonul „Citește din nou ce nu s-a citit” le reia doar pe acelea. Un act necitit nu le mai oprește pe celelalte.
+- **„Citit parțial”:** când o pagină lipsește sau modelul s-a oprit la jumătatea ei, actul nu mai apare ca citit, iar butonul reia doar paginile lipsă. Fără prima pagină, felul actului nu se ghicește din celelalte.
+- **Coada nu se mai oprește la un act cu probleme.** Dacă modelul nu răspunde deloc, actele rămase apar „în așteptare”.
+- **Un act reluat se completează** și după ce ai editat lista de mână; ce ai scris tu rămâne.
+- **Certificatul fiscal** se citește până la ultima pagină, ca valoarea unei singure clădiri să nu fie luată drept singura.
+- **Doi intermediari pe aceeași poliță:** emitentul rămâne la alegerea ta. O adresă despre poliță nu mai trece drept poliță.
 - **Polița de asigurare** se recunoaște și când titlul ei iese lipit de codul de bare sau într-o celulă de tabel. Dacă modelul se blochează repetând același lucru, pagina se citește încă o dată.
 - La actele fără fel sau emitent poți deschide **„Ce a citit modelul”**, ca să vezi de ce.
 - **Numele proprietarilor** își păstrează diacriticele din extrasul CF când buletinul e citit fără ele.

@@ -144,7 +144,7 @@ def _nice(s: str) -> str:
 
 def recognise(pages: list, owner: str = "") -> dict:
     """Datele din textul actului. „semne”: ce trebuie privit de om."""
-    t = "\n".join(acte._ro(p) for p in pages if p.strip())
+    t = "\n".join(acte._ro(p) for p in pages if p and p.strip())
     opt, seen, marks = mrz(t), _printed(t), []
     out = {k: "" for k in FIELDS} | {"expira": opt.get("expira", "")}
     for k, what in (("cnp", "CNP-ul"), ("serie", "seria"), ("nrci", "numărul")):
@@ -215,9 +215,9 @@ def read(path: Path, name: str) -> dict:
         pdf.close()
 
 
-def ocr(image: str, before: list, owner: str) -> dict:
-    text, why = acte.tried(image, PROMPT)
-    return {**recognise([*before, text], owner), "text": text[:20000], "necitit": why}
+def ocr(image: str, before: list, owner: str, at: int | None = None) -> dict:
+    pages, r = acte.one_page(image, before, at, PROMPT)
+    return {**recognise(pages, owner), **r}
 
 
 def _fits(person: dict, card: dict) -> bool:

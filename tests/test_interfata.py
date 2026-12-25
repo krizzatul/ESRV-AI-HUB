@@ -358,7 +358,7 @@ def test_actul_reluat_se_completeaza_si_dupa_o_editare(site):      # OCR-003
     site.silent = set()
     again(site)
     assert site.page.input_value("#a_acte").split("\n") == ["Act de constatare nr. 71 din 04.02.2026 – Ing. Exemplu Dan", "Act de constatare nr. 72 din 04.02.2026 – scris de om",
-                                                          "Certificat de urbanism nr. 73 din 04.02.2026"]
+                                                          "Certificat de urbanism nr. 73 din 04.02.2026 – Ing. Exemplu Dan"]
 
 
 def test_certificatul_fiscal_se_citeste_pana_la_capat(site):       # a doua clădire poate fi pe pagina următoare

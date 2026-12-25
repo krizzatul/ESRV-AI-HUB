@@ -10,7 +10,7 @@ async function api(path, opts = {}) {
   });
   if (r.status === 401) { location.href = "/login"; throw new Error("Sesiunea a expirat."); }
   const d = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(d.detail || `Eroare ${r.status}`);
+  if (!r.ok) throw Object.assign(new Error(d.detail || `Eroare ${r.status}`), { status: r.status });
   return d;
 }
 const post = (path, body) => api(path, { method: "POST", body: JSON.stringify(body) });

@@ -57,6 +57,22 @@ def _title(s: str) -> str:
     return " ".join(w.lower() if w.lower() in ("de", "din", "și", "a", "al", "la") and i else w[:1].upper() + w[1:].lower() for i, w in enumerate(s.split()))
 
 
+POLITA = "Poliță de asigurare obligatorie"
+_FIRM = r"([^\n|:;]{4,80}?)\s*[,.]?\s*\b(S\.?\s?A|S\.?\s?R\.?\s?L)\b"
+_BY = rf"(?im)(?:^\W*prin\s*:?|\bprin\s*:)[\s|]*{_FIRM}"            # „prin: Broker S.A.”, cel care a emis polița
+_LABELS = (r"\basigurat\s*:", r"\bcontractant\s*:", r"perioad[ae] de valabilitate", r"suma asigurata", r"prim[ae] de asigurare", r"locuinta asigurata", r"tip locuinta", r"riscuri acoperite")
+
+
+def _policy(t: str) -> bool:
+    """Polița al cărei titlu nu e la început de rând. Antetul și legea apar și într-o adresă despre poliță, deci se cer și rubricile ei."""
+    head, title = t[:800], next(rx for name, rx in FEL if name == POLITA)
+    ours = re.search(rf"pool{_S}ul{_S}de{_S}asigurare{_S}impotriva{_S}dezastrelor", head) and re.search(r"260\s*/\s*2008", t)
+    if sum(bool(re.search(x, t)) for x in _LABELS) >= 3:
+        return bool(ours or re.search(title, head))
+    letter = re.search(r"(?m)^\W*(?:cerere|solicitare|notificare|informare|raspuns|catre|subsemnat|adresa\s+(?:de|catre))", head)
+    return bool(not letter and re.search(_BY, t) and (re.search(rf"[—–:-]\s*{title}", head) or ours and re.search(title, head)))
+
+
 def kind(first: str) -> str:
     t, best = re.sub(r"[ \t]*\|[ \t]*", "\n", _flat(first)), None        # într-un tabel, titlul poate începe o celulă, nu un rând
     if re.search(FEL[0][1], t[:800]):
@@ -65,8 +81,8 @@ def kind(first: str) -> str:
         m = re.search(rf"(?m)^[^\w\n]*{rx}", t)
         if m and (best is None or m.start() < best[0]):
             best = (m.start(), name)
-    if best is None and re.search(rf"pool{_S}ul{_S}de{_S}asigurare{_S}impotriva{_S}dezastrelor", t[:800]) and re.search(r"260\s*/\s*2008", t):
-        return "Poliță de asigurare obligatorie"                  # antetul e al ei, chiar dacă titlul a ieșit lipit de altceva
+    if best is None and _policy(t):
+        return POLITA
     if best and best[1] == "Declarație notarială" and not re.search(r"notar", t):
         return ""
     return best[1] if best else ""
@@ -128,10 +144,9 @@ def issuer(fel: str, t: str) -> str:
         return _one([_title(m[0]) for m in re.finditer(rf"\b(?i:judec[ăa]toria|tribunalul|curtea\s+de\s+apel)[ \t]+{_W}", "\n".join(t.splitlines()[:20]))])
     if fel in ("Act de constatare", "Certificat de performanță energetică"):
         return _engineer(t)
-    if fel == "Poliță de asigurare obligatorie":
-        firm = r"([^\n|:;]{4,80}?)\s*[,.]?\s*\b(S\.?\s?A|S\.?\s?R\.?\s?L)\b"
-        m = re.search(rf"(?im)(?:^\W*prin\s*:?|\bprin\s*:)[\s|]*{firm}", t) or re.search(rf"(?i)\bdistribuit[ăa]?\s+de\s+{firm}\s*\.?\s*prin\b", t)
-        return _title(m[1].strip(" .,–-")) + (" S.A." if "A" in m[2].upper() else " S.R.L.") if m else ""
+    if fel == POLITA:                                             # doi intermediari diferiți: alege omul
+        found = [*re.finditer(_BY, t), *re.finditer(rf"(?i)\bdistribuit[ăa]?\s+de\s+{_FIRM}\s*\.?\s*prin\b", t)]
+        return _one([_title(m[1].strip(" .,–-")) + (" S.A." if "A" in m[2].upper() else " S.R.L.") for m in found])
     if fel.startswith("Extras"):
         m = re.search(r"(?i)biroul\s+de\s+cadastru\s+[șs]i\s+publicitate\s+imobiliar[ăa]\s+([^\n]{3,40})", t)
         return "B.C.P.I. " + _title(m[1].strip()) if m else ""
@@ -166,10 +181,13 @@ def fill(lines: list, acts: list, unify: bool = False) -> list:
 
 
 def recognise(pages: list) -> dict:
+    """Din paginile actului, în ordinea lor; None = pagină necitită. Fără prima pagină nu se ghicește felul din celelalte."""
+    first = next((p for p in pages if p is None or p.strip()), "")
+    pages = [p for p in pages if p is not None]
     pages = [re.sub(r"\*{1,3}|</?[a-z][^<>\n]{0,60}>", lambda m: "" if m[0][0] == "*" else "|", _ro(p)) for p in pages if p.strip()]      # fără semnele de formatare puse de model
     if not pages:
         return {"fel": "", "emitent": "", "impozit": []}
-    fel, t = kind(pages[0]), "\n".join(pages)
+    fel, t = "" if first is None else kind(pages[0]), "\n".join(pages)
     return {"fel": fel, "emitent": issuer(fel, t) if fel else "", "impozit": tax_values(fel, t)}
 
 
@@ -197,14 +215,13 @@ def read(path: Path, name: str) -> dict | None:
         pdf.close()
 
 
-def page_text(image: str, prompt: str = "") -> str:
-    """Textul unei pagini scanate, citit cu modelul de pe server."""
+def _picture(image: str, prompt: str) -> tuple:
     from PIL import Image
 
-    from . import doctext
+    from . import doctext, ollama
     model = doctext.ocr_model()
     if not model:
-        raise ValueError("Pe server nu e descărcat modelul care citește scanările. Completează de mână.")
+        raise ollama.OllamaError("Pe server nu e descărcat modelul care citește scanările. Completează de mână.")
     try:
         raw = base64.b64decode(image, validate=True)
         if len(raw) > PAGE_BYTES:
@@ -213,23 +230,28 @@ def page_text(image: str, prompt: str = "") -> str:
             if pic.format != "JPEG" or max(pic.size) > 5000:
                 raise ValueError
             pic.load()
-            return doctext.ocr(pic, model, prompt)
+            return doctext.ocr_page(pic, model, prompt)
     except doctext.NoText:
         raise
     except (ValueError, OSError):
         raise ValueError("Pagina scanată nu poate fi citită.") from None
 
 
-def tried(image: str, prompt: str = "") -> tuple:
-    """(textul, de ce lipsește). O pagină din care modelul nu scoate nimic nu oprește citirea celorlalte."""
+def one_page(image: str, before: list, at: int | None = None, prompt: str = "") -> tuple:
+    """(paginile actului, cu cea citită acum la locul ei; ce se întoarce în pagină). O pagină din care modelul nu scoate nimic nu oprește citirea celorlalte."""
     from . import doctext
+    text, why, full = None, "", True
     try:
-        return page_text(image, prompt), ""
+        text, full = _picture(image, prompt)
     except doctext.NoText as e:
-        return "", str(e)
+        why = str(e)
+    at = len(before) if at is None else at
+    pages = [*before, *[None] * (at - len(before))]
+    pages[at:at + 1] = [text]
+    return pages, {"text": (text or "")[:20000], "necitit": why, "partial": not full}
 
 
-def ocr(image: str, before: list) -> dict:
+def ocr(image: str, before: list, at: int | None = None) -> dict:
     """Încă o pagină scanată; la fiecare pagină se încearcă din nou felul și emitentul."""
-    text, why = tried(image)
-    return {**recognise([*before, text]), "text": text[:20000], "necitit": why}
+    pages, r = one_page(image, before, at)
+    return {**recognise(pages), **r}
