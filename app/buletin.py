@@ -246,10 +246,20 @@ def match(people: list, cards: list) -> tuple:
 _WHAT = {"cnp": "CNP-ul", "serie": "seria", "nrci": "numărul actului", "loc": "localitatea", "strada": "strada", "numar": "numărul străzii", "bloc": "blocul", "scara": "scara", "etaj": "etajul", "ap": "apartamentul"}
 
 
+def name_gap(person: dict, card: dict) -> str:
+    """„alt nume” dacă omul din formular nu poate fi cel de pe buletin; „scris altfel” dacă e doar împărțit altfel sau are un prenume în plus."""
+    if not (card.get("familie") and card.get("prenume") and (person.get("familie") or person.get("prenume"))):
+        return ""
+    a, b = [(_words(str(x.get("familie") or "")), _words(str(x.get("prenume") or ""))) for x in (person, card)]
+    p, c = a[0] | a[1], b[0] | b[1]
+    return "" if a == b else "scris altfel" if p <= c or c <= p else "alt nume"
+
+
 def differences(person: dict, card: dict) -> tuple:
     """(ce nu se potrivește la identitate, ce nu se potrivește la domiciliu); se spune doar câmpul, nu și valoarea."""
     odd = [k for k in _WHAT if card.get(k) and _words(str(person.get(k) or "")) != _words(card[k])]
-    return [_WHAT[k] for k in odd if k in ("cnp", "serie", "nrci")], [_WHAT[k] for k in odd if k not in ("cnp", "serie", "nrci")]
+    who = ["numele"] if name_gap(person, card) == "alt nume" else []
+    return who + [_WHAT[k] for k in odd if k in ("cnp", "serie", "nrci")], [_WHAT[k] for k in odd if k not in ("cnp", "serie", "nrci")]
 
 
 ADDRESS = ("loc", "strada", "numar", "bloc", "scara", "etaj", "ap")
@@ -281,7 +291,7 @@ def fill(people: list, cards: list) -> dict:
             if c.get("familie") and c.get("prenume") and (_words(p.get("familie") or "") != _words(c["familie"]) or _words(p.get("prenume") or "") != _words(c["prenume"])):
                 odd.setdefault(c["nume"], []).append("numele și prenumele")
             for x in differences(p, c):
-                odd.setdefault(c["nume"], []).extend(x)
+                odd.setdefault(c["nume"], []).extend(k for k in x if k != "numele")
         out.append(p)
     used = {c["nume"] for c in sure.values()}
     return {"persoane": out, "libere": [c["nume"] for n, c in enumerate(cards) if c["nume"] not in used and n not in maybe and c.get("stare") != "scanat"],

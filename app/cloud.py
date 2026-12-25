@@ -94,6 +94,8 @@ def _ascii(path: Path, skip: int = 0, cols=(0, 1, 2), limit: int = 0):
     if not good:
         raise CloudError("Fișierul text nu are coloane X Y Z.")
     ncol = len(good[0].split())
+    first = rows(head).split(b"\n", 1)[0].strip()
+    want = limit or (int(first) if first.isdigit() else 0)       # numărul scris în fișier (antetul PLY sau primul rând din PTS)
     total = limit or int((size - skip) / (sum(len(x) + 1 for x in good) / len(good)))
 
     def gen():
@@ -103,6 +105,8 @@ def _ascii(path: Path, skip: int = 0, cols=(0, 1, 2), limit: int = 0):
             while True:
                 b = f.read(48 * 1024 * 1024)
                 if not b and not rest:
+                    if seen < want:
+                        raise _partial(seen, want)
                     return
                 cut = b.rfind(b"\n") + 1 if b else 0
                 part, rest = (rest + b[:cut], b[cut:]) if b else (rest, b"")

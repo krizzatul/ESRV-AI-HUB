@@ -752,8 +752,8 @@ async def _act(request: Request, work):
     files = d.get("fisiere")
     if not isinstance(files, list) or not files:
         _err(ValueError("Încarcă întâi fișierele lucrării."))
-    if len(files) > 2 * actualizare.MAX_ITEMS:
-        _err(ValueError(f"Lucrarea are {len(files)} de fișiere, iar limita este de {2 * actualizare.MAX_ITEMS}."))
+    if len(files) > actualizare.MAX_FILES:
+        _err(ValueError(f"Lucrarea are {len(files)} de fișiere, iar limita este de {actualizare.MAX_FILES}."))
     form = d.get("date") if isinstance(d.get("date"), dict) else {}
     try:
         return await run_in_threadpool(work, files, form)
