@@ -14,7 +14,7 @@ function actPlaces(q) {                                                    // lo
     try { const r = await fetch("/api/actualizare/localitati?q=" + encodeURIComponent(q)), d = await r.json(); if ($("#actLocs")) $("#actLocs").innerHTML = (d.l || []).map((x) => `<option value="${esc(x)}">`).join(""); } catch { /* se poate scrie și de mână */ }
   }, 150);
 }
-const ACT_KIND = { extras: "extras CF", dupa: "extras de după avizare", plan: "plan pentru OCPI", eterra: "plan pentru eTerra", pad: "PAD", cp: "CP", gps: "carnet GPS", ts: "carnet stație totală", puncte: "puncte", atasamente: "atașamentele depuse", padpdf: "PAD.pdf", cereri: "cereri și anexe", act: "act", eroare: "necitit" };
+const ACT_KIND = { extras: "extras CF", dupa: "extras de după avizare", plan: "plan pentru OCPI", eterra: "plan pentru eTerra", pad: "PAD", cp: "CP", gps: "carnet GPS", ts: "carnet stație totală", puncte: "puncte", atasamente: "atașamentele depuse", padpdf: "PAD.pdf", cereri: "cereri și anexe", act: "act", ci: "buletin", eroare: "necitit" };
 const actKept = () => { try { return JSON.parse(localStorage.getItem("hub.actualizare") || "{}"); } catch { return {}; } };
 
 async function actSend(url, file) {
@@ -35,7 +35,7 @@ async function actFolder(l) {                                              // [{
   U.busy++; actFiles();
   try {
     const r = await post("/api/actualizare/alege", { lista: l.map((x) => ({ path: x.path, size: x.file.size, data: actTime(x.file) })) });
-    U.files = []; U.p = null; U.touched.clear(); U.scanErr = "";                           // alt folder înseamnă altă lucrare
+    U.files = []; U.p = null; U.touched.clear(); U.scanErr = ""; U.ciFree = [];                           // alt folder înseamnă altă lucrare
     $("#actForm").innerHTML = $("#actOut").innerHTML = "";
     U.files.push({ tip: "dosar", nume: "folderul lucrării", lista: r.lista });
     const at = new Map(l.map((x) => [x.path.replace(/^\/+/, ""), x.file]));
@@ -56,7 +56,7 @@ async function actRead(list) {
     try {
       if (/\.(zip|rar)$/i.test(f.name)) {
         const d = await actSend("/api/actualizare/arhiva?name=" + encodeURIComponent(f.name), f);
-        U.p = null; U.touched.clear(); U.scanErr = ""; U.files = d.fisiere; $("#actForm").innerHTML = $("#actOut").innerHTML = "";
+        U.p = null; U.touched.clear(); U.scanErr = ""; U.ciFree = []; U.files = d.fisiere; $("#actForm").innerHTML = $("#actOut").innerHTML = "";
       } else actAdd(await actSend("/api/actualizare/fisier?name=" + encodeURIComponent(f.name), f));
     } catch (e) { toast(`${f.name}: ${e.message}`, true); }
     U.busy--; actFiles();
@@ -76,20 +76,25 @@ function actFiles() {
   $("#actFiles").innerHTML = (U.files.length ? `<div class="chips2">${U.files.map((f, i) => f.tip === "dosar" ? "" : `<span class="pill">${esc(ACT_KIND[f.tip === "plan" || f.rol === "dupa" ? f.rol || "plan" : f.tip] || f.tip)}: ${esc(f.nume)} <button data-rm="${i}" title="Scoate" aria-label="Scoate ${esc(f.nume)}">✕</button></span>`).join("")}</div>` : "")
     + (U.busy ? `<p class="muted">Se citesc fișierele… (${U.busy})</p>` : "");
 }
-const actSlim = () => U.files.map((f) => f.tip === "act" ? { ...f, pagini: undefined, texte: undefined } : f);          // paginile scanate nu se mai trimit la propuneri și verificări
+const actSlim = () => U.files.map((f) => f.tip === "act" || f.tip === "ci" ? { ...f, pagini: undefined, texte: undefined } : f);          // paginile scanate nu se mai trimit la propuneri și verificări
 // Actele scanate se citesc pe rând, cu modelul de pe server, cât timp omul completează restul.
 async function actScans() {
   if (U.scan) return;
   U.scan = true;
   try {
     for (;;) {
-      const todo = U.files.filter((f) => f.tip === "act" && f.stare === "scanat"), a = todo[0];
+      const mine = (f) => f.tip === "act" || f.tip === "ci";                 // întâi buletinele, apoi actele
+      const todo = U.files.filter((f) => mine(f) && f.stare === "scanat").sort((x, y) => (y.tip === "ci") - (x.tip === "ci")), a = todo[0];
       if (!a) break;
-      const all = U.files.filter((f) => f.tip === "act").length;
+      const all = U.files.filter(mine).length;
       actScanNote(`Citesc „${a.nume}” (${all - todo.length + 1} din ${all}). Poți completa între timp restul.`);
       a.texte = [];
       try {
-        for (const pagina of a.pagini) {
+        if (a.tip === "ci") for (const pagina of a.pagini) {
+          const { text, gata, ...r } = await post("/api/actualizare/buletin", { pagina, texte: a.texte, persoana: a.persoana });
+          a.texte.push(text); Object.assign(a, r);
+          if (gata) break;
+        } else for (const pagina of a.pagini) {
           const r = await post("/api/actualizare/act", { pagina, texte: a.texte });
           a.texte.push(r.text); a.fel = r.fel; a.emitent = r.emitent; a.impozit = r.impozit;
           if (r.fel && r.emitent) break;
@@ -100,11 +105,44 @@ async function actScans() {
         U.scanErr = e.message; break;
       }
       a.pagini = a.texte = undefined;
-      await actFill();
+      await (a.tip === "ci" ? actFillPers() : actFill());
     }
   } finally { U.scan = false; actScanNote(); }
 }
-function actScanNote(t) { U.scanNote = t || ""; const e = $("#actScan"); if (e) e.innerHTML = actScanHtml(); }
+function actScanNote(t) {
+  U.scanNote = t || "";
+  if ($("#actScan")) $("#actScan").innerHTML = actScanHtml();
+  if ($("#ciScan")) $("#ciScan").innerHTML = actCiHtml();
+}
+const ACT_CI = { familie: "numele", prenume: "prenumele", cnp: "CNP-ul", serie: "seria", nrci: "numărul actului", loc: "localitatea", strada: "strada" };
+function actCiHtml() {                                                     // ce s-a citit din buletine și ce a rămas de completat
+  const l = U.files.filter((f) => f.tip === "ci");
+  if (!l.length) return `<p class="muted">Pune copiile în folderul Documente, cu numele „CI Nume Proprietar.pdf”, iar datele se completează singure.</p>`;
+  const row = (f) => {
+    if (f.stare === "scanat") return "se citește…";
+    const lack = Object.entries(ACT_CI).filter(([k]) => !f[k]).map(([, t]) => t);
+    return [f.stare === "necitit" ? "nu a putut fi citit" : lack.length ? `de completat: ${lack.join(", ")}` : "citit; compară cu buletinul", ...(f.semne || [])].join("; ");
+  };
+  return (U.scanNote ? `<p class="muted">${esc(U.scanNote)}</p>` : U.scanErr ? `<div class="notice warnl">${esc(U.scanErr)}</div>` : "")
+    + `<ul class="muted">${l.map((f) => `<li>${esc(f.nume)}: ${esc(row(f))}${(U.ciFree || []).includes(f.nume) ? ` – nu se potrivește cu niciun proprietar de mai jos <button data-addci="${esc(f.nume)}">Adaugă persoana</button>` : ""}</li>`).join("")}</ul>`;
+}
+async function actFillPers() {                                             // doar câmpurile goale; ce a scris omul rămâne
+  if (!$("#actPers")) return;
+  const was = actData().persoane;
+  try {
+    const r = await post("/api/actualizare/persoane", { persoane: was, buletine: actSlim().filter((f) => f.tip === "ci") });
+    U.ciFree = r.libere;
+    r.persoane.forEach((o, i) => {
+      const box = document.querySelector(`#actPers [data-p="${i}"]`);
+      if (box) box.querySelectorAll("[data-pk]").forEach((e) => {
+        const k = e.dataset.pk;
+        if (e.type === "checkbox" || e === document.activeElement || !o[k] || e.value.trim() !== String(was[i]?.[k] ?? "")) return;      // între timp omul a scris acolo
+        e.value = o[k];
+      });
+    });
+    actScanNote(U.scanNote); actCheck();
+  } catch { /* datele se pot trece de mână */ }
+}
 function actScanHtml() {
   if (U.scanNote) return `<p class="muted">${esc(U.scanNote)}</p>`;
   const bad = U.files.filter((f) => f.tip === "act" && f.stare !== "scanat" && !(f.fel && f.emitent));
@@ -125,7 +163,7 @@ async function actFill() {                                                 // co
   } catch { /* rândurile se pot completa de mână */ }
 }
 async function actPropose() {
-  if (!U.files.some((f) => f.tip !== "dosar" && f.tip !== "eroare")) { U.p = null; U.touched.clear(); U.scanErr = ""; $("#actForm").innerHTML = $("#actOut").innerHTML = ""; return; }
+  if (!U.files.some((f) => f.tip !== "dosar" && f.tip !== "eroare")) { U.p = null; U.touched.clear(); U.scanErr = ""; U.ciFree = []; $("#actForm").innerHTML = $("#actOut").innerHTML = ""; return; }
   const old = U.p ? actData() : null;
   let p;
   try { p = await post("/api/actualizare/propune", { fisiere: actSlim() }); } catch (e) { return toast(e.message, true); }
@@ -139,6 +177,7 @@ async function actPropose() {
   if (old && U.touched.has("p:")) p.persoane = old.persoane;
   U.p = p; actForm();
   if (U.p.contururi.some((c) => c.rol === "teren")) actCheck();
+  if (U.files.some((f) => f.tip === "ci" && f.stare !== "scanat")) await actFillPers();
   actScans();
 }
 const actIn = (k, label, ph = "") => `<div class="form-row"><label for="a_${k}">${label}</label><input id="a_${k}" data-a="${k}" value="${esc(String(U.p[k] ?? ""))}" placeholder="${esc(ph)}"></div>`;
@@ -187,7 +226,7 @@ function actForm() {
       <div class="form-row"><label for="a_cat">Categoria de folosință</label><select id="a_cat" data-a="cat"><option value="">alege…</option>${Object.entries(ACT_CAT).map(([k, t]) => `<option value="${k}" ${p.cat === k ? "selected" : ""}>${k} – ${t}</option>`).join("")}</select></div></div>
     ${actIn("mentiuni_teren", "Mențiunile parcelei, ca în PAD", "Imprejmuit pe toate laturile cu gard din plasa metalica.")}
     ${actBox("intravilan", "Terenul este în intravilan")}
-    <datalist id="actLocs"></datalist><div id="actPers">${(p.persoane || []).map(actPers).join("")}</div>
+    <datalist id="actLocs"></datalist><h4>Proprietarii</h4><div id="ciScan" aria-live="polite">${actCiHtml()}</div><div id="actPers">${(p.persoane || []).map(actPers).join("")}</div>
     <p><button id="actAddP">Adaugă o persoană</button></p></div>
     <h3>Măsurătorile</h3>
     <div class="agrid">${has("gps") ? actIn("job_gps", "Lucrarea din GPS") + actIn("data_gps", "Data măsurătorilor GPS") : ""}${has("ts") ? actIn("job_ts", "Lucrarea din stația totală") + actIn("data_ts", "Data măsurătorilor cu stația totală") : ""}</div>
@@ -284,6 +323,12 @@ $("#actFiles").addEventListener("click", (e) => { const i = e.target.dataset.rm;
 $("#actForm").addEventListener("click", (e) => {
   if (e.target.id === "actGo") { actKeep(actData()); return actCheck(true); }
   if (e.target.id === "actZip") return actZip();
+  if (e.target.dataset.addci !== undefined) {
+    const d = actData(), f = U.files.find((x) => x.tip === "ci" && x.nume === e.target.dataset.addci);
+    if (!f) return;
+    d.persoane.push({ ...Object.fromEntries(ACT_PERS.map(([k]) => [k, f[k] || ""])), tip_strada: f.tip_strada || "STR", fizica: true, nume: `${f.familie || f.persoana} ${f.prenume || ""}`.trim().toUpperCase() });
+    U.ciFree = U.ciFree.filter((n) => n !== f.nume); U.touched.add("p:"); return actRedraw(d);
+  }
   if (e.target.id === "actAddP" || e.target.dataset.delp !== undefined) {
     const d = actData();
     if (e.target.id === "actAddP") d.persoane.push({ fizica: true, nume: "" }); else d.persoane.splice(+e.target.dataset.delp, 1);

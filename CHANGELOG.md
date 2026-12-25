@@ -1,5 +1,12 @@
 # Noutăți eSurvey AI Hub
 
+## 0.16.0 — datele proprietarilor, citite din buletine
+- În Actualizare, Hub-ul citește copiile de buletin din folderul **Documente**, numite `CI Nume Proprietar.pdf`, și completează numele, prenumele, CNP-ul, seria, numărul și domiciliul. Merge și cu PDF-ul făcut de RO CEI Reader.
+- CNP-ul, seria și numărul se verifică cu cifrele de control din rândurile de jos ale buletinului. Ce nu iese limpede rămâne gol.
+- Buletinul se leagă de proprietarul din extras după nume. Dacă nu se potrivește cu niciunul, îl poți adăuga cu un buton.
+- Verificarea semnalează când datele din formular sau din CP nu sunt cele din buletin. Pagina arată și dacă buletinul a expirat.
+- Citirea se face pe server, cu modelul local. Imaginile și datele nu se păstrează.
+
 ## 0.15.0 — actele din Dosar se citesc singure
 - În Actualizare, Hub-ul deschide pe rând actele din Dosar (`număr-ZZLLAAAA.pdf`) și completează **felul actului și emitentul** în „Situația juridică”, deci și în memoriu și în CP.
 - Actele scanate se citesc cu modelul de imagini de pe server, cât timp completezi restul formularului. Pagina arată la ce act s-a ajuns.

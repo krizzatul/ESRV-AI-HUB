@@ -135,8 +135,8 @@ def ocr_model() -> str:
     return name if name and "vision" in ollama.caps(name) else ""
 
 
-def ocr(img, model: str) -> str:
-    prompt = "Text Recognition:" if "glm-ocr" in model.lower() else OCR_PROMPT
+def ocr(img, model: str, prompt: str = "") -> str:
+    prompt = "Text Recognition:" if "glm-ocr" in model.lower() else prompt or OCR_PROMPT
     d = ollama.api("/api/chat", {"model": model, "stream": False, "keep_alive": CONFIG.get("keep_alive", "30m"),
                                  "options": {"temperature": 0, "num_ctx": 8192, "num_predict": 6000},
                                  "messages": [{"role": "user", "content": prompt, "images": [base64.b64encode(_jpeg(img)).decode()]}]},

@@ -167,7 +167,7 @@ def cpxml(d: dict) -> bytes:
     people, blds, s = d["persoane"], d["constructii"], street(d["adresa"])
     n = len(people)
     for i, p in enumerate(people, 1):
-        address(i, p["sirsup"], p["siruta"], "true", p["tip_strada"] or ("STR" if p["strada"] else ""), p["strada"], p["numar"], p["bloc"], p["scara"], p["etaj"], p["ap"])
+        address(i, p["sirsup"], p["siruta"], "true", (p["tip_strada"] or "STR") if p["strada"] else "", p["strada"], p["numar"], p["bloc"], p["scara"], p["etaj"], p["ap"])
     for i in range(n + 1, n + 2 + len(blds)):                      # terenul, apoi fiecare construcție, cu aceeași adresă
         address(i, d["sirsup"], d["siruta"], yes, s["tip"] if s["nume"] else "", s["nume"], s["nr"])
     for i, b in enumerate(blds, 1):
