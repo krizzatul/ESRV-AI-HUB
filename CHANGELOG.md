@@ -1,5 +1,12 @@
 # Noutăți eSurvey AI Hub
 
+## 0.15.0 — actele din Dosar se citesc singure
+- În Actualizare, Hub-ul deschide pe rând actele din Dosar (`număr-ZZLLAAAA.pdf`) și completează **felul actului și emitentul** în „Situația juridică”, deci și în memoriu și în CP.
+- Actele scanate se citesc cu modelul de imagini de pe server, cât timp completezi restul formularului. Pagina arată la ce act s-a ajuns.
+- Se completează doar ce scrie limpede. Când felul sau emitentul nu reies, câmpul rămâne gol și îl treci de mână. Ce ai completat deja nu se schimbă.
+- Valoarea de impozitare se propune din certificatul fiscal, când lucrarea are o singură construcție cu acte.
+- Actele și textul lor nu se păstrează pe server.
+
 ## 0.14.0 — CP-ul și DXF-urile făcute de Hub
 - În Actualizare, Hub-ul face **DXF-ul pentru OCPI** și **DXF-ul pentru eTerra** direct din `PAD.dwg`. DXF-ul pentru OCPI ia punctele măsurate și textele planului, fără cartuș, tabele, cote, hașuri și caroiaj. Are nevoie de ODA File Converter pe server.
 - Hub-ul face și **CP-ul (.cpxml)**, în formatul programului Generare CP 2.78. Terenul și construcțiile vin din plan, destinațiile și mențiunile din PAD, iar numerele și datele actelor din numele fișierelor din Dosar.

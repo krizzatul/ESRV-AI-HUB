@@ -14,7 +14,7 @@ function actPlaces(q) {                                                    // lo
     try { const r = await fetch("/api/actualizare/localitati?q=" + encodeURIComponent(q)), d = await r.json(); if ($("#actLocs")) $("#actLocs").innerHTML = (d.l || []).map((x) => `<option value="${esc(x)}">`).join(""); } catch { /* se poate scrie și de mână */ }
   }, 150);
 }
-const ACT_KIND = { extras: "extras CF", dupa: "extras de după avizare", plan: "plan pentru OCPI", eterra: "plan pentru eTerra", pad: "PAD", cp: "CP", gps: "carnet GPS", ts: "carnet stație totală", puncte: "puncte", atasamente: "atașamentele depuse", padpdf: "PAD.pdf", cereri: "cereri și anexe", eroare: "necitit" };
+const ACT_KIND = { extras: "extras CF", dupa: "extras de după avizare", plan: "plan pentru OCPI", eterra: "plan pentru eTerra", pad: "PAD", cp: "CP", gps: "carnet GPS", ts: "carnet stație totală", puncte: "puncte", atasamente: "atașamentele depuse", padpdf: "PAD.pdf", cereri: "cereri și anexe", act: "act", eroare: "necitit" };
 const actKept = () => { try { return JSON.parse(localStorage.getItem("hub.actualizare") || "{}"); } catch { return {}; } };
 
 async function actSend(url, file) {
@@ -35,7 +35,7 @@ async function actFolder(l) {                                              // [{
   U.busy++; actFiles();
   try {
     const r = await post("/api/actualizare/alege", { lista: l.map((x) => ({ path: x.path, size: x.file.size, data: actTime(x.file) })) });
-    U.files = []; U.p = null; U.touched.clear();                           // alt folder înseamnă altă lucrare
+    U.files = []; U.p = null; U.touched.clear(); U.scanErr = "";                           // alt folder înseamnă altă lucrare
     $("#actForm").innerHTML = $("#actOut").innerHTML = "";
     U.files.push({ tip: "dosar", nume: "folderul lucrării", lista: r.lista });
     const at = new Map(l.map((x) => [x.path.replace(/^\/+/, ""), x.file]));
@@ -56,7 +56,7 @@ async function actRead(list) {
     try {
       if (/\.(zip|rar)$/i.test(f.name)) {
         const d = await actSend("/api/actualizare/arhiva?name=" + encodeURIComponent(f.name), f);
-        U.p = null; U.touched.clear(); U.files = d.fisiere; $("#actForm").innerHTML = $("#actOut").innerHTML = "";
+        U.p = null; U.touched.clear(); U.scanErr = ""; U.files = d.fisiere; $("#actForm").innerHTML = $("#actOut").innerHTML = "";
       } else actAdd(await actSend("/api/actualizare/fisier?name=" + encodeURIComponent(f.name), f));
     } catch (e) { toast(`${f.name}: ${e.message}`, true); }
     U.busy--; actFiles();
@@ -76,11 +76,59 @@ function actFiles() {
   $("#actFiles").innerHTML = (U.files.length ? `<div class="chips2">${U.files.map((f, i) => f.tip === "dosar" ? "" : `<span class="pill">${esc(ACT_KIND[f.tip === "plan" || f.rol === "dupa" ? f.rol || "plan" : f.tip] || f.tip)}: ${esc(f.nume)} <button data-rm="${i}" title="Scoate" aria-label="Scoate ${esc(f.nume)}">✕</button></span>`).join("")}</div>` : "")
     + (U.busy ? `<p class="muted">Se citesc fișierele… (${U.busy})</p>` : "");
 }
+const actSlim = () => U.files.map((f) => f.tip === "act" ? { ...f, pagini: undefined, texte: undefined } : f);          // paginile scanate nu se mai trimit la propuneri și verificări
+// Actele scanate se citesc pe rând, cu modelul de pe server, cât timp omul completează restul.
+async function actScans() {
+  if (U.scan) return;
+  U.scan = true;
+  try {
+    for (;;) {
+      const todo = U.files.filter((f) => f.tip === "act" && f.stare === "scanat"), a = todo[0];
+      if (!a) break;
+      const all = U.files.filter((f) => f.tip === "act").length;
+      actScanNote(`Citesc „${a.nume}” (${all - todo.length + 1} din ${all}). Poți completa între timp restul.`);
+      a.texte = [];
+      try {
+        for (const pagina of a.pagini) {
+          const r = await post("/api/actualizare/act", { pagina, texte: a.texte });
+          a.texte.push(r.text); a.fel = r.fel; a.emitent = r.emitent; a.impozit = r.impozit;
+          if (r.fel && r.emitent) break;
+        }
+        a.stare = "citit";
+      } catch (e) {
+        for (const f of todo) { f.stare = "necitit"; f.pagini = f.texte = undefined; }
+        U.scanErr = e.message; break;
+      }
+      a.pagini = a.texte = undefined;
+      await actFill();
+    }
+  } finally { U.scan = false; actScanNote(); }
+}
+function actScanNote(t) { U.scanNote = t || ""; const e = $("#actScan"); if (e) e.innerHTML = actScanHtml(); }
+function actScanHtml() {
+  if (U.scanNote) return `<p class="muted">${esc(U.scanNote)}</p>`;
+  const bad = U.files.filter((f) => f.tip === "act" && f.stare !== "scanat" && !(f.fel && f.emitent));
+  return (U.scanErr ? `<div class="notice warnl">${esc(U.scanErr)}</div>` : "") + (bad.length ? `<p class="muted">La ${bad.length === 1 ? "actul" : "actele"} ${esc(bad.map((f) => f.nr).join(", "))} nu a reieșit limpede ${bad.every((f) => f.fel) ? "emitentul" : "felul sau emitentul"}. Completează mai jos.</p>` : "");
+}
+async function actFill() {                                                 // completează doar rândurile rămase „Act nr. …” sau fără emitent
+  const box = $("#a_acte");
+  if (!box) return;
+  const was = box.value;
+  try {
+    const r = await post("/api/actualizare/acte", { randuri: was.split("\n"), acte: actSlim().filter((f) => f.tip === "act") });
+    if (!box.isConnected || box.value !== was || document.activeElement === box || $("#actKinds").contains(document.activeElement)) { U.fillLater = true; return; }
+    U.fillLater = false;
+    box.value = r.randuri.join("\n"); actKinds();
+    const tax = document.querySelectorAll("#actB [data-k=impozit]"), legal = [...document.querySelectorAll("#actB tr[data-b]")].filter((x) => x.querySelector("[data-k=acte]").checked);
+    if (r.impozit && tax.length && legal.length === 1) { const i = legal[0].querySelector("[data-k=impozit]"); if (!i.value) i.value = r.impozit; }
+    actCheck();
+  } catch { /* rândurile se pot completa de mână */ }
+}
 async function actPropose() {
-  if (!U.files.some((f) => f.tip !== "dosar" && f.tip !== "eroare")) { U.p = null; U.touched.clear(); $("#actForm").innerHTML = $("#actOut").innerHTML = ""; return; }
+  if (!U.files.some((f) => f.tip !== "dosar" && f.tip !== "eroare")) { U.p = null; U.touched.clear(); U.scanErr = ""; $("#actForm").innerHTML = $("#actOut").innerHTML = ""; return; }
   const old = U.p ? actData() : null;
   let p;
-  try { p = await post("/api/actualizare/propune", { fisiere: U.files }); } catch (e) { return toast(e.message, true); }
+  try { p = await post("/api/actualizare/propune", { fisiere: actSlim() }); } catch (e) { return toast(e.message, true); }
   const kept = actKept();
   for (const k of ACT_KEEP) if (kept[k]) p[k] = kept[k];
   if (old) {                                                               // ce a scris omul rămâne; ce era doar propus se reface
@@ -91,6 +139,7 @@ async function actPropose() {
   if (old && U.touched.has("p:")) p.persoane = old.persoane;
   U.p = p; actForm();
   if (U.p.contururi.some((c) => c.rol === "teren")) actCheck();
+  actScans();
 }
 const actIn = (k, label, ph = "") => `<div class="form-row"><label for="a_${k}">${label}</label><input id="a_${k}" data-a="${k}" value="${esc(String(U.p[k] ?? ""))}" placeholder="${esc(ph)}"></div>`;
 const actArea = (k, label, rows, ph = "") => `<div class="form-row"><label for="a_${k}">${label}</label><textarea id="a_${k}" data-a="${k}" rows="${rows}" placeholder="${esc(ph)}">${esc(String(U.p[k] ?? ""))}</textarea></div>`;
@@ -126,6 +175,7 @@ function actForm() {
     <h3>Actele și scopul</h3>
     ${actIn("tip", "Tipul lucrării")}
     ${actArea("acte", "Situația juridică, câte un act pe rând", Math.max(3, Math.min(10, (p.acte || "").split("\n").length)), "Declarație notarială nr. … din … – B.I.N. …")}
+    <div id="actScan" aria-live="polite">${actScanHtml()}</div>
     <div id="actKinds"></div>
     ${actArea("scop", "Scopul lucrării, dacă vrei alt text decât cel propus mai jos (începe cu „cu radierea…”)", 2)}
     <h3>CP-ul și DXF-urile</h3>
@@ -164,10 +214,10 @@ function actForm() {
   actKinds();
 }
 // CP-ul nu spune ce fel de act e fiecare: pentru rândurile „Act nr. …” se alege din listă
-const ACT_DOCS = ["Autorizație de construire", "Certificat de atestare a edificării construcției", "Proces verbal de recepție la terminarea lucrărilor", "Certificat de performanță energetică", "Adeverință cu nomenclator stradal", "Certificat de atestare fiscală", "Act de constatare", "Poliță de asigurare obligatorie", "Certificat de urbanism", "Declarație notarială", "Contract de vânzare", "Hotărâre judecătorească", "Certificat de grefă", "Certificat de moștenitor", "Titlu de proprietate"];
+const ACT_DOCS = ["Autorizație de construire", "Certificat de atestare a edificării construcției", "Proces verbal de recepție la terminarea lucrărilor", "Certificat de performanță energetică", "Certificat de nomenclatură stradală", "Adeverință cu nomenclator stradal", "Certificat de atestare fiscală", "Act de constatare", "Poliță de asigurare obligatorie", "Certificat de urbanism", "Declarație notarială", "Contract de vânzare", "Hotărâre judecătorească", "Certificat de grefă", "Certificat de moștenitor", "Titlu de proprietate"];
 function actKinds() {
   const l = $("#a_acte").value.split("\n").map((t, i) => [t.trim(), i, /^Act( notarial)? nr/.test(t), !/\bdin\s+[\d./-]+\s*[–-]\s*\S/.test(t)]).filter(([t, , a, b]) => t && (a || b));
-  $("#actKinds").innerHTML = l.length ? `<p class="muted">Completează felul și emitentul actelor de mai jos; din numele fișierelor și din CP nu reies toate.</p>${l.map(([t, i, kind, who]) => `<div class="form-row two"><label for="${kind ? "k" : "e"}_${i}">${esc(t)}</label><span>${kind ? `<select id="k_${i}" data-line="${i}"><option value="">alege felul…</option>${ACT_DOCS.map((x) => `<option>${x}</option>`).join("")}</select>` : ""}${who ? `<input id="e_${i}" data-who="${i}" placeholder="emitentul: Primăria…, B.I.N. …" aria-label="Emitentul pentru ${esc(t)}">` : ""}</span></div>`).join("")}` : "";
+  $("#actKinds").innerHTML = l.length ? `<p class="muted">Completează ce lipsește la actele de mai jos:</p>${l.map(([t, i, kind, who]) => `<div class="form-row two"><label for="${kind ? "k" : "e"}_${i}">${esc(t)}</label><span>${kind ? `<select id="k_${i}" data-line="${i}"><option value="">alege felul…</option>${ACT_DOCS.map((x) => `<option>${x}</option>`).join("")}</select>` : ""}${who ? `<input id="e_${i}" data-who="${i}" placeholder="emitentul: Primăria…, B.I.N. …" aria-label="Emitentul pentru ${esc(t)}">` : ""}</span></div>`).join("")}` : "";
 }
 function actData() {
   const d = { vecini: {}, vechi: U.p.vechi.map((o) => ({ ...o })), constructii: [], teren: $("#a_teren")?.value ?? "", op: [], decl: [] };
@@ -195,7 +245,7 @@ async function actCheck(scroll) {
   const d = actData(), go = $("#actGo");
   if (go) go.disabled = true;
   try {
-    const r = await post("/api/actualizare/verifica", { fisiere: U.files, date: d });
+    const r = await post("/api/actualizare/verifica", { fisiere: actSlim(), date: d });
     $("#actOut").innerHTML = `<h3>Verificarea</h3>${Object.entries(ACT_LVL).map(([k, [cls, name]]) => { const l = r.rezultate.filter((x) => x.nivel === k); return l.length ? `<div class="notice ${cls}"><b>${name} (${l.length})</b><ul>${l.map((x) => `<li><b>${esc(x.titlu)}:</b> ${esc(x.text)}</li>`).join("")}</ul></div>` : ""; }).join("")}
       <div class="notice"><b>Scopul propus în memoriu</b><br>${r.scop ? "Actualizarea documentației cadastrale și a cărții funciare " + esc(r.scop) + "." : "Alege ce se întâmplă cu construcțiile."}<br><br><b>De bifat în cerere</b><ul>${r.bife.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></div>`;
     if (scroll) $("#actOut").scrollIntoView({ behavior: "smooth", block: "start" });
@@ -210,7 +260,7 @@ async function actZip() {
   const d = actData(), b = $("#actZip");
   actKeep(d); b.disabled = true;
   try {
-    const r = await fetch("/api/actualizare/zip", { method: "POST", headers: { "Content-Type": "application/json", "x-hub-request": "1" }, body: JSON.stringify({ fisiere: U.files, date: d }) });
+    const r = await fetch("/api/actualizare/zip", { method: "POST", headers: { "Content-Type": "application/json", "x-hub-request": "1" }, body: JSON.stringify({ fisiere: actSlim(), date: d }) });
     if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || "Piesele nu au putut fi făcute.");
     saveBlob(await r.blob(), `Actualizare IE ${d.ie || "imobil"}.zip`.replace(/[\\/:*?"<>|]/g, " "));
     actCheck();
@@ -252,6 +302,7 @@ $("#actForm").addEventListener("click", (e) => {
   U.touched.add("b:");
   actRedraw(d);
 });
+$("#actForm").addEventListener("focusout", () => { if (U.fillLater) setTimeout(() => { if (U.fillLater) { U.fillLater = false; actFill(); } }, 300); });
 $("#actForm").addEventListener("input", (e) => {
   const x = e.target.dataset;
   if (x.a) U.touched.add("a:" + x.a); else if (x.g) U.touched.add("g:" + x.g); else if (x.v) U.touched.add("v:" + x.v); else if (x.k) U.touched.add("b:"); else if (x.pk) U.touched.add("p:");

@@ -1,0 +1,217 @@
+"""Felul și emitentul actelor din Dosar, citite din textul lor.
+
+Se completează doar ce scrie limpede în act. Când sunt mai multe variante sau niciuna, câmpul rămâne gol și îl trece omul.
+"""
+import base64
+import io
+import re
+import unicodedata
+from functools import lru_cache
+from pathlib import Path
+
+from . import localitati
+
+NAME = re.compile(r"(\d+)-(\d\d)(\d\d)(\d{4})\.pdf", re.I)       # „număr-ZZLLAAAA.pdf”
+PAGES, PAGE_BYTES = 3, 4 * 1024 ** 2
+_S = r"[\s\W_]+"
+# titlul actului, căutat la început de rând, fără diacritice; câștigă primul din pagină
+FEL = (
+    ("Extras de carte funciară pentru informare", rf"extras{_S}de{_S}carte{_S}funciara"),
+    ("Certificat de atestare a edificării construcției", rf"certificat{_S}(?:de{_S}atestare{_S}a{_S}edificarii|de{_S}atestare{_S}a{_S}extinderii|privind{_S}edificarea)"),
+    ("Certificat de atestare fiscală", rf"certificat{_S}de{_S}atestare{_S}fiscala"),
+    ("Certificat de performanță energetică", rf"certificat(?:ul)?{_S}de{_S}performanta{_S}energetica"),
+    ("Certificat de nomenclatură stradală", rf"certificat{_S}(?:de{_S}nomenclat(?:ura|or){_S}stradal|privind{_S}nomenclat)"),
+    ("Adeverință cu nomenclator stradal", rf"adeverinta{_S}(?:\w+{_S}){{0,3}}nomenclat"),
+    ("Certificat de urbanism", rf"certificat{_S}de{_S}urbanism"),
+    ("Certificat de moștenitor", rf"certificat{_S}de{_S}mostenitor"),
+    ("Certificat de grefă", rf"certificat{_S}de{_S}grefa"),
+    ("Proces verbal de recepție la terminarea lucrărilor", rf"proces{_S}verbal{_S}de{_S}receptie(?:{_S}la{_S}terminarea?)?"),
+    ("Autorizație de construire", rf"autorizatie{_S}de{_S}construire"),
+    ("Autorizație de desființare", rf"autorizatie{_S}de{_S}desfiintare"),
+    ("Act de constatare", rf"act{_S}de{_S}constatare"),
+    ("Poliță de asigurare obligatorie", rf"(?:polita{_S}de{_S}asigurare{_S}obligatorie|asigurarea{_S}obligatorie{_S}a{_S}locuintei)"),
+    ("Contract de vânzare", rf"contract{_S}de{_S}vanzare"),
+    ("Contract de donație", rf"contract{_S}de{_S}donatie"),
+    ("Act de partaj", rf"(?:act|contract){_S}de{_S}partaj"),
+    ("Titlu de proprietate", rf"titlu{_S}de{_S}proprietate"),
+    ("Hotărâre judecătorească", rf"(?:sentinta{_S}civila|decizi[ea]{_S}civila|hotarare{_S}judecatoreasca)"),
+    ("Declarație notarială", r"declaratie\b"),
+)
+PRIMARIE = {"Certificat de atestare a edificării construcției", "Certificat de atestare fiscală", "Certificat de nomenclatură stradală", "Adeverință cu nomenclator stradal", "Certificat de urbanism",
+            "Proces verbal de recepție la terminarea lucrărilor", "Autorizație de construire", "Autorizație de desființare"}
+NOTAR = {"Certificat de moștenitor", "Contract de vânzare", "Contract de donație", "Act de partaj", "Declarație notarială"}
+INSTANTA = {"Hotărâre judecătorească", "Certificat de grefă"}
+_W = r"[A-ZĂÂÎȘȚ][A-Za-zĂÂÎȘȚăâîșț]+"                            # cuvânt cu literă mare
+
+
+def _ro(s: str) -> str:
+    return unicodedata.normalize("NFC", str(s)).translate(str.maketrans("şţŞŢ", "șțȘȚ"))
+
+
+def _flat(s: str) -> str:
+    """Fără diacritice și cu litere mici, dar cu aceeași lungime, ca pozițiile să rămână valabile."""
+    return "".join((unicodedata.normalize("NFD", c)[0].lower() or c)[:1] for c in s)
+
+
+def _title(s: str) -> str:
+    return " ".join(w.lower() if w.lower() in ("de", "din", "și", "a", "al", "la") and i else w[:1].upper() + w[1:].lower() for i, w in enumerate(s.split()))
+
+
+def kind(first: str) -> str:
+    t, best = _flat(first), None
+    if re.search(FEL[0][1], t[:800]):
+        return FEL[0][0]
+    for name, rx in FEL:
+        m = re.search(rf"(?m)^[^\w\n]*{rx}", t)
+        if m and (best is None or m.start() < best[0]):
+            best = (m.start(), name)
+    if best and best[1] == "Declarație notarială" and not re.search(r"notar", t):
+        return ""
+    return best[1] if best else ""
+
+
+@lru_cache(maxsize=1)
+def _units() -> set:
+    return {_flat(x[1]).replace("-", " ") for x in localitati._all()}
+
+
+def _one(found: list) -> str:
+    """Varianta găsită, dacă e una singură; dintre scrierile aceluiași nume, cea cu diacritice."""
+    by: dict = {}
+    for f in found:
+        by.setdefault(re.sub(r"[^a-z0-9]+", " ", _flat(f)).strip(), []).append(f)
+    return max(next(iter(by.values())), key=lambda f: sum(ord(c) > 127 for c in f)) if len(by) == 1 else ""
+
+
+def _town(t: str) -> str:
+    def found(s):
+        out = []
+        for m in re.finditer(r"(?i)\bprim[ăa]ri(?:a|ei|e)\b[ \t]+(?:(?:comunei|comuna|orașului|orasului|municipiului|loc\.?|localității|localitatii)[ \t]+)?([^\n,;:()]{3,60})", s):
+            words = re.findall(r"[^\W\d_]+", m[1])[:4]
+            if n := next((n for n in range(len(words), 0, -1) if _flat(" ".join(words[:n])) in _units()), 0):
+                out.append(_title(" ".join(words[:n])))
+        return out
+    head = "\n".join(t.splitlines()[:15])
+    return _one(found(head)) or _one(found(t))
+
+
+def _notary(t: str) -> str:
+    rx = rf"(?i:birou(?:l|lui)?\s+individual\s+notarial|b\.\s?i\.\s?n\.)[ \t:„\"]*({_W}(?:[ \t]*-?[ \t]*{_W}){{1,4}})"
+    every = [_title(re.sub(r"\s*-\s*", " ", m[1])) for m in re.finditer(rx, t)]
+    own = [_title(re.sub(r"\s*-\s*", " ", m[1])) for m in re.finditer(r"(?m)^[^\w\n]*" + rx, t)]
+    who = _one(own) or _one(every)
+    if who:
+        return "B.I.N. " + who
+    rx = rf"(?i:societate(?:a|ii|ății)?\s+profesional[ăa]\s+notarial[ăa]|s\.\s?p\.\s?n\.)[ \t:„\"]*({_W}(?:[ \t]*-?[ \t]*{_W}){{0,4}})"
+    who = _one([_title(m[1]) for m in re.finditer(rx, t)])
+    return "S.P.N. " + who if who else ""
+
+
+def _engineer(t: str) -> str:
+    """„Ing. Nume Prenume”, din semnătură."""
+    return _one([m[1] + " " + _title(" ".join(re.findall(_W, m[2]))) for m in re.finditer(rf"\b((?:Dr\.\s?)?(?:Ing|Arh)\.)[ \t]*({_W}(?:[ \t|_\-.]+{_W}){{1,3}})", t)])
+
+
+def issuer(fel: str, t: str) -> str:
+    flat = _flat(t)
+    if fel in PRIMARIE:
+        if fel == "Certificat de atestare fiscală" and re.search(r"(serviciul|directia)[^\n]{0,40}(impozite|taxe|fiscal)", flat):
+            return ""                                             # emis de serviciul de taxe al orașului, cu numele lui
+        if m := re.search(rf"(?m)^\W*(?i:consiliul\s+jude[țt]ean)\s+({_W}(?:[ -]{_W})?)", "\n".join(t.splitlines()[:15])):
+            return "Consiliul Județean " + _title(m[1])
+        return f"Primăria Loc. {x}" if (x := _town(t)) else ""
+    if fel in NOTAR:
+        return _notary(t)
+    if fel in INSTANTA:
+        return _one([_title(m[0]) for m in re.finditer(rf"\b(?i:judec[ăa]toria|tribunalul|curtea\s+de\s+apel)[ \t]+{_W}", "\n".join(t.splitlines()[:20]))])
+    if fel in ("Act de constatare", "Certificat de performanță energetică"):
+        return _engineer(t)
+    if fel == "Poliță de asigurare obligatorie":
+        m = re.search(r"(?im)^\W*prin\s*:?\s*([^\n]{4,80}?)\s*[,.]?\s*\b(S\.?\s?A|S\.?\s?R\.?\s?L)\b", t)
+        return _title(m[1].strip(" .,–-")) + (" S.A." if "A" in m[2].upper() else " S.R.L.") if m else ""
+    if fel.startswith("Extras"):
+        m = re.search(r"(?i)biroul\s+de\s+cadastru\s+[șs]i\s+publicitate\s+imobiliar[ăa]\s+([^\n]{3,40})", t)
+        return "B.C.P.I. " + _title(m[1].strip()) if m else ""
+    return ""
+
+
+def tax_values(fel: str, t: str) -> list:
+    """Valorile de impunere ale clădirilor din certificatul fiscal."""
+    if fel != "Certificat de atestare fiscală":
+        return []
+    return list(dict.fromkeys(re.findall(r"valoare impunere cladire\s*:?\s*(\d[\d.,]*\d)", _flat(t))))[:20]
+
+
+def fill(lines: list, acts: list) -> list:
+    """Trece felul și emitentul în rândurile „Act nr. X din Y”. Ce e completat deja nu se schimbă."""
+    good: dict = {}
+    for a in acts:                                                # „Rasnov” dintr-un act, „Râșnov” din altul: rămâne scrierea cu diacritice
+        if e := a.get("emitent"):
+            k = _flat(e)
+            good[k] = max(good.get(k, e), e, key=lambda x: sum(ord(c) > 127 for c in x))
+    by, out = {(a["nr"].lstrip("0"), a["data"]): a for a in acts}, []
+    for x in lines:
+        m = re.fullmatch(r"(.*?) nr\. (\S+) din ([\d.]+)(?: – (.+))?", x)
+        a = by.get((m[2].lstrip("0"), m[3])) if m else None
+        if a:
+            fel = a["fel"] if a.get("fel") and m[1] in ("Act", "Act notarial") else m[1]
+            own = _flat(a.get("emitent") or "")
+            who = m[4] if m[4] and _flat(m[4]) != own else good.get(own, "")
+            x = f"{fel} nr. {m[2]} din {m[3]}" + (f" – {who}" if who else "")
+        out.append(x)
+    return out
+
+
+def recognise(pages: list) -> dict:
+    pages = [_ro(p) for p in pages if p.strip()]
+    if not pages:
+        return {"fel": "", "emitent": "", "impozit": []}
+    fel, t = kind(pages[0]), "\n".join(pages)
+    return {"fel": fel, "emitent": issuer(fel, t) if fel else "", "impozit": tax_values(fel, t)}
+
+
+def read(path: Path, name: str) -> dict | None:
+    """Un act din Dosar. Cele scanate se întorc ca imagini, de citit pe rând cu modelul de pe server."""
+    import pypdfium2
+
+    from . import doctext
+    m = NAME.fullmatch(name)
+    if not m:
+        return None
+    out = {"tip": "act", "nume": name, "nr": m[1], "data": f"{m[2]}.{m[3]}.{m[4]}", "fel": "", "emitent": "", "impozit": [], "stare": "citit"}
+    pdf = pypdfium2.PdfDocument(path)
+    try:
+        n = len(pdf)
+        texts = [pdf[i].get_textpage().get_text_bounded() for i in range(min(n, 20))]
+        if texts and len(texts[0].strip()) > 80:
+            return {**out, **recognise(texts)}
+        pics = []
+        for i in list(dict.fromkeys([*range(min(n, PAGES - 1)), n - 1]))[:PAGES]:
+            w, h = pdf[i].get_size()
+            pics.append(base64.b64encode(doctext._jpeg(pdf[i].render(scale=max(0.3, min(4.0, doctext.OCR_PX / max(w, h, 1)))).to_pil())).decode())
+        return {**out, "stare": "scanat", "pagini": pics}
+    finally:
+        pdf.close()
+
+
+def ocr(image: str, before: list) -> dict:
+    """Încă o pagină scanată, citită pe server; la fiecare pagină se încearcă din nou felul și emitentul."""
+    from PIL import Image
+
+    from . import doctext
+    model = doctext.ocr_model()
+    if not model:
+        raise ValueError("Pe server nu e descărcat modelul care citește scanările. Completează actele de mână.")
+    try:
+        raw = base64.b64decode(image, validate=True)
+        if len(raw) > PAGE_BYTES:
+            raise ValueError
+        with Image.open(io.BytesIO(raw)) as pic:
+            if pic.format != "JPEG" or max(pic.size) > 5000:
+                raise ValueError
+            pic.load()
+            text = doctext.ocr(pic, model)
+    except (ValueError, OSError):
+        raise ValueError("Pagina scanată nu poate fi citită.") from None
+    pages = [*before, text]
+    return {**recognise(pages), "text": text[:20000]}
