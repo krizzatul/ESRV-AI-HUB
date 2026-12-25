@@ -16,15 +16,24 @@ class CloudError(ValueError):
 
 
 # ============================================================ citire pe bucăți: (total estimat, generator de N×3)
+def _partial(got: int, want: int) -> CloudError:
+    a, b = (f"{n:,}".replace(",", ".") for n in (got, want))
+    return CloudError(f"Norul s-a citit doar parțial: {a} din {b} puncte. Cotele și releveul nu ar fi sigure, așa că nu le calculez. Fișierul e probabil incomplet: copiază-l sau exportă-l din nou.")
+
+
 def _las(path: Path):
     import laspy
     import numpy as np
     r = laspy.open(path)
 
     def gen():
+        got = 0
         with r:
             for p in r.chunk_iterator(BLOCK):
+                got += len(p)
                 yield np.column_stack([np.asarray(p.x), np.asarray(p.y), np.asarray(p.z)])
+        if got < r.header.point_count:                            # un fișier tăiat se poate termina fără eroare
+            raise _partial(got, r.header.point_count)
     return r.header.point_count, gen()
 
 
@@ -48,7 +57,9 @@ def _e57(path: Path):
             data, bufs = f.make_buffers(names + ([bad] if bad in have else []), min(BLOCK, h.point_count))
             rd = h.points.reader(bufs)
             rot, tr = (h.rotation_matrix, h.translation) if h.has_pose() else (None, None)
+            got = 0
             while n := rd.read():
+                got += n
                 a = np.column_stack([data[c][:n] for c in names]).astype(np.float64)
                 if bad in data:
                     a = a[data[bad][:n] == 0]
@@ -57,6 +68,8 @@ def _e57(path: Path):
                     a = np.column_stack([r * np.cos(el) * np.cos(az), r * np.cos(el) * np.sin(az), r * np.sin(el)])
                 yield a @ np.asarray(rot).T + np.asarray(tr) if rot is not None else a
             rd.close()
+            if got < h.point_count:
+                raise _partial(got, h.point_count)
     return sum(h.point_count for h in heads), gen()
 
 
@@ -384,6 +397,7 @@ def analyse(src: Path, out: Path, step) -> dict:
     except Exception as e:  # noqa: BLE001
         if not parts:
             raise CloudError(f"Punctele nu pot fi citite: {str(e)[:150] or type(e).__name__}") from None
+        raise _partial(seen, total) from None
     if seen < 100:
         raise CloudError("Norul conține prea puține puncte.")
     p = np.vstack(parts)

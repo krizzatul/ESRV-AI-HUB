@@ -51,14 +51,18 @@ def available() -> bool:
     return sys.platform == "win32"
 
 
+class SecretError(ValueError):
+    """Un secret nu a putut fi criptat: nu se scrie nimic pe disc, iar fișierul vechi rămâne."""
+
+
 def protect(value):
     if not isinstance(value, str) or not value or value.startswith(PREFIX) or not available():
         return value
     try:
         return PREFIX + base64.b64encode(_call(True, value.encode())).decode()
     except Exception as e:  # noqa: BLE001
-        log.warning("nu am putut cripta un secret: %s", e)
-        return value
+        log.error("nu am putut cripta un secret: %s", e)
+        raise SecretError("Windows nu a putut cripta parola sau codul secret, așa că modificarea nu a fost salvată. Încearcă din nou sau repornește serviciul.") from None
 
 
 def reveal(value):

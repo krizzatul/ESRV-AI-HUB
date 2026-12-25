@@ -142,8 +142,8 @@ def tax_values(fel: str, t: str) -> list:
     return list(dict.fromkeys(re.findall(r"valoare impunere cladire\s*:?\s*(\d[\d.,]*\d)", _flat(t))))[:20]
 
 
-def fill(lines: list, acts: list) -> list:
-    """Trece felul și emitentul în rândurile „Act nr. X din Y”. Ce e completat deja nu se schimbă."""
+def fill(lines: list, acts: list, unify: bool = False) -> list:
+    """Trece felul și emitentul în rândurile „Act nr. X din Y”. Ce e completat deja nu se schimbă; cu unify (rânduri neatinse de om) emitentul are peste tot aceeași scriere."""
     good: dict = {}
     for a in acts:                                                # „Rasnov” dintr-un act, „Râșnov” din altul: rămâne scrierea cu diacritice
         if e := a.get("emitent"):
@@ -156,7 +156,7 @@ def fill(lines: list, acts: list) -> list:
         if a:
             fel = a["fel"] if a.get("fel") and m[1] in ("Act", "Act notarial") else m[1]
             own = _flat(a.get("emitent") or "")
-            who = m[4] if m[4] and _flat(m[4]) != own else good.get(own, "")
+            who = m[4] if m[4] and not (unify and _flat(m[4]) == own) else good.get(own, "")
             x = f"{fel} nr. {m[2]} din {m[3]}" + (f" – {who}" if who else "")
         out.append(x)
     return out

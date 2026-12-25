@@ -20,7 +20,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Redirect
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 
-from . import acte, actualizare, archive, attach, auth, backup, backuproutes, buletin, chats, docindex, docroutes, docs, docsearch, extras, jobs, localitati, ollama, sabloane, topo
+from . import acte, actualizare, archive, attach, auth, backup, backuproutes, buletin, chats, docindex, docroutes, docs, docsearch, extras, jobs, localitati, ollama, sabloane, secretbox, topo
 from .auth import (SESSION_COOKIE, audit, client_ip, external, get_session, require_admin, require_user)
 from .config import (BASE_DIR, CONFIG, CONFIG_FILE, DATA_DIR, DEFAULT_SYSTEM_PROMPT, STATIC_DIR, VERSION, load_config, read_json, resolve_path,
                      save_config)
@@ -63,6 +63,11 @@ def refused(request: Request) -> JSONResponse | None:
 
 # cât se înlocuiesc datele la restaurare: panoul vede că Hub-ul trăiește, administratorul vede cum merge
 OPEN_IN_RESTORE = {("GET", "/api/health"), ("GET", backuproutes.STATE_PATH)}
+
+
+@app.exception_handler(secretbox.SecretError)
+async def secret_failed(request: Request, e: secretbox.SecretError):
+    return JSONResponse({"detail": str(e)}, status_code=503)
 
 
 @app.middleware("http")
@@ -745,8 +750,10 @@ async def api_act_archive(request: Request, name: str, s=Depends(require_user)):
 async def _act(request: Request, work):
     d = await _body(request)
     files = d.get("fisiere")
-    if not isinstance(files, list) or not 1 <= len(files) <= 60:
+    if not isinstance(files, list) or not files:
         _err(ValueError("Încarcă întâi fișierele lucrării."))
+    if len(files) > 2 * actualizare.MAX_ITEMS:
+        _err(ValueError(f"Lucrarea are {len(files)} de fișiere, iar limita este de {2 * actualizare.MAX_ITEMS}."))
     form = d.get("date") if isinstance(d.get("date"), dict) else {}
     try:
         return await run_in_threadpool(work, files, form)
@@ -779,11 +786,11 @@ async def api_act_fill(request: Request, s=Depends(require_user)):
     """Rândurile cu actele, completate din actele citite până acum."""
     d = await _body(request)
     lines, acts = d.get("randuri"), d.get("acte")
-    if not isinstance(lines, list) or not isinstance(acts, list) or len(lines) > 200 or len(acts) > 60:
+    if not isinstance(lines, list) or not isinstance(acts, list) or len(lines) > 2 * actualizare.MAX_ITEMS or len(acts) > actualizare.MAX_ITEMS:
         _err(ValueError("Date incomplete."))
     try:
         worth = {v for a in acts for v in a.get("impozit") or []}
-        return {"randuri": acte.fill([str(x)[:600] for x in lines], acts), "impozit": next(iter(worth)) if len(worth) == 1 else ""}
+        return {"randuri": acte.fill([str(x)[:600] for x in lines], acts, d.get("unif") is True), "impozit": next(iter(worth)) if len(worth) == 1 else ""}
     except (KeyError, TypeError, AttributeError):
         _err(ValueError("Date incomplete."))
 
@@ -807,11 +814,10 @@ async def api_act_people(request: Request, s=Depends(require_user)):
     """Persoanele din formular, completate din buletinele citite până acum."""
     d = await _body(request)
     people, cards = d.get("persoane"), d.get("buletine")
-    if not isinstance(people, list) or not isinstance(cards, list) or len(people) > 60 or len(cards) > 60:
+    if not isinstance(people, list) or not isinstance(cards, list) or len(people) > actualizare.MAX_ITEMS or len(cards) > actualizare.MAX_ITEMS:
         _err(ValueError("Date incomplete."))
     try:
-        got, free = buletin.fill(people, cards)
-        return {"persoane": got, "libere": free}
+        return buletin.fill(people, cards)
     except (KeyError, TypeError, AttributeError):
         _err(ValueError("Date incomplete."))
 
@@ -825,7 +831,8 @@ async def api_act_places(q: str = "", s=Depends(require_user)):
 async def api_act_check(request: Request, s=Depends(require_user)):
     def work(files, form):
         d = actualizare.build(files, form)
-        return {"rezultate": actualizare.check(d), "scop": actualizare.scope(d), "bife": actualizare.ticks(d) + (["partea II, notarea: adresa"] if actualizare.new_address(d) else [])}
+        res = actualizare.check(d)
+        return {"rezultate": res, "oprite": {k: v for k, v in actualizare.stopped(res).items() if d["gen_" + k]}, "scop": actualizare.scope(d), "bife": actualizare.ticks(d) + (["partea II, notarea: adresa"] if actualizare.new_address(d) else [])}
     return await _act(request, work)
 
 
@@ -833,10 +840,11 @@ async def api_act_check(request: Request, s=Depends(require_user)):
 async def api_act_zip(request: Request, s=Depends(require_user)):
     def work(files, form):
         d = actualizare.build(files, form)
-        return d["ie"], actualizare.archive(d, actualizare.check(d))
-    ie, b = await _act(request, work)
+        res = actualizare.check(d)
+        return d["ie"], actualizare.archive(d, res), [k for k in actualizare.stopped(res) if d["gen_" + k]]
+    ie, b, stop = await _act(request, work)
     audit(s["user"], "piese de actualizare", f"IE {ie}"[:60], s["ip_now"])
-    return Response(b, media_type="application/octet-stream", headers={"Content-Disposition": 'attachment; filename="actualizare.zip"'})
+    return Response(b, media_type="application/octet-stream", headers={"Content-Disposition": 'attachment; filename="actualizare.zip"', "X-Hub-Provizoriu": ",".join(stop)})
 
 
 @app.get("/api/templates")

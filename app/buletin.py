@@ -220,15 +220,27 @@ def ocr(image: str, before: list, owner: str) -> dict:
     return {**recognise([*before, text], owner), "text": text[:20000]}
 
 
-def owner_of(person: dict, cards: list) -> dict | None:
-    """Actul de identitate al persoanei, dacă e unul singur care i se potrivește."""
+def _fits(person: dict, card: dict) -> bool:
     want = _words(" ".join(str(person.get(k) or "") for k in ("familie", "prenume")) if person.get("familie") else str(person.get("nume") or ""))
-    hits = []
-    for c in cards:
-        have = _words(f"{c.get('familie') or ''} {c.get('prenume') or ''}") or _words(c.get("persoana") or "")
-        if want and have and (want == have or len(want & have) >= 2 and (want <= have or have <= want)):
-            hits.append(c)
-    return hits[0] if len(hits) == 1 else None
+    have = _words(f"{card.get('familie') or ''} {card.get('prenume') or ''}") or _words(card.get("persoana") or "")
+    return bool(want and have and (want == have or len(want & have) >= 2 and (want <= have or have <= want)))
+
+
+def match(people: list, cards: list) -> tuple:
+    """({persoana: actul ei}, {actul neclar: persoanele posibile}), pe poziții. Legătura făcută de om („ci”) are întâietate;
+    altfel actul și persoana trebuie să se potrivească doar unul cu altul: numele inversate sau repetate le alege omul."""
+    sure, maybe = {}, {}
+    for i, p in enumerate(people):
+        if p.get("ci") and (c := next((c for c in cards if c["nume"] == p["ci"]), None)):
+            sure[i] = c
+    used = {c["nume"] for c in sure.values()}
+    fits = {n: [i for i, p in enumerate(people) if i not in sure and p.get("fizica") is not False and _fits(p, c)] for n, c in enumerate(cards) if c["nume"] not in used}
+    for n, who in fits.items():
+        if len(who) == 1 and sum(who[0] in x for x in fits.values()) == 1:
+            sure[who[0]] = cards[n]
+        elif who:
+            maybe[n] = who
+    return sure, maybe
 
 
 _WHAT = {"cnp": "CNP-ul", "serie": "seria", "nrci": "numărul actului", "loc": "localitatea", "strada": "strada", "numar": "numărul străzii", "bloc": "blocul", "scara": "scara", "etaj": "etajul", "ap": "apartamentul"}
@@ -240,19 +252,30 @@ def differences(person: dict, card: dict) -> tuple:
     return [_WHAT[k] for k in odd if k in ("cnp", "serie", "nrci")], [_WHAT[k] for k in odd if k not in ("cnp", "serie", "nrci")]
 
 
-def fill(people: list, cards: list) -> tuple:
-    """(persoanele cu ce lipsea luat din acte, actele fără proprietar). Ce e completat deja nu se schimbă, în afară de despărțirea numelui de prenume."""
-    out, used = [], []
-    for p in people:
-        c = owner_of(p, cards) if p.get("fizica") is not False else None
-        if c:
-            used.append(c["nume"])
-            new = {k: c[k] for k in FIELDS if c.get(k) and not p.get(k)}
-            if "strada" in new:                                   # felul arterei vine împreună cu strada, peste „Strada” pusă implicit
+ADDRESS = ("loc", "strada", "numar", "bloc", "scara", "etaj", "ap")
+
+
+def fill(people: list, cards: list) -> dict:
+    """Persoanele cu ce lipsea luat din acte. „manual”: câmpurile scrise sau șterse de om, care nu se ating niciodată."""
+    sure, maybe = match(people, cards)
+    out, odd = [], {}
+    for i, p in enumerate(people):
+        if c := sure.get(i):
+            mine = set(p.get("manual") or [])
+            split = p.get("sursa") == "extras" and not mine & {"familie", "prenume"} and c.get("familie") and c.get("prenume")      # extrasul nu spune unde se termină numele de familie
+            home = all(not p.get(k) or not c.get(k) or _words(str(p[k])) == _words(c[k]) for k in ADDRESS)                           # nu se amestecă două adrese
+            new = {k: c[k] for k in FIELDS if c.get(k) and not p.get(k) and k not in mine and k != "tip_strada" and (home or k not in ADDRESS)}
+            if "strada" in new and "tip_strada" not in mine:      # felul arterei vine împreună cu strada, peste „Strada” pusă implicit
                 new["tip_strada"] = c.get("tip_strada") or "STR"
             p = {**p, **new}
-            if c.get("familie") and c.get("prenume") and _words(f"{p.get('familie')} {p.get('prenume')}") <= _words(f"{c['familie']} {c['prenume']}"):
+            if split and _words(f"{p.get('familie')} {p.get('prenume')}") <= _words(f"{c['familie']} {c['prenume']}"):
                 p["familie"], p["prenume"] = c["familie"], c["prenume"]
                 p["nume"] = f"{c['familie']} {c['prenume']}".upper()
+            if c.get("familie") and c.get("prenume") and (_words(p.get("familie") or "") != _words(c["familie"]) or _words(p.get("prenume") or "") != _words(c["prenume"])):
+                odd.setdefault(c["nume"], []).append("numele și prenumele")
+            for x in differences(p, c):
+                odd.setdefault(c["nume"], []).extend(x)
         out.append(p)
-    return out, [c["nume"] for c in cards if c["nume"] not in used and c.get("stare") != "scanat"]
+    used = {c["nume"] for c in sure.values()}
+    return {"persoane": out, "libere": [c["nume"] for n, c in enumerate(cards) if c["nume"] not in used and n not in maybe and c.get("stare") != "scanat"],
+            "neclare": {cards[n]["nume"]: who for n, who in maybe.items() if cards[n].get("stare") != "scanat"}, "diferente": {k: v for k, v in odd.items() if v}}

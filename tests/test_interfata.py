@@ -1,0 +1,236 @@
+"""Pagina „Actualizare” într-un browser adevărat, cu serverul simulat și răspunsuri întârziate. Toate datele sunt inventate."""
+import json
+import os
+from pathlib import Path
+from urllib.parse import urlparse
+
+import pytest
+
+from app import acte, buletin
+
+STATIC = Path(__file__).parent.parent / "static"
+try:
+    from playwright.sync_api import Error, sync_playwright
+except ImportError:
+    if os.environ.get("CI"):
+        raise
+    pytest.skip("playwright nu e instalat", allow_module_level=True)
+
+
+@pytest.fixture(scope="module")
+def browser():
+    with sync_playwright() as pw:
+        try:
+            b = pw.chromium.launch(channel="chrome", args=["--no-sandbox"])
+        except Error:
+            if os.environ.get("CI"):
+                raise
+            pytest.skip("Chrome nu e instalat")
+        yield b
+        b.close()
+
+
+def person(fam="", pre="", **k):
+    return {**dict.fromkeys((*buletin.FIELDS, "tel", "email"), ""), "familie": fam, "prenume": pre, "nume": f"{fam} {pre}".strip().upper(), "fizica": True, "sursa": "extras", **k}
+
+
+def card(fam, pre, **k):
+    return {"tip": "ci", "nume": f"CI {fam} {pre}.pdf", "persoana": f"{fam} {pre}", "stare": "citit", **dict.fromkeys(buletin.FIELDS, ""), "semne": [], "familie": fam, "prenume": pre, **k}
+
+
+def proposal(people, rows=""):
+    sq = [{"n": str(i + 1), "x": x, "y": y} for i, (x, y) in enumerate(((0, 0), (0, 9), (9, 9), (9, 0)))]
+    return {"fisiere": {}, "contururi": [{"strat": "Imobil", "eticheta": "", "puncte": sq, "mp": 81, "rol": "teren"}], "constructii": [], "vechi": [], "vecini": {"N": "", "E": "", "S": "", "V": ""}, "persoane": people, "gen_cp": True, "gen_dxf": True,
+            "acte": rows, "op": [], "decl": [], "ie": "100001", "adresa": "Loc. Test"}
+
+
+class Site:
+    """Serverul simulat: fiecare rută răspunde imediat sau rămâne în așteptare până la `release`."""
+    def __init__(self, page):
+        self.page, self.held, self.hold, self.proposals, self.sent = page, [], set(), [], []
+        page.route("**/*", self.handle)
+        page.on("pageerror", lambda e: self.errors.append(str(e)))
+        self.errors = []
+        page.goto("http://hub.test/")
+        page.evaluate("showView('calc')")
+        page.click("[data-tool=act]")
+
+    def answer(self, path, body):
+        if path.endswith("/persoane"):
+            return buletin.fill(body["persoane"], body["buletine"])
+        if path.endswith("/acte"):
+            return {"randuri": acte.fill(body["randuri"], body["acte"], body.get("unif") is True), "impozit": ""}
+        if path.endswith("/propune"):
+            return self.proposals.pop(0)
+        if path.endswith("/verifica"):
+            return {"rezultate": [], "oprite": {}, "scop": f"verificat {body['date']['nr_cp']}", "bife": []}
+        return [] if path.endswith(("/chats", "/templates")) else {}
+
+    def handle(self, route):
+        u = urlparse(route.request.url)
+        if not u.path.startswith("/api/"):
+            f = STATIC / ("index.html" if u.path == "/" else u.path.removeprefix("/static/"))
+            kind = {".js": "text/javascript", ".css": "text/css", ".html": "text/html"}.get(f.suffix, "application/octet-stream")
+            return route.fulfill(status=200, body=f.read_bytes(), content_type=kind) if f.is_file() else route.fulfill(status=404, body="")
+        body = route.request.post_data_json if route.request.method == "POST" else {}
+        name = u.path.rsplit("/", 1)[-1]
+        data = self.answer(u.path, body)
+        self.sent.append(name)
+        if name in self.hold:
+            self.held.append((name, route, data))
+        else:
+            self.reply(route, data)
+
+    @staticmethod
+    def reply(route, data):
+        route.fulfill(status=200, body=json.dumps(data), content_type="application/json")
+
+    def release(self, name, last=False):
+        got = [h for h in self.held if h[0] == name]
+        h = got[-1 if last else 0]
+        self.held.remove(h)
+        self.reply(*h[1:])
+        self.page.wait_for_timeout(150)
+
+    def wait(self, name):
+        for _ in range(100):
+            if any(h[0] == name for h in self.held):
+                return
+            self.page.wait_for_timeout(20)
+        raise AssertionError(f"nu a venit nicio cerere „{name}”")
+
+    def open(self, people, files=(), rows=""):
+        """Deschide altă lucrare, ca la alegerea unui folder."""
+        self.proposals.append(proposal(people, rows))
+        self.page.evaluate("(f) => { actNew(); U.files = f; actPropose(); }", [{"tip": "plan", "nume": "p"}, *files])
+        self.page.wait_for_function("() => document.querySelector('#actPers') !== null")
+        self.page.wait_for_timeout(100)
+
+    def values(self, key):
+        return self.page.eval_on_selector_all(f"#actPers [data-pk={key}]", "l => l.map((e) => e.value)")
+
+
+@pytest.fixture
+def site(browser):
+    page = browser.new_page()
+    s = Site(page)
+    yield s
+    assert s.errors == []
+    page.close()
+
+
+ANA, DAN = card("Popescu", "Ana", cnp="A-CNP", serie="AA", strada="Florilor", tip_strada="AL"), card("Ionescu", "Dan", cnp="D-CNP", serie="DD")
+
+
+def test_raspunsul_unei_lucrari_inchise_nu_atinge_alta(site):
+    site.hold = {"persoane"}
+    site.open([person("Popescu", "Ana")], [ANA])
+    site.wait("persoane")
+    site.hold = set()
+    site.open([person("Popescu", "Ana")])                          # lucrarea B: aceeași persoană, dar fără buletin
+    site.release("persoane")
+    assert site.values("cnp") == [""] and site.values("serie") == [""]
+    assert "Popescu" not in site.page.inner_text("#ciScan")
+
+
+def test_propunerea_si_verificarea_intarziate_se_ignora(site):
+    site.hold = {"propune"}
+    site.proposals.append(proposal([person("Veche", "Lucrare")]))
+    site.page.evaluate("(f) => { actNew(); U.files = f; actPropose(); }", [{"tip": "plan", "nume": "p"}])
+    site.wait("propune")
+    site.hold = {"verifica"}
+    site.open([person("Nouă", "Lucrare")])
+    site.release("propune")
+    assert site.values("familie") == ["Nouă"]
+    site.page.fill("#a_nr_cp", "1")
+    site.page.evaluate("() => { actCheck(); }")
+    site.page.fill("#a_nr_cp", "2")
+    site.page.evaluate("() => { actCheck(); }")
+    site.page.wait_for_timeout(100)
+    site.release("verifica", last=True)
+    while site.held:
+        site.release("verifica")
+    assert "verificat 2" in site.page.inner_text("#actOut")        # rămâne ultima verificare cerută, nu ultima sosită
+    assert site.page.is_enabled("#actGo")
+
+
+def test_actele_si_scanarile_unei_lucrari_inchise(site):
+    act = {"tip": "act", "nume": "5-01022026.pdf", "nr": "5", "data": "01.02.2026", "fel": "Certificat de urbanism", "emitent": "Primăria Loc. Test", "stare": "citit", "impozit": []}
+    site.hold = {"acte"}
+    site.open([], [act], "Act nr. 5 din 01.02.2026")
+    site.page.evaluate("() => { actFill(); }")
+    site.wait("acte")
+    site.open([], [], "Act nr. 5 din 01.02.2026")
+    site.release("acte")
+    assert site.page.input_value("#a_acte") == "Act nr. 5 din 01.02.2026"
+    site.hold = {"buletin"}
+    site.open([person("Popescu", "Ana")], [{**ANA, "stare": "scanat", "pagini": ["x"], "cnp": ""}])
+    site.wait("buletin")
+    site.open([person("Ionescu", "Dan")], [{**DAN, "stare": "scanat", "pagini": ["y"], "cnp": ""}])
+    site.page.wait_for_timeout(100)
+    assert len([h for h in site.held if h[0] == "buletin"]) == 2   # lucrarea nouă nu așteaptă după cea închisă
+    site.release("buletin")
+    assert "Ionescu" in site.page.inner_text("#ciScan") and "Popescu" not in site.page.inner_text("#ciScan")
+
+
+def test_persoana_scoasa_cat_se_asteapta(site):
+    site.hold = {"persoane"}
+    site.open([person("Popescu", "Ana"), person("Ionescu", "Dan")], [ANA, DAN])
+    site.wait("persoane")
+    site.page.click("[data-delp='0']")
+    site.release("persoane")
+    assert site.values("familie") == ["Ionescu"] and site.values("cnp") == ["D-CNP"]      # nu CNP-ul celei scoase
+
+
+def test_ordinea_schimbata_cat_se_asteapta(site):
+    site.hold = {"persoane"}
+    site.open([person("Popescu", "Ana"), person("Ionescu", "Dan")], [ANA, DAN])
+    site.wait("persoane")
+    site.page.evaluate("() => { const d = actData(); d.persoane.reverse(); actRedraw(d); }")
+    site.release("persoane")
+    assert site.values("familie") == ["Ionescu", "Popescu"] and site.values("cnp") == ["D-CNP", "A-CNP"]
+
+
+def test_campurile_omului_raman(site):
+    site.hold = {"persoane"}
+    site.open([person("Popescu", "Ana", serie="ZZ")], [ANA])
+    site.wait("persoane")
+    site.page.fill("#p_0_serie", "")                               # șters intenționat
+    site.page.select_option("#p_0_art", "SOS")
+    site.page.fill("#p_0_cnp", "x")
+    site.page.fill("#p_0_cnp", "")
+    site.page.click("#a_nr_cp")
+    site.release("persoane")
+    site.hold = set()
+    site.page.evaluate("() => actFillPers()")                       # și la o completare ulterioară
+    site.page.wait_for_timeout(200)
+    assert site.values("serie") == [""] and site.values("cnp") == [""] and site.values("tip_strada") == ["SOS"]
+    assert site.values("strada") == ["Florilor"]                   # ce nu a atins omul se completează
+    assert "în formular e altceva la: CNP-ul, seria" in site.page.inner_text("#ciScan")
+
+
+def test_buletinul_neclar_il_alege_omul(site):
+    site.open([person("Marin", "Ion", sursa=""), person("Ion", "Marin", sursa="")], [card("Marin", "Ion", cnp="M-CNP")])
+    assert site.values("cnp") == ["", ""] and "nu e sigur al cui e" in site.page.inner_text("#ciScan")
+    site.page.click("#ciScan [data-linkci] >> nth=1")
+    site.page.wait_for_timeout(200)
+    assert site.values("cnp") == ["", "M-CNP"] and site.values("familie") == ["Marin", "Ion"]
+
+
+def test_actul_schimbat_de_om_nu_se_completeaza_din_nou(site):
+    act = {"tip": "act", "nume": "5-01022026.pdf", "nr": "5", "data": "01.02.2026", "fel": "Certificat de urbanism", "emitent": "Primăria Loc. Test", "stare": "citit", "impozit": []}
+    site.open([], [act], "Certificat de urbanism nr. 5 din 01.02.2026 – Primăria Loc. Test")
+    site.page.fill("#a_acte", "Certificat de urbanism nr. 5 din 01.02.2026")
+    site.page.click("#a_nr_cp")
+    site.page.evaluate("() => actFill()")
+    site.page.wait_for_timeout(200)
+    assert site.page.input_value("#a_acte") == "Certificat de urbanism nr. 5 din 01.02.2026"
+
+
+def test_motivul_blocarii_apare(site):
+    site.answer = lambda path, body, old=site.answer: {"rezultate": [], "oprite": {"cp": ["C1 și C2 se suprapun"], "dxf": ["C1 și C2 se suprapun"]}, "scop": "", "bife": []} if path.endswith("/verifica") else old(path, body)
+    site.open([])
+    site.page.click("#actGo")
+    site.page.wait_for_timeout(200)
+    t = site.page.inner_text("#actOut")
+    assert "Nu ies ca piese finale" in t and "CP-ul: C1 și C2 se suprapun" in t and "PROVIZORIU" in t
