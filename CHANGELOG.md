@@ -14,6 +14,7 @@
 - **Memoriul, inventarele, cererea și declarația** ies și ele ca PROVIZORIU când planul are probleme grave, fiindcă folosesc aceleași suprafețe și coordonate. Când e oprit doar CP-ul, rămân finale.
 - **Buletinul altei persoane** oprește CP-ul. Un prenume în plus sau numele inversat doar se semnalează.
 - **CP-ul altui imobil**, rămas în folder, nu mai schimbă nimic: nici datele propuse, nici categoria, scopul, cererea sau CP-ul nou.
+- **Stațiile din GPS care nu apar în carnetul stației totale** nu au fost folosite: nu intră în inventar și nu mai apar nici la punctele GPS fără soluție fixă.
 - **PAD-ul e sursa pieselor** când în folder sunt și DXF-uri. Planurile se compară în ambele sensuri: o clădire care e doar într-unul oprește piesele.
 - **Schimbarea categoriei de folosință** se ia din ce alegi în pagină.
 - **În PAD** se văd și arcele din poliliniile vechi, contururile desenate de două ori și clădirile din afara terenului. O clădire desenată și pe alt strat nu se mai pierde.
