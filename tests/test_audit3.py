@@ -91,3 +91,9 @@ def test_se_completeaza_doar_ce_e_gol():          # OCR-003
     end = " nr. 71 din 04.02.2026"
     assert acte.fill(["Act" + end, "Act de constatare" + end, "Certificat de urbanism" + end, "Act de constatare" + end + " – scris de om"], [a]) == [
         "Act de constatare" + end + " – Ing. Exemplu Dan", "Act de constatare" + end + " – Ing. Exemplu Dan", "Certificat de urbanism" + end + " – Ing. Exemplu Dan", "Act de constatare" + end + " – scris de om"]
+
+
+def test_emitentul_politei_e_brokerul_nu_paid():
+    base = HEAD + "ASIGURAREA OBLIGATORIE A LOCUINȚEI\n" + FIELDS
+    assert acte.recognise([base + "prin: EXEMPLU BROKER SA\nemis electronic de Pool-ul de Asigurare Împotriva Dezastrelor Naturale S.A."])["emitent"] == "Exemplu Broker S.A."
+    assert acte.recognise([base])["emitent"] == ""                  # fără broker citit nu se trece PAID în locul lui

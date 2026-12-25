@@ -59,7 +59,7 @@ def _title(s: str) -> str:
 
 POLITA = "Poliță de asigurare obligatorie"
 _FIRM = r"([^\n|:;]{4,80}?)\s*[,.]?\s*\b(S\.?\s?A|S\.?\s?R\.?\s?L)\b"
-_BY = rf"(?im)(?:^\W*prin\s*:?|\bprin\s*:)[\s|]*{_FIRM}"            # „prin: Broker S.A.”, cel care a emis polița
+_BY = rf"(?im)(?:^\W*prin\s*:?|\bprin\s*:)[\s|]*{_FIRM}"            # „prin: Broker S.A.”: în CP emitentul poliței e întotdeauna brokerul, nu PAID
 _LABELS = (r"\basigurat\s*:", r"\bcontractant\s*:", r"perioad[ae] de valabilitate", r"suma asigurata", r"prim[ae] de asigurare", r"locuinta asigurata", r"tip locuinta", r"riscuri acoperite")
 
 
