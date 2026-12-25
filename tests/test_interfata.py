@@ -388,3 +388,54 @@ def test_constructia_adaugata_nu_e_rama_plansei(site):
     for _ in range(2):
         site.page.click("text=Adaugă o construcție")
     assert site.page.eval_on_selector_all("#actB [data-k=contur]", "l => l.map((e) => e.value)") == ["3", "2"]
+
+
+def test_actul_taiat_dar_recunoscut_ramane_de_reluat(site):       # OCR-001
+    site.cut = {GOOD}
+    site.open([], [scan("71", GOOD)], rows("71"))
+    settle(site)
+    note = site.page.inner_text("#actScan")
+    assert "Exemplu Dan" in site.page.input_value("#a_acte") and "Citit parțial: actul 71" in note and site.page.evaluate("U.files.find((f) => f.nr === '71').pagini.length") == 1
+    site.page.click("#actScan summary")
+    assert "Exemplu Dan" in site.page.inner_text("#actScan pre")    # se poate verifica ce s-a citit
+    site.cut = set()
+    again(site)
+    assert site.page.locator("#actScan [data-again]").count() == 0 and "parțial" not in site.page.inner_text("#actScan") and site.sent.count("act") == 2
+
+
+def test_emitentul_sters_de_om_nu_revine_singur(site):
+    site.cut = {GOOD}
+    site.open([], [scan("71", GOOD), scan("72", GOOD.replace("Dan", "Ana"))], rows("71", "72"))
+    settle(site)
+    site.page.fill("#a_acte", "Act de constatare nr. 71 din 04.02.2026\n" + site.page.input_value("#a_acte").split("\n")[1])
+    site.page.evaluate("() => actFill()")
+    site.page.wait_for_timeout(200)
+    assert "Exemplu Dan" not in site.page.input_value("#a_acte")
+
+
+F1 = "CERTIFICAT DE ATESTARE FISCALĂ\nPRIMĂRIA COMUNEI TUZLA\nValoare impunere cladire: 1000"
+
+
+def test_certificatul_fiscal_lung_se_citeste_tot(site):            # OCR-009
+    site.open([], [scan("71", F1, "pagina 2", "Valoare impunere cladire: 2000", "pagina 4", "pagina 5")], rows("71"))
+    settle(site)
+    assert site.sent.count("act") == 5 and site.page.evaluate("U.files.find((f) => f.nr === '71').impozit") == ["1000", "2000"]
+
+
+def test_alt_act_lung_se_citeste_doar_cat_trebuie(site):
+    site.open([], [scan("71", "fila 1", "fila 2", "fila 3", "fila 4", "fila 5"), scan("72", GOOD, "2", "3", "4")], rows("71", "72"))
+    settle(site)
+    assert site.sent.count("act") == 3 + 1                         # primele două și ultima; la celălalt ajunge prima
+
+
+def test_paginile_peste_limita_lasa_certificatul_incomplet(site):
+    site.open([], [{**scan("71", F1, "pagina 2"), "omise": 4}], rows("71"))
+    settle(site)
+    assert "Citit parțial: actul 71" in site.page.inner_text("#actScan") and site.page.evaluate("U.files.find((f) => f.nr === '71').impozit") == []
+
+
+def test_actul_pe_jumatate_scanat_citeste_doar_scanarea(site):
+    a = {**scan("71", None, "Valoare impunere cladire: 2000"), "texte": [F1, None], "fel": "Certificat de atestare fiscală", "emitent": "Primăria Loc. Tuzla"}
+    site.open([], [a], rows("71"))
+    settle(site)
+    assert site.sent.count("act") == 1 and site.page.evaluate("U.files.find((f) => f.nr === '71').impozit") == ["1000", "2000"]

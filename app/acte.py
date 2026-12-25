@@ -12,7 +12,8 @@ from pathlib import Path
 from . import localitati
 
 NAME = re.compile(r"(\d+)-(\d\d)(\d\d)(\d{4})\.pdf", re.I)       # „număr-ZZLLAAAA.pdf”
-PAGES, PAGE_BYTES = 3, 4 * 1024 ** 2
+PAGES, TEXT_PAGES, PAGE_BYTES = 20, 60, 4 * 1024 ** 2          # pagini scanate, respectiv cu text, la un act
+FISCAL = "Certificat de atestare fiscală"
 _S = r"[\s\W_]+"
 # titlul actului, căutat la început de rând, fără diacritice; câștigă primul din pagină
 FEL = (
@@ -63,14 +64,18 @@ _BY = rf"(?im)(?:^\W*prin\s*:?|\bprin\s*:)[\s|]*{_FIRM}"            # „prin: B
 _LABELS = (r"\basigurat\s*:", r"\bcontractant\s*:", r"perioad[ae] de valabilitate", r"suma asigurata", r"prim[ae] de asigurare", r"locuinta asigurata", r"tip locuinta", r"riscuri acoperite")
 
 
+def _letter(t: str) -> bool:
+    """O cerere sau o adresă despre poliță, chiar dacă îi repetă titlul și rubricile."""
+    return bool(re.search(r"(?m)^\W*(?:cerere|solicitare|notificare|informare|raspuns|catre|subsemnat|adresa\s+(?:catre|de\s+(?:raspuns|inaintare)))", t[:800]))
+
+
 def _policy(t: str) -> bool:
     """Polița al cărei titlu nu e la început de rând. Antetul și legea apar și într-o adresă despre poliță, deci se cer și rubricile ei."""
     head, title = t[:800], next(rx for name, rx in FEL if name == POLITA)
     ours = re.search(rf"pool{_S}ul{_S}de{_S}asigurare{_S}impotriva{_S}dezastrelor", head) and re.search(r"260\s*/\s*2008", t)
     if sum(bool(re.search(x, t)) for x in _LABELS) >= 3:
         return bool(ours or re.search(title, head))
-    letter = re.search(r"(?m)^\W*(?:cerere|solicitare|notificare|informare|raspuns|catre|subsemnat|adresa\s+(?:de|catre))", head)
-    return bool(not letter and re.search(_BY, t) and (re.search(rf"[—–:-]\s*{title}", head) or ours and re.search(title, head)))
+    return bool(re.search(_BY, t) and (re.search(rf"[—–:-]\s*{title}", head) or ours and re.search(title, head)))
 
 
 def kind(first: str) -> str:
@@ -81,8 +86,8 @@ def kind(first: str) -> str:
         m = re.search(rf"(?m)^[^\w\n]*{rx}", t)
         if m and (best is None or m.start() < best[0]):
             best = (m.start(), name)
-    if best is None and _policy(t):
-        return POLITA
+    if (best is None and _policy(t)) or best and best[1] == POLITA:
+        return "" if _letter(t) else POLITA
     if best and best[1] == "Declarație notarială" and not re.search(r"notar", t):
         return ""
     return best[1] if best else ""
@@ -144,9 +149,9 @@ def issuer(fel: str, t: str) -> str:
         return _one([_title(m[0]) for m in re.finditer(rf"\b(?i:judec[ăa]toria|tribunalul|curtea\s+de\s+apel)[ \t]+{_W}", "\n".join(t.splitlines()[:20]))])
     if fel in ("Act de constatare", "Certificat de performanță energetică"):
         return _engineer(t)
-    if fel == POLITA:                                             # doi intermediari diferiți: alege omul
+    if fel == POLITA:                                             # brokerul, niciodată PAID; doi intermediari diferiți: alege omul
         found = [*re.finditer(_BY, t), *re.finditer(rf"(?i)\bdistribuit[ăa]?\s+de\s+{_FIRM}\s*\.?\s*prin\b", t)]
-        return _one([_title(m[1].strip(" .,–-")) + (" S.A." if "A" in m[2].upper() else " S.R.L.") for m in found])
+        return _one([_title(m[1].strip(" .,–-")) + (" S.A." if "A" in m[2].upper() else " S.R.L.") for m in found if not re.search(r"pool\W*ul|dezastre|\bpaid\b", _flat(m[1]))])
     if fel.startswith("Extras"):
         m = re.search(r"(?i)biroul\s+de\s+cadastru\s+[șs]i\s+publicitate\s+imobiliar[ăa]\s+([^\n]{3,40})", t)
         return "B.C.P.I. " + _title(m[1].strip()) if m else ""
@@ -199,18 +204,35 @@ def read(path: Path, name: str) -> dict | None:
     m = NAME.fullmatch(name)
     if not m:
         return None
-    out = {"tip": "act", "nume": name, "nr": m[1], "data": f"{m[2]}.{m[3]}.{m[4]}", "fel": "", "emitent": "", "impozit": [], "stare": "citit"}
+    out = {"tip": "act", "nume": name, "nr": m[1], "data": f"{m[2]}.{m[3]}.{m[4]}", "fel": "", "emitent": "", "impozit": [], "stare": "citit", "omise": 0}
     pdf = pypdfium2.PdfDocument(path)
     try:
         n = len(pdf)
-        texts = [pdf[i].get_textpage().get_text_bounded() for i in range(min(n, 20))]
-        if texts and len(texts[0].strip()) > 80:
-            return {**out, **recognise(texts)}
-        pics = []
-        for i in list(dict.fromkeys([*range(min(n, PAGES - 1)), n - 1]))[:PAGES]:
+
+        def some(most):                                           # primele pagini și ultima, când sunt prea multe
+            return list(range(n)) if n <= most else [*range(most - 1), n - 1]
+
+        def text(i):
+            """Textul paginii; None dacă e scanată și trebuie citită de model."""
+            page = pdf[i]
+            t = page.get_textpage().get_text_bounded()
+            return t if len(t.strip()) > 80 or t.strip() and not any(o.type == pypdfium2.raw.FPDF_PAGEOBJ_IMAGE for o in page.get_objects(max_depth=3)) else None
+        pages = some(TEXT_PAGES)
+        texts = [text(i) for i in pages]
+        r = recognise(texts)
+        if None not in texts or r["fel"] and r["emitent"] and r["fel"] != FISCAL:
+            out.update(r, omise=n - len(pages))
+            if r["fel"] == FISCAL and out["omise"]:               # valoarea unei clădiri poate fi tocmai pe o pagină sărită
+                out.update(stare="partial", impozit=[], motiv=f"Actul are {n} pagini și am citit doar {len(pages)}. Verifică tu valorile.")
+            return out
+        pages, texts, pics = some(PAGES), [dict(zip(pages, texts))[i] for i in some(PAGES)], []
+        for i, t in zip(pages, texts):
+            if t is not None:
+                pics.append(None)
+                continue
             w, h = pdf[i].get_size()
             pics.append(base64.b64encode(doctext._jpeg(pdf[i].render(scale=max(0.3, min(4.0, doctext.OCR_PX / max(w, h, 1)))).to_pil())).decode())
-        return {**out, "stare": "scanat", "pagini": pics}
+        return {**out, **recognise(texts), "impozit": [], "stare": "scanat", "pagini": pics, "texte": texts, "omise": n - len(pages)}
     finally:
         pdf.close()
 

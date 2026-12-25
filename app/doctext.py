@@ -171,7 +171,9 @@ def ocr_page(img, model: str, prompt: str = "") -> tuple:
         n = 0 if full else _stuck(t)
         t = clean(t[:n] if n else t).strip()
         if t and full:
-            return ("" if t.strip("[] .").lower() in ("fără text", "fara text") else t), True
+            if t.strip("[] .").lower() not in ("fără text", "fara text"):
+                return t, True
+            return best, not best                                 # „fără text” după un fragment citit se contrazice cu el: rămâne fragmentul, ca necomplet
         best = max(best, t, key=len)
         if not t:
             if not thinks or len(msgs) > 1:

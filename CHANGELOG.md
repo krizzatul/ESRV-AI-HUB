@@ -6,8 +6,8 @@
 - **„Citit parțial”:** când o pagină lipsește sau modelul s-a oprit la jumătatea ei, actul nu mai apare ca citit, iar butonul reia doar paginile lipsă. Fără prima pagină, felul actului nu se ghicește din celelalte.
 - **Coada nu se mai oprește la un act cu probleme.** Dacă modelul nu răspunde deloc, actele rămase apar „în așteptare”.
 - **Un act reluat se completează** și după ce ai editat lista de mână; ce ai scris tu rămâne.
-- **Certificatul fiscal** se citește până la ultima pagină, ca valoarea unei singure clădiri să nu fie luată drept singura.
-- **Doi intermediari pe aceeași poliță:** emitentul rămâne la alegerea ta. O adresă despre poliță nu mai trece drept poliță.
+- **Certificatul fiscal** se citește în întregime, cu paginile din mijloc și cu cele scanate dintr-un PDF cu text. Dacă o pagină rămâne necitită sau actul e prea lung, valoarea de impozitare nu se completează singură.
+- **Emitentul poliței e brokerul, niciodată PAID.** Când apar doi intermediari sau niciunul, îl completezi tu. O adresă despre poliță nu mai trece drept poliță.
 - **Polița de asigurare** se recunoaște și când titlul ei iese lipit de codul de bare sau într-o celulă de tabel. Dacă modelul se blochează repetând același lucru, pagina se citește încă o dată.
 - La actele fără fel sau emitent poți deschide **„Ce a citit modelul”**, ca să vezi de ce.
 - **Numele proprietarilor** își păstrează diacriticele din extrasul CF când buletinul e citit fără ele.

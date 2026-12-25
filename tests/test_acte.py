@@ -52,7 +52,7 @@ def test_actul_scanat_se_citeste_pe_pagini(user, ollama, tmp_path, monkeypatch):
     p = tmp_path / "a.pdf"
     text_pdf(p, [[], [], [], []])
     r = main._read_act(p, "77-04022026.pdf", "extras")
-    assert r["stare"] == "scanat" and len(r["pagini"]) == 3                       # primele două și ultima
+    assert r["stare"] == "scanat" and len(r["pagini"]) == 4
     url = "/api/actualizare/act"
     monkeypatch.setattr(_FakeOllama, "extra", [])
     assert "nu e descărcat" in user.post(url, json={"pagina": r["pagini"][0], "texte": []}).json()["detail"]
@@ -62,7 +62,7 @@ def test_actul_scanat_se_citeste_pe_pagini(user, ollama, tmp_path, monkeypatch):
     assert (a["fel"], a["emitent"]) == ("Declarație notarială", "")
     monkeypatch.setattr(_FakeOllama, "page_text", "BIROU INDIVIDUAL NOTARIAL EXEMPLU ANA\n")
     assert user.post(url, json={"pagina": r["pagini"][1], "texte": [a["text"]]}).json()["emitent"] == "B.I.N. Exemplu Ana"
-    for bad in ({"pagina": "x", "texte": []}, {"pagina": "aGVsbG8=", "texte": []}, {"pagina": r["pagini"][0], "texte": ["x"] * 4}, {}):
+    for bad in ({"pagina": "x", "texte": []}, {"pagina": "aGVsbG8=", "texte": []}, {"pagina": r["pagini"][0], "texte": ["x"] * (acte.PAGES + 1)}, {}):
         assert user.post(url, json=bad).status_code == 400
     d = user.post("/api/actualizare/acte", json={"randuri": ["Act nr. 77 din 04.02.2026"], "acte": [{**r, "pagini": None, "fel": "Declarație notarială", "emitent": "B.I.N. Exemplu Ana"}]}).json()
     assert d["randuri"] == ["Declarație notarială nr. 77 din 04.02.2026 – B.I.N. Exemplu Ana"]
