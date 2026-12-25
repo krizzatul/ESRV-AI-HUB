@@ -492,6 +492,10 @@ def _no_acts(note: str) -> bool:
     return bool(re.search(r"\bfara\s+acte\b", cpgen.plain(note).lower()))
 
 
+def _station(p: dict) -> bool:
+    return bool(re.match(r"ST\b", p.get("cod") or "", re.I))
+
+
 def _combine(by: dict) -> tuple:
     """(punctele din stația totală și GPS puse la un loc, numerele date la două puncte diferite, stațiile GPS nefolosite).
 
@@ -513,7 +517,7 @@ def _combine(by: dict) -> tuple:
     for f in (*by.get("ts", []), *by.get("puncte", []), *by.get("gps", [])):
         gps = f["tip"] == "gps"
         for p in f["puncte"]:
-            if gps and seen and p["n"] not in seen and re.match(r"ST\b", p.get("cod") or "", re.I):
+            if gps and seen and p["n"] not in seen and _station(p):
                 idle.append(p["n"])                               # stație GPS nefolosită aici: același fișier GPS servește des mai multe lucrări
                 continue
             if gps and common(p) or any(same(p, q) for q in named.get(p["n"], ())):
@@ -1081,7 +1085,8 @@ def _field(d: dict, add) -> None:
     if gps:
         if not gps["metri"]:
             add("grav", "Unitățile din carnetul GPS", "Fișierul e în picioare, nu în metri.")
-        if bad := [p["n"] for p in gps["puncte"] if not p["fix"]]:
+        idle = set(d["nefolosite"])                               # stațiile altor lucrări nu se folosesc, deci nici nu se verifică
+        if bad := [p["n"] for p in gps["puncte"] if not p["fix"] and not (p["n"] in idle and _station(p))]:
             add("grav", "Puncte GPS fără soluție fixă", ", ".join(bad), INFO)
         if gps["sn"] and d["aparat_gps"] and (m := re.search(r"SN:?\s*([A-Z0-9]+)", d["aparat_gps"], re.I)) and not m[1].upper().startswith(gps["sn"].upper()):      # carnetul scurtează seria
             add("atentie", "Alt GPS decât cel obișnuit", f"În memoriu e seria {m[1]}, iar în carnet {gps['aparat']}, seria {gps['sn']}. Dacă ai măsurat cu alt aparat, schimbă-l în pagină.")

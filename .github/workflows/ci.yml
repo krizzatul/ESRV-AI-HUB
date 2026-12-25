@@ -7,6 +7,11 @@ on:
 permissions:
   contents: read
 
+# Un PR așezat pe altul pornea testele de două ori la aceeași urcare. Rămâne doar ultima rulare a fiecărui PR; pe main nu se oprește nimic.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   teste:
     strategy:

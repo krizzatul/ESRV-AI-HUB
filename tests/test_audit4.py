@@ -8,7 +8,7 @@ import pytest
 from app import actualizare as act, cpgen  # noqa: F401
 
 from .test_actualizare import cp, dxf, extras, form
-from .test_audit import final, names, outlined
+from .test_audit import final, names, outlined, pt
 from .test_audit2 import words
 from .test_cpgen import FULL, build, made, person  # noqa: F401
 
@@ -70,3 +70,23 @@ def test_categoria_se_ia_din_pagina(tmp_path, monkeypatch):
     files[0]["teren"] = [{"nr": "1", "categorie": "arabil", "mp": 600.0, "radiat": False}]
     for cat, want in (("CC", "arabil → curți construcții"), ("A", "")):
         assert act.new_category(act.build(files, form(files, **{**FULL, "cat": cat}))) == want
+
+
+# ------------------------------------------------------------ hotărârile proprietarului despre măsurători
+def field(made, *gps):  # noqa: F811
+    ts = {"tip": "ts", "nume": "t", "statii": [], "puncte": [pt("S1", 0), pt("1", 5)], "vize": [], "job": "", "data": "", "linii": []}
+    g = {"tip": "gps", "nume": "g", "puncte": list(gps), "metri": True, "sn": "", "aparat": "", "retea": ["x"], "job": "", "data": "", "linii": []}
+    d = build([*made, ts, g])
+    return d, {r["titlu"]: r for r in act.check(d)}
+
+
+def test_statia_gps_nefolosita_nu_intra_nicaieri(made):  # noqa: F811
+    d, res = field(made, {**pt("S1", 0), "cod": "ST", "fix": True}, {**pt("S9", 500), "cod": "ST", "fix": False}, {**pt("88", 20), "cod": "GARD", "fix": True})
+    assert sorted(p["n"] for p in d["puncte"]) == ["1", "88", "S1"]
+    assert "S9" in res["Stații GPS nefolosite"]["text"] and "Puncte GPS fără soluție fixă" not in res and "S9" not in text(act.inventare(d))
+
+
+def test_gps_fara_solutie_fixa_avertizeaza_dar_nu_opreste(made):  # noqa: F811
+    d, res = field(made, {**pt("S9", 500), "cod": "ST", "fix": False}, {**pt("88", 20), "cod": "GARD", "fix": False})
+    r = res["Puncte GPS fără soluție fixă"]
+    assert (r["nivel"], r["text"], r["opreste"]) == ("grav", "88", []) and act.stopped(act.check(d)) == {}
