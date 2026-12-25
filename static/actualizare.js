@@ -141,8 +141,9 @@ async function actScan(a, lot) {
     if (partial) { a.motiv = motiv || "Modelul s-a oprit înainte de capătul unei pagini."; a.rele.add(i); } else a.rele.delete(i);
     a.texte[i] = text; mixed.delete(i); a.mixte = [...mixed]; Object.assign(a, found);
   }
-  const some = a.texte.some((t) => t?.trim()), cut = fisc() && a.omise > 0, whole = !a.rele.size && !cut;
+  const some = a.texte.some((t) => t?.trim()), cut = fisc() && a.omise > 0, odd = fisc() && a.indoiala, whole = !a.rele.size && !cut && !odd;
   if (cut) a.motiv ||= `Actul are ${a.pagini.length + a.omise} pagini și am citit doar ${a.pagini.length}. Verifică tu valorile.`;
+  if (odd) a.motiv ||= odd;
   if (fisc() && !whole) a.impozit = [];                                    // poate lipsi tocmai valoarea altei clădiri
   a.stare = !some ? "necitit" : whole ? "citit" : "partial";               // „parțial” și când felul și emitentul s-au găsit: restul paginii nu s-a văzut
   if (!some && !a.motiv) a.motiv = "Modelul nu a găsit text în pagini.";
