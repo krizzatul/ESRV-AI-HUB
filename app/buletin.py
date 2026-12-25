@@ -1,0 +1,258 @@
+"""Datele proprietarilor, citite din copiile actelor de identitate („Documente/CI Nume Proprietar.pdf”).
+
+Buletinul clasic are jos două rânduri pentru citire optică, cu cifre de control: numele, CNP-ul, seria și numărul se verifică
+cu ele. Se completează doar ce iese limpede; restul rămâne gol. Nimic nu se păstrează pe server și nu ajunge în jurnal.
+"""
+import base64
+import re
+from datetime import date
+from pathlib import Path
+
+from . import acte, cpgen, localitati
+
+NAME = re.compile(r"ci[\s_.-]+(\S.*)\.pdf", re.I)                 # „CI Nume Proprietar.pdf”
+FIELDS = ("familie", "prenume", "cnp", "serie", "nrci", "loc", "tip_strada", "strada", "numar", "bloc", "scara", "etaj", "ap")
+PAGES = 2
+PROMPT = ("Imaginea este copia unui act de identitate românesc. Transcrie tot textul vizibil, rând cu rând, exact cum apare: seria și numărul, CNP, numele, prenumele, locul nașterii, domiciliul complet, "
+          "emitentul și valabilitatea. Transcrie la final, caracter cu caracter, și cele două rânduri de jos care conțin semnul <. Păstrează diacriticele și prescurtările (Jud., Mun., Sat., Str., nr., bl., sc., et., ap.). "
+          "Nu ghici ce nu se vede și nu adăuga explicații. Dacă imaginea nu conține text, răspunde doar: [fără text]")
+JUDETE = dict(x.split(":") for x in (
+    "AB:Alba AR:Arad AG:Arges BC:Bacau BH:Bihor BN:Bistrita-Nasaud BT:Botosani BV:Brasov BR:Braila BZ:Buzau CS:Caras-Severin CL:Calarasi CJ:Cluj CT:Constanta CV:Covasna DB:Dambovita DJ:Dolj GL:Galati GR:Giurgiu "
+    "GJ:Gorj HR:Harghita HD:Hunedoara IL:Ialomita IS:Iasi IF:Ilfov MM:Maramures MH:Mehedinti MS:Mures NT:Neamt OT:Olt PH:Prahova SM:Satu-Mare SJ:Salaj SB:Sibiu SV:Suceava TR:Teleorman TM:Timis TL:Tulcea VS:Vaslui "
+    "VL:Valcea VN:Vrancea B:Bucuresti").split())
+ARTERE = {"str": "STR", "strada": "STR", "bd": "BDUL", "bdul": "BDUL", "bld": "BDUL", "ale": "AL", "al": "AL", "aleea": "AL", "cal": "CAL", "calea": "CAL", "sos": "SOS", "spl": "SPLAIUL", "int": "INTR", "intr": "INTR",
+          "fdt": "FND", "fnd": "FNDC", "prl": "PREL", "prel": "PREL", "psj": "PSJ", "pta": "PTA", "drm": "DRUMUL", "dr": "DRUMUL", "stdl": "STRADELA", "zona": "ZONA"}
+_L = r"[A-Za-zĂÂÎȘȚăâîșț]"
+_flat = acte._flat
+
+
+def _sum(s: str) -> str:
+    """Cifra de control din rândurile optice (ponderile 7, 3, 1)."""
+    return str(sum((0 if c == "<" else int(c, 36)) * (7, 3, 1)[i % 3] for i, c in enumerate(s)) % 10)
+
+
+def _digits(s: str) -> str:
+    return s.translate(str.maketrans("OQDILZSBG", "000112586"))
+
+
+def mrz(t: str) -> dict:
+    """Rândurile optice: ce trece de cifrele de control."""
+    out, lines = {}, [re.sub(r"[^A-Z0-9<]", "", acte._ro(x).upper().translate(str.maketrans("ĂÂÎȘȚ«‹", "AAIST<<"))) for x in t.splitlines()]
+    for x in lines:
+        if m := re.match(r"[I1L]DR[O0]U([A-Z<]+?)<<([A-Z<]*)", x):
+            a, b = m[1].strip("<").replace("<", " "), re.split(r"<<", m[2].strip("<"))[0].replace("<", " ")
+            if a:
+                out["familie"], out["prenume"] = a, b
+        m = re.match(r"([A-Z0-9]{2})([A-Z0-9]{6})<+([A-Z0-9])([A-Z0-9]{3})([A-Z0-9]{6})([A-Z0-9])([MF])([A-Z0-9]{6})([A-Z0-9])([A-Z0-9]{7})", x)
+        if m and m[4][0] == "R" and m[4][2] == "U":
+            no, birth, end, rest = _digits(m[2]), _digits(m[5]), _digits(m[8]), _digits(m[10])
+            serie = m[1].translate(str.maketrans("0158", "OISB"))
+            if (serie + no).isalnum() and no.isdigit() and _sum(serie + no + "<") == _digits(m[3]):
+                out["serie"], out["nrci"] = serie, no
+            cnp = rest[0] + birth + rest[1:]
+            if _sum(birth) == _digits(m[6]) and cpgen.cnp_ok(cnp):
+                out["cnp"] = cnp
+            if end.isdigit() and _sum(end) == _digits(m[9]):
+                try:
+                    out["expira"] = date(2000 + int(end[:2]), int(end[2:4]), int(end[4:])).isoformat()
+                except ValueError:
+                    pass
+    return out
+
+
+def _after(t: str, label: str, stop: str = r"\n") -> str:
+    """Valoarea de după o etichetă: pe același rând, după două puncte, sau pe rândul următor."""
+    m = re.search(rf"(?im)^\W*{label}[^\S\n]*[:|]?[^\S\n]*(\S[^\n]*)?$", t)
+    if not m:
+        return ""
+    if m[1]:
+        return m[1].strip(" |:")
+    rest = [x.strip(" |:") for x in t[m.end():].split("\n") if x.strip(" |:")]
+    return rest[0] if rest else ""
+
+
+def _printed(t: str) -> dict:
+    """Câmpurile scrise pe act sau în fișa făcută de RO CEI Reader."""
+    out = {}
+    fam = _after(t, r"(?:nume(?:le)?\s+de\s+familie|nume\s*/\s*nom[^\n:|]*|nume)")
+    pre = _after(t, r"(?:prenume(?:le)?\s*/[^\n:|]*|prenume(?:le)?)")
+    for k, v in (("familie", fam), ("prenume", pre)):
+        if re.fullmatch(rf"{_L}+(?:[ -]{_L}+){{0,4}}", v):
+            out[k] = v
+    if m := re.search(r"(?i)\bCNP\W{0,3}((?:\d[ ]?){13})(?!\d)", t):
+        n = m[1].replace(" ", "")
+        if cpgen.cnp_ok(n):
+            out["cnp"] = n
+    m = re.search(r"(?i)\bseri[ae]\W{0,3}([A-Z]{2})\W{0,3}(?:nr\W{0,3}|num[ăa]r\W{0,3})(\d{6,7})\b", t) or re.search(r"(?i)num[ăa]r(?:ul)?\s+(?:de\s+)?document\w*\W{0,4}([A-Z]{2})\s?(\d{6,7})\b", t)
+    if m:
+        out["serie"], out["nrci"] = m[1].upper(), m[2]
+    return out
+
+
+_KIND = r"(?:Mun|Or[șs]|Oras|Sat|Com|Loc)"
+_TOWN = re.compile(rf"(?:Jud\W{{0,2}}([A-Z]{{1,2}})\b\W*)?\b{_KIND}\.\s*({_L}[^()\n,]*?)(?=\s*\(|\s+(?:Str|Bd|B-dul|Bdul|Bld|Ale|Al|Aleea|Cal|Calea|[ȘS]os|Spl|Int|Intr|Drm|Dr|Fdt|Fnd|P[țt]a|Prel|Prl|Psj|Zona|Nr)\b|,|\W*$)(?:\s*\(\s*{_KIND}\.\s*([^)\n]*)\))?", re.I | re.M)
+_STREET = re.compile(r"(?:^|(?<=[\s,)„“\"]))(Str|Strada|Bd|B-dul|Bdul|Bld|Aleea|Ale|Al|Calea|Cal|[ȘS]os|Spl|Intr|Int|Drm|Dr|Fdt|Fnd|P[țt]a|Prel|Prl|Psj|Stdl|Zona)\b\.?\s*([^\W_].*?)(?=[\s,]+(?:nr|bl|sc|et|ap)\b\.?|\s*$)", re.I | re.M)
+_NOISE = re.compile(r"emis[ăa]|d[ée]livr|issued|valabil|validit|adresse|address|sexe|SPC|S\.?\s?P\.?\s?C|IDROU|<|\d\d\.\d\d\.\d\d", re.I)
+
+
+def _place(jud: str, name: str, unit: str) -> str:
+    if b := re.fullmatch(r"(?i)bucure[șs]ti\W+sec(?:tor(?:ul)?)?\W{0,2}([1-6])\W*", name):
+        return localitati.place("Bucuresti", "", f"Bucuresti Sectorul {b[1]}")
+    county = JUDETE.get(jud.upper(), "")
+    return (localitati.place(county, unit.strip(), name.strip()) or localitati.place(county, "", name.strip())) if county else ""
+
+
+def address(t: str) -> dict:
+    """„Jud.CT Sat.X (Com.Y) Str.Z nr.4 bl.A sc.B et.2 ap.10” → câmpurile adresei.
+
+    Pe act sunt două localități: întâi cea de naștere, apoi domiciliul. Etichetele pot ieși amestecate cu valorile, așa că
+    se merge după ordinea localităților. Când e una singură, se ia doar dacă la locul nașterii scrie altceva (născut în străinătate).
+    """
+    t = acte._ro(t)
+    home = [m.end() for m in re.finditer(r"(?i)domiciliu", t)]
+    born = re.search(r"(?i)loc(?:ul)?\s+(?:de\s+)?na[șst]+ere|lieu de naiss", t)
+    if not home:
+        return {}
+    start = min(home[-1], born.end()) if born else home[-1]
+    towns = [m for m in _TOWN.finditer(t, start)]
+    if not towns or len(towns) > 2:
+        return {}
+    if len(towns) == 1:                                           # una singură poate fi chiar cea de naștere, cu domiciliul necitit
+        between = "\n".join(t[born.end():home[-1]].split("\n")[1:-1]) if born else "străinătate"
+        if towns[0].start() < home[-1] or not re.search(rf"{_L}{{4}}", between):
+            return {}
+    last = towns[-1]
+    out = {"loc": _place(last[1] or "", last[2], last[3] or "")}
+    rest = "\n".join(x for x in t[last.end():].split("\n")[:12] if x.strip() and not _NOISE.search(x))
+    if m := _STREET.search(rest):
+        kind = ARTERE.get(_flat(m[1]).replace("-", ""), "")
+        if kind and len(m[2]) <= 50:
+            out["tip_strada"], out["strada"] = kind, m[2].strip(" ,.")
+    for k, rx in (("numar", "nr"), ("bloc", "bl"), ("scara", "sc"), ("etaj", "et"), ("ap", "ap")):
+        if v := re.search(rf"(?i)\b{rx}\.\s*([0-9A-Z][0-9A-Z/-]{{0,7}})\b", rest):
+            out[k] = v[1].upper()
+    return {k: v for k, v in out.items() if v}
+
+
+def _words(s: str) -> set:
+    return set(re.findall(r"[a-z0-9]+", _flat(acte._ro(s))))
+
+
+def _nice(s: str) -> str:
+    return re.sub(rf"{_L}+", lambda m: m[0][:1].upper() + m[0][1:].lower(), s)
+
+
+def recognise(pages: list, owner: str = "") -> dict:
+    """Datele din textul actului. „semne”: ce trebuie privit de om."""
+    t = "\n".join(acte._ro(p) for p in pages if p.strip())
+    opt, seen, marks = mrz(t), _printed(t), []
+    out = {k: "" for k in FIELDS} | {"expira": opt.get("expira", "")}
+    for k, what in (("cnp", "CNP-ul"), ("serie", "seria"), ("nrci", "numărul")):
+        a, b = opt.get(k, ""), seen.get(k, "")
+        if a and b and a != b:
+            marks.append(f"{what} de sus nu e la fel cu cel din rândurile de jos")
+        else:
+            out[k] = a or b
+    if out["nrci"] and not opt.get("nrci"):
+        marks.append("seria și numărul nu au putut fi verificate cu rândurile de jos")
+    for k in ("familie", "prenume"):                              # rândurile de jos nu au diacritice: se ia scrierea de sus sau cea din numele fișierului, dacă e același nume
+        a, b = opt.get(k, ""), seen.get(k, "")
+        if a and b and _words(a) == _words(b):
+            out[k] = b
+        elif a or b:
+            out[k] = a or b
+            parts = [w for w in re.findall(rf"{_L}+", acte._ro(owner)) if _flat(w) in _words(out[k])]
+            if a and {_flat(w) for w in parts} == _words(a):
+                out[k] = " ".join(sorted(parts, key=lambda w: a.lower().split().index(_flat(w)) if _flat(w) in a.lower().split() else 9))
+        out[k] = _nice(out[k])
+    if owner and out["familie"] and len(_words(owner) & _words(out["familie"] + " " + out["prenume"])) < min(2, len(_words(owner))):
+        marks.append("numele de pe act nu e cel din numele fișierului")
+    if not out["familie"] and owner:
+        marks.append("numele nu se citește")
+    out.update(address(t))
+    if out["expira"] and out["expira"] < date.today().isoformat():
+        marks.append(f"actul a expirat la {'.'.join(reversed(out['expira'].split('-')))}")
+    return {**out, "semne": marks}
+
+
+def complete(r: dict) -> bool:
+    return all(r.get(k) for k in ("familie", "prenume", "cnp", "serie", "nrci", "loc"))
+
+
+def _card(pic):
+    """Doar partea scrisă a paginii: buletinul ocupă un colț al foii A4, iar literele lui sunt mici."""
+    import numpy as np
+    a = np.asarray(pic.convert("L")) < 225
+    rows, cols = np.flatnonzero(a.mean(axis=1) > 0.04), np.flatnonzero(a.mean(axis=0) > 0.03)
+    if len(rows) < 40 or len(cols) < 40:
+        return pic
+    m = max(pic.size) // 60
+    return pic.crop((max(0, int(cols[0]) - m), max(0, int(rows[0]) - m), min(pic.width, int(cols[-1]) + m), min(pic.height, int(rows[-1]) + m)))
+
+
+def read(path: Path, name: str) -> dict:
+    import pypdfium2
+
+    from . import doctext
+    m = NAME.fullmatch(name.strip())
+    if not m:
+        raise ValueError("Numele nu e de forma „CI Nume Proprietar.pdf”.")
+    owner = re.sub(r"[\s_]+", " ", acte._ro(m[1])).strip()
+    out = {"tip": "ci", "nume": name, "persoana": owner, "stare": "citit"}
+    pdf = pypdfium2.PdfDocument(path)
+    try:
+        texts = [pdf[i].get_textpage().get_text_bounded().replace("\r\n", "\n") for i in range(min(len(pdf), 5))]
+        if len("".join(texts).strip()) > 80 and (r := recognise(texts, owner)) and (r["cnp"] or r["nrci"]):
+            return {**out, **r}
+        pics = []
+        for i in range(min(len(pdf), PAGES)):
+            w, h = pdf[i].get_size()
+            pic = _card(pdf[i].render(scale=max(0.3, min(6.0, 3600 / max(w, h, 1)))).to_pil())
+            pic.thumbnail((doctext.OCR_PX, doctext.OCR_PX))
+            pics.append(base64.b64encode(doctext._jpeg(pic)).decode())
+        return {**out, **recognise([], ""), "stare": "scanat", "pagini": pics}
+    finally:
+        pdf.close()
+
+
+def ocr(image: str, before: list, owner: str) -> dict:
+    text = acte.page_text(image, PROMPT)
+    return {**recognise([*before, text], owner), "text": text[:20000]}
+
+
+def owner_of(person: dict, cards: list) -> dict | None:
+    """Actul de identitate al persoanei, dacă e unul singur care i se potrivește."""
+    want = _words(" ".join(str(person.get(k) or "") for k in ("familie", "prenume")) if person.get("familie") else str(person.get("nume") or ""))
+    hits = []
+    for c in cards:
+        have = _words(f"{c.get('familie') or ''} {c.get('prenume') or ''}") or _words(c.get("persoana") or "")
+        if want and have and (want == have or len(want & have) >= 2 and (want <= have or have <= want)):
+            hits.append(c)
+    return hits[0] if len(hits) == 1 else None
+
+
+_WHAT = {"cnp": "CNP-ul", "serie": "seria", "nrci": "numărul actului", "loc": "localitatea", "strada": "strada", "numar": "numărul străzii", "bloc": "blocul", "scara": "scara", "etaj": "etajul", "ap": "apartamentul"}
+
+
+def differences(person: dict, card: dict) -> tuple:
+    """(ce nu se potrivește la identitate, ce nu se potrivește la domiciliu); se spune doar câmpul, nu și valoarea."""
+    odd = [k for k in _WHAT if card.get(k) and _words(str(person.get(k) or "")) != _words(card[k])]
+    return [_WHAT[k] for k in odd if k in ("cnp", "serie", "nrci")], [_WHAT[k] for k in odd if k not in ("cnp", "serie", "nrci")]
+
+
+def fill(people: list, cards: list) -> tuple:
+    """(persoanele cu ce lipsea luat din acte, actele fără proprietar). Ce e completat deja nu se schimbă, în afară de despărțirea numelui de prenume."""
+    out, used = [], []
+    for p in people:
+        c = owner_of(p, cards) if p.get("fizica") is not False else None
+        if c:
+            used.append(c["nume"])
+            new = {k: c[k] for k in FIELDS if c.get(k) and not p.get(k)}
+            if "strada" in new:                                   # felul arterei vine împreună cu strada, peste „Strada” pusă implicit
+                new["tip_strada"] = c.get("tip_strada") or "STR"
+            p = {**p, **new}
+            if c.get("familie") and c.get("prenume") and _words(f"{p.get('familie')} {p.get('prenume')}") <= _words(f"{c['familie']} {c['prenume']}"):
+                p["familie"], p["prenume"] = c["familie"], c["prenume"]
+                p["nume"] = f"{c['familie']} {c['prenume']}".upper()
+        out.append(p)
+    return out, [c["nume"] for c in cards if c["nume"] not in used and c.get("stare") != "scanat"]

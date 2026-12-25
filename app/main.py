@@ -20,7 +20,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Redirect
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 
-from . import acte, actualizare, archive, attach, auth, backup, backuproutes, chats, docindex, docroutes, docs, docsearch, extras, jobs, localitati, ollama, sabloane, topo
+from . import acte, actualizare, archive, attach, auth, backup, backuproutes, buletin, chats, docindex, docroutes, docs, docsearch, extras, jobs, localitati, ollama, sabloane, topo
 from .auth import (SESSION_COOKIE, audit, client_ip, external, get_session, require_admin, require_user)
 from .config import (BASE_DIR, CONFIG, CONFIG_FILE, DATA_DIR, DEFAULT_SYSTEM_PROMPT, STATIC_DIR, VERSION, load_config, read_json, resolve_path,
                      save_config)
@@ -667,7 +667,7 @@ def _read_act(path: Path, name: str, rol: str = "") -> dict:
         d = {"error": "Fișierul nu a putut fi citit."}
     if d.get("error") and rol == "extras":                       # în Dosar sunt și alte PDF-uri numite la fel, de ex. declarația
         return {"tip": "gol", "nume": name}
-    if d.get("error") and rol in ("pad", "dupa", "atasamente", "padpdf", "cereri"):
+    if d.get("error") and rol in ("ci", "pad", "dupa", "atasamente", "padpdf", "cereri"):
         return {"tip": "eroare", "rol": rol, "nume": name, "text": d["error"]}
     return d
 
@@ -784,6 +784,34 @@ async def api_act_fill(request: Request, s=Depends(require_user)):
     try:
         worth = {v for a in acts for v in a.get("impozit") or []}
         return {"randuri": acte.fill([str(x)[:600] for x in lines], acts), "impozit": next(iter(worth)) if len(worth) == 1 else ""}
+    except (KeyError, TypeError, AttributeError):
+        _err(ValueError("Date incomplete."))
+
+
+@app.post(ACT_PATH + "/buletin")
+async def api_act_card(request: Request, s=Depends(require_user)):
+    """O pagină scanată a unui act de identitate: se citește pe server și nu se păstrează."""
+    d = await _body(request)
+    before = d.get("texte") or []
+    if not isinstance(d.get("pagina"), str) or not isinstance(before, list) or len(before) > buletin.PAGES or not all(isinstance(t, str) and len(t) <= 20000 for t in before):
+        _err(ValueError("Date incomplete."))
+    try:
+        r = await run_in_threadpool(buletin.ocr, d["pagina"], before, str(d.get("persoana") or "")[:200])
+        return {**r, "gata": buletin.complete(r)}
+    except (ValueError, ollama.OllamaError) as e:
+        _err(e, 503 if isinstance(e, ollama.OllamaError) else 400)
+
+
+@app.post(ACT_PATH + "/persoane")
+async def api_act_people(request: Request, s=Depends(require_user)):
+    """Persoanele din formular, completate din buletinele citite până acum."""
+    d = await _body(request)
+    people, cards = d.get("persoane"), d.get("buletine")
+    if not isinstance(people, list) or not isinstance(cards, list) or len(people) > 60 or len(cards) > 60:
+        _err(ValueError("Date incomplete."))
+    try:
+        got, free = buletin.fill(people, cards)
+        return {"persoane": got, "libere": free}
     except (KeyError, TypeError, AttributeError):
         _err(ValueError("Date incomplete."))
 

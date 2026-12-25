@@ -194,14 +194,14 @@ def read(path: Path, name: str) -> dict | None:
         pdf.close()
 
 
-def ocr(image: str, before: list) -> dict:
-    """Încă o pagină scanată, citită pe server; la fiecare pagină se încearcă din nou felul și emitentul."""
+def page_text(image: str, prompt: str = "") -> str:
+    """Textul unei pagini scanate, citit cu modelul de pe server."""
     from PIL import Image
 
     from . import doctext
     model = doctext.ocr_model()
     if not model:
-        raise ValueError("Pe server nu e descărcat modelul care citește scanările. Completează actele de mână.")
+        raise ValueError("Pe server nu e descărcat modelul care citește scanările. Completează de mână.")
     try:
         raw = base64.b64decode(image, validate=True)
         if len(raw) > PAGE_BYTES:
@@ -210,8 +210,13 @@ def ocr(image: str, before: list) -> dict:
             if pic.format != "JPEG" or max(pic.size) > 5000:
                 raise ValueError
             pic.load()
-            text = doctext.ocr(pic, model)
+            return doctext.ocr(pic, model, prompt)
     except (ValueError, OSError):
         raise ValueError("Pagina scanată nu poate fi citită.") from None
+
+
+def ocr(image: str, before: list) -> dict:
+    """Încă o pagină scanată; la fiecare pagină se încearcă din nou felul și emitentul."""
+    text = page_text(image)
     pages = [*before, text]
     return {**recognise(pages), "text": text[:20000]}

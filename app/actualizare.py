@@ -14,12 +14,12 @@ from datetime import date, datetime
 from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
 
-from . import acte, cad, cpgen, extras, geodata, localitati, topo, word
+from . import acte, buletin, cad, cpgen, extras, geodata, localitati, topo, word
 
 EXT = {".pdf", ".dxf", ".dwg", ".cpxml", ".rw5", ".crd", ".txt", ".csv", ".dat", ".asc"}
 MAX_POINTS = 5000
 EXECUTANT = {"executant": "PFA Ionescu Gabriel Mihai", "autorizatie": "RO-B-F 2146", "categorie": "A"}      # același la toate lucrările
-ROLES = {"", "extras", "dupa", "plan", "eterra", "pad", "cp", "gps", "ts", "atasamente", "padpdf", "cereri"}
+ROLES = {"", "extras", "dupa", "plan", "eterra", "pad", "cp", "gps", "ts", "atasamente", "padpdf", "cereri", "ci"}
 LUNI = "ianuarie februarie martie aprilie mai iunie iulie august septembrie octombrie noiembrie decembrie".split()
 DEST = {"CL": "construcție locuință", "CAS": "construcție administrativă și social-culturală", "CIE": "construcție industrială și edilitară", "CA": "construcție anexă"}
 # aparatura firmei, aceeași la toate lucrările; fiecare aparat se trece în memoriu doar dacă a fost folosit (vezi _used)
@@ -255,6 +255,8 @@ def choose(items: list) -> list:
             rol = "gps"
         elif top == "masuratori" and ext == ".txt" and re.search(r"_600\.txt$", name):
             rol = "ts"
+        elif top == "documente" and buletin.NAME.fullmatch(i["rel"].split("/")[-1].strip()):
+            rol = "ci"
         elif top == "ocpi" and ext == ".pdf" and "extras" in name:
             rol = "dupa"
         elif top == "dosar" and ext == ".pdf" and len(p) == 2:            # „Semnate” are aceleași piese, semnate
@@ -367,6 +369,8 @@ def read(path: Path, name: str, rol: str = "") -> dict:
 
 def _read(path: Path, name: str, rol: str) -> dict:
     ext = Path(name).suffix.lower()
+    if rol == "ci":
+        return buletin.read(path, name)
     if rol in ("atasamente", "padpdf", "cereri"):
         return {"atasamente": _attached, "padpdf": _padpdf, "cereri": _cereri}[rol](path)
     if ext == ".pdf":
@@ -448,7 +452,7 @@ def _pick(files: list) -> dict:
     known = {s["n"] for f in by.get("ts", []) for s in f["statii"]} | {p["n"] for f in by.get("gps", []) for p in f["puncte"]}
     pts = sorted(pts.values(), key=lambda p: p["n"] not in known)       # stațiile întâi, restul în ordinea din carnet
     return {"ex": first[0] if first else None, "dupa": late[-1] if late else first[-1] if len(first) > 1 else None, "plan": plans.get("plan") or plans.get("pad") or plans.get("eterra"),
-            "planuri": plans, "acte_pdf": by.get("act", []), "tabele": (plans.get("pad") or {}).get("tabele") or (by.get("padpdf") or [None])[0] or {}, "atasamente": (by.get("atasamente") or [None])[0], "padpdf": (by.get("padpdf") or [None])[0], "cereri": (by.get("cereri") or [None])[0], "lista": (by.get("dosar") or [{}])[0].get("lista") or [], "erori": by.get("eroare", []), "cp": (by.get("cp") or [None])[0],
+            "planuri": plans, "acte_pdf": by.get("act", []), "buletine": by.get("ci", []), "tabele": (plans.get("pad") or {}).get("tabele") or (by.get("padpdf") or [None])[0] or {}, "atasamente": (by.get("atasamente") or [None])[0], "padpdf": (by.get("padpdf") or [None])[0], "cereri": (by.get("cereri") or [None])[0], "lista": (by.get("dosar") or [{}])[0].get("lista") or [], "erori": by.get("eroare", []), "cp": (by.get("cp") or [None])[0],
             "ts": (by.get("ts") or [None])[0], "gps": (by.get("gps") or [None])[0], "puncte": pts, "dublate": sorted(set(clash)), "nefolosite": idle}
 
 
@@ -562,7 +566,7 @@ def propose(files: list) -> dict:
     legal, worth = [b for b in blds if b["acte"]], {v for a in d["acte_pdf"] for v in a.get("impozit") or []}
     if len(legal) == 1 and len(worth) == 1 and not legal[0]["impozit"]:      # o singură clădire cu acte și o singură valoare: nu încape îndoială
         legal[0]["impozit"] = next(iter(worth))
-    people = _owners(d, adr)
+    people, _ = buletin.fill(_owners(d, adr), d["buletine"])
     return {"adresa": adr, "ie": (ex or {}).get("cf", "") or ((cp or {}).get("terenuri") or [{}])[0].get("cad", ""), "cat": (t.get("categorii") or [soil.get("cat", "")])[0], "intravilan": (cp or {}).get("intravilan", True), "mentiuni_teren": t.get("mentiuni", "") or soil.get("note", ""),
             "loc": _place(ex, cp, adr), "nr_cp": "", "gen_cp": cp is None, "gen_dxf": not (d["planuri"].get("plan") and d["planuri"].get("eterra")), "proprietari": ", ".join(dict.fromkeys(ro(q["nume"]) for e in (extras.owners(ex) if ex else []) for q in e["persoane"])),
             "mp_acte": _legal(ex), "acte": "\n".join(acts), "persoane": people, "ocpi": ro((ex or {}).get("ocpi", "")), "bcpi": ro((ex or {}).get("birou", "")), **_who(people[0] if people else {}), "vechi": old, "contururi": outlines, "constructii": blds, "vecini": {k: ", ".join(v) for k, v in near.items()},
@@ -840,6 +844,13 @@ def check(d: dict) -> list:
             add("grav", "CP-ul nu se poate face încă", "Lipsesc: " + "; ".join(lack) + ".")
         else:
             add("bine", "CP-ul", f"{cpgen.filename(d)} are toate câmpurile obligatorii. Deschide-l în Generare CP, apasă „Validare” și salvează-l de acolo.")
+    for p in d["persoane"]:
+        if card := buletin.owner_of(p, d["buletine"]):
+            who, (ident, home) = f"{p['familie']} {p['prenume']}".strip(), buletin.differences(p, card)
+            if ident:
+                add("grav", "Datele din buletin", f"La {who} nu se potrivesc cu buletinul: {', '.join(ident)}.")
+            if home:
+                add("atentie", "Domiciliul din buletin", f"La {who} nu se potrivesc cu buletinul: {', '.join(home)}.")
     if d["cp"]:
         a, b = localitati.by_code(d["cp"].get("siruta", "")), localitati.by_code(d["siruta"])
         if a and b and a != b:
