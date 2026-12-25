@@ -268,7 +268,7 @@ function actForm() {
     <div class="scroll"><table class="list" id="actB"><thead><tr><th>Nr. C</th><th>Conturul</th><th>Destinația</th><th>Cod</th><th>Regim</th><th>Desfășurată (mp)</th><th>Cu acte</th><th>Din acte (mp)</th><th>Mențiuni</th><th>Valoare impozitare</th><th></th></tr></thead><tbody>
       ${p.constructii.map((b, i) => `<tr data-b="${i}"><td><input data-k="nr" value="${esc(String(b.nr))}" size="3" inputmode="numeric" aria-label="Numărul"></td><td><select data-k="contur" aria-label="Conturul">${opt(+b.contur, land)}</select></td>
         <td><input data-k="destinatie" value="${esc(b.destinatie || "")}" placeholder="construcție locuință" aria-label="Destinația"></td><td><select data-k="cod" aria-label="Codul destinației"><option value="">alege…</option>${Object.entries(ACT_COD).map(([k, t]) => `<option value="${k}" ${b.cod === k ? "selected" : ""}>${k} – ${t}</option>`).join("")}</select></td><td><input data-k="regim" value="${esc(b.regim || "")}" size="5" placeholder="P+1E" aria-label="Regimul"></td>
-        <td><input data-k="desf" value="${esc(String(b.desf))}" size="6" inputmode="decimal" aria-label="Suprafața desfășurată"></td><td><input type="checkbox" data-k="acte" ${b.acte ? "checked" : ""} aria-label="Cu acte"></td><td><input data-k="mp_acte" value="${esc(String(b.mp_acte ?? ""))}" size="6" inputmode="decimal" aria-label="Suprafața din acte"></td><td><input data-k="mentiuni" value="${esc(b.mentiuni || "")}" placeholder="edificată în anul…" aria-label="Mențiuni"></td><td><input data-k="impozit" value="${esc(b.impozit || "")}" size="9" inputmode="decimal" placeholder="din certificat" aria-label="Valoarea de impozitare"></td><td class="act"><button data-delb="${i}">Scoate</button></td></tr>`).join("")}</tbody></table></div>
+        <td><input data-k="desf" value="${esc(String(b.desf))}" size="6" inputmode="decimal" aria-label="Suprafața desfășurată"></td><td><input type="checkbox" data-k="acte" ${b.acte ? "checked" : ""} aria-label="Cu acte"></td><td><input data-k="mp_acte" value="${esc(String(b.mp_acte ?? ""))}" size="6" inputmode="decimal" aria-label="Suprafața din acte"></td><td><input data-k="mentiuni" value="${esc(b.mentiuni || "")}" placeholder="edificată în anul…" aria-label="Mențiuni"></td><td><input data-k="impozit" value="${esc(b.acte ? b.impozit || "" : "")}" size="9" inputmode="decimal" placeholder="${b.acte ? "din certificat" : "fără acte"}" ${b.acte ? "" : "disabled"} aria-label="Valoarea de impozitare"></td><td class="act"><button data-delb="${i}">Scoate</button></td></tr>`).join("")}</tbody></table></div>
     ${p.contururi.length > 1 ? `<p><button id="actAdd">Adaugă o construcție</button></p>` : ""}
     <h3>Actele și scopul</h3>
     ${actIn("tip", "Tipul lucrării")}
@@ -430,6 +430,11 @@ $("#actForm").addEventListener("input", (e) => {
   if (x.a === "loc" || x.pk === "loc") actPlaces(e.target.value);
 });
 $("#actForm").addEventListener("change", (e) => {
+  if (e.target.dataset.k === "acte") {                                     // la o clădire fără acte nu se trece valoarea de impozitare
+    const i = e.target.closest("tr").querySelector("[data-k=impozit]"), on = e.target.checked;
+    if (on) i.value ||= i.dataset.was || ""; else { i.dataset.was = i.value; i.value = ""; }
+    i.disabled = !on; i.placeholder = on ? "din certificat" : "fără acte";
+  }
   if (e.target.id === "actWho") {
     const o = U.p.persoane[+e.target.value];
     for (const k of ["nume", "localitate", "strada", "nr", "serie", "nrci", "cnp", "tel", "email"]) { $("#a_c_" + k).value = o[k] || ""; U.touched.add("a:c_" + k); }

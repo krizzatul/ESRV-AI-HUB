@@ -1,5 +1,8 @@
 # Noutăți eSurvey AI Hub
 
+## 0.16.4 — clădiri fără acte
+- **La o clădire fără acte nu se trece valoarea de impozitare:** câmpul e închis, CP-ul nu o conține, iar verificarea nu mai spune că lipsește.
+
 ## 0.16.3 — titluri scrise greșit de model
 - **Actul se recunoaște și când modelul greșește o literă în titlu**, de exemplu „LOCUIȚEI” în loc de „LOCUINȚEI”. Valabil pentru toate felurile de acte și pentru valoarea din certificatul fiscal.
 - Numele, numerele și emitenții nu se îndreaptă niciodată singure.

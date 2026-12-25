@@ -172,7 +172,7 @@ def cpxml(d: dict) -> bytes:
         address(i, d["sirsup"], d["siruta"], yes, s["tip"] if s["nume"] else "", s["nume"], s["nr"])
     for i, b in enumerate(blds, 1):
         row("Building", ("BUILDINGID", i), ("LANDID", 1), ("ADDRESSID", n + 1 + i), ("BUILDNO", b["nr"]), ("MEASUREDAREA", whole(b["mp"])), ("TOTALAREA", whole(b["mp"] if abs(b["desf"] - b["mp"]) < 0.051 else b["desf"])), ("BUILDINGDESTINATION", b["cod"]),
-            ("LEVELSNO", levels(b["regim"])), ("TAXVALUE", b["impozit"] or None), ("NOTES", note(b)), ("ISLEGAL", "true" if b["acte"] else "false"), ("LEGALAREA", whole(b["mp_acte"]) if b["acte"] and b["mp_acte"] else None),
+            ("LEVELSNO", levels(b["regim"])), ("TAXVALUE", b["impozit"] or None if b["acte"] else None), ("NOTES", note(b)), ("ISLEGAL", "true" if b["acte"] else "false"), ("LEGALAREA", whole(b["mp_acte"]) if b["acte"] and b["mp_acte"] else None),
             ("TOPONO", ""), ("IUWITHLANDBOOK", 0))
     for i, a in enumerate(map(deed, d["acte"]), 1):
         row("Deed", ("DEEDID", i), ("DEEDNUMBER", a["nr"]), ("DEEDDATE", a["data"] + "T00:00:00Z"), ("DEEDTYPE", a["tip"]), ("AUTHORITY", a["emitent"]), ("FILEID", 1))
