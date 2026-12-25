@@ -34,7 +34,7 @@ def test_felul_si_emitentul(text, fel, emitent):
 def test_randurile_completate_nu_se_schimba():
     done = [{"nr": "01", "data": "05.02.2026", "fel": "Act de constatare", "emitent": "Ing. X"}, {"nr": "5", "data": "01.02.2026", "fel": "Certificat de urbanism", "emitent": "Primăria Loc. Eforie Sudesti"},
             {"nr": "6", "data": "01.02.2026", "fel": "", "emitent": "Primăria Loc. Eforie Sudești"}]
-    assert acte.fill(["Act nr. 01 din 05.02.2026", "Alt fel nr. 5 din 01.02.2026", "Act nr. 5 din 01.02.2026 – Altcineva", "Act nr. 6 din 01.02.2026", "Act nr. 9 din 01.02.2026", "ceva", "Certificat de urbanism nr. 5 din 01.02.2026 – Primăria Loc. Eforie Sudesti"], done) == \
+    assert acte.fill(["Act nr. 01 din 05.02.2026", "Alt fel nr. 5 din 01.02.2026", "Act nr. 5 din 01.02.2026 – Altcineva", "Act nr. 6 din 01.02.2026", "Act nr. 9 din 01.02.2026", "ceva", "Certificat de urbanism nr. 5 din 01.02.2026 – Primăria Loc. Eforie Sudesti"], done, True) == \
         ["Act de constatare nr. 01 din 05.02.2026 – Ing. X", "Alt fel nr. 5 din 01.02.2026 – Primăria Loc. Eforie Sudești", "Certificat de urbanism nr. 5 din 01.02.2026 – Altcineva",
          "Act nr. 6 din 01.02.2026 – Primăria Loc. Eforie Sudești", "Act nr. 9 din 01.02.2026", "ceva", "Certificat de urbanism nr. 5 din 01.02.2026 – Primăria Loc. Eforie Sudești"]
 

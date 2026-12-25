@@ -76,12 +76,13 @@ def test_potrivirea_cu_proprietarii():
     c = {"nume": "CI A.pdf", "persoana": "Popeșcușcu Ana Maria", "stare": "citit", **b.recognise([card()])}
     empty = dict.fromkeys(b.FIELDS, "") | {"fizica": True}
     people = [empty | {"nume": "POPEŞCUŞCU ANA-MARIA", "familie": "Popeșcușcu", "prenume": "Ana-Maria", "strada": "", "tip_strada": "STR", "cnp": ""}, empty | {"nume": "ALTUL DAN", "familie": "Altul", "prenume": "Dan"}]
-    got, free = b.fill(people, [c, {**c, "nume": "CI B.pdf", "familie": "Nimeni", "prenume": "Ion"}])
+    r = b.fill(people, [c, {**c, "nume": "CI B.pdf", "familie": "Nimeni", "prenume": "Ion"}])
+    got, free = r["persoane"], r["libere"]
     assert got[0]["cnp"] == c["cnp"] and got[0]["strada"] == "Florilor" and got[1] == people[1] and free == ["CI B.pdf"]
-    typed = b.fill([people[0] | {"cnp": "scris de om"}], [c])[0][0]
+    typed = b.fill([people[0] | {"cnp": "scris de om"}], [c])["persoane"][0]
     assert typed["cnp"] == "scris de om" and b.differences(typed, c) == (["CNP-ul"], [])
     assert b.differences(got[0] | {"numar": "12A"}, c) == ([], ["numărul străzii"])
-    assert b.owner_of(people[0], [c, {**c, "nume": "copie.pdf"}]) is None                 # două acte la fel: nu se ghicește
+    assert b.match([people[0]], [c, {**c, "nume": "copie.pdf"}]) == ({}, {0: [0], 1: [0]})                 # două acte la fel: nu se ghicește
 
 
 def test_fisierele_din_folder():

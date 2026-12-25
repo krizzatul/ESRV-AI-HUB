@@ -145,9 +145,9 @@ def licence(s: str) -> str:
     return f"{m[1].upper()} {m[2]}" if m else ""
 
 
-def filename(d: dict) -> str:
+def filename(d: dict, full: bool = False) -> str:
     year = (re.search(r"\d{4}", d["data"]) or [""])[0]
-    return f"{licence(d['autorizatie'])}_{year}_{d['nr_cp']}.cpxml"
+    return ("PROVIZORIU " if d.get("provizoriu") and full else "") + f"{licence(d['autorizatie'])}_{year}_{d['nr_cp']}.cpxml"
 
 
 def cpxml(d: dict) -> bytes:
@@ -177,7 +177,7 @@ def cpxml(d: dict) -> bytes:
     for i, a in enumerate(map(deed, d["acte"]), 1):
         row("Deed", ("DEEDID", i), ("DEEDNUMBER", a["nr"]), ("DEEDDATE", a["data"] + "T00:00:00Z"), ("DEEDTYPE", a["tip"]), ("AUTHORITY", a["emitent"]), ("FILEID", 1))
     who = re.sub(r"^(pfa|ing|dr|teh|sing)\.?\s+", "", d["executant"], flags=re.I)
-    row("FileDescription", ("FILENAME", filename(d)), ("FILEVERSION", VERSIUNE), ("OPERATIONTYPE", "UPDATE_DATA_LAND"), ("LICENSEDNAME", who), ("LICENSENUMBER", licence(d["autorizatie"])), ("FILEID", 1))
+    row("FileDescription", ("FILENAME", filename(d, True)), ("FILEVERSION", VERSIUNE), ("OPERATIONTYPE", "UPDATE_DATA_LAND"), ("LICENSEDNAME", who), ("LICENSENUMBER", licence(d["autorizatie"])), ("FILEID", 1))
     legal = sum(int(whole(b["mp_acte"])) for b in blds if b["acte"] and b["mp_acte"])
     row("Land", ("LANDID", 1), ("PAPERCADNO", d["ie"]), ("PAPERLANDBOOKNO", d["ie"]), ("TOPONO", ""), ("ADDRESSID", n + 1), ("MEASUREDAREA", whole(d["mp"])), ("PARCELLEGALAREA", whole(d["mp_acte"])), ("ISNEW", "false"),
         ("FILEID", 1), ("BUILDINGLEGALAREA", legal or None))

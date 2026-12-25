@@ -1,5 +1,28 @@
 # Noutăți eSurvey AI Hub
 
+## 0.16.1 — reparații după auditul independent
+- **Lucrările nu se mai amestecă** (AUD-001): un răspuns întârziat al unei lucrări închise nu mai schimbă nimic în cea deschisă. Fiecare persoană are identificatorul ei, deci ștergerea sau reordonarea nu mută datele la altcineva.
+- **Ce ai scris sau ai șters de mână rămâne** (AUD-002): citirea buletinelor și a actelor completează doar câmpurile neatinse. Diferențele se afișează, iar când nu e sigur al cui e un buletin, alegi tu.
+- **Punctele GPS și ale stației totale** (AUD-003): pragul de 50 mm dă același rezultat oriunde în Stereo 70, iar un punct redenumit nu mai poate înlocui altul (GPS1, apoi GPS1_2). Același număr la două poziții din același carnet păstrează ambele puncte.
+- **„Fără acte”** (AUD-004) se recunoaște și cu diacritice. PAD-ul are întâietate față de CP-ul deja făcut, iar contradicția apare la verificare.
+- **CP-ul și DXF-urile cu probleme grave nu mai ies ca piese finale** (AUD-005): suprapuneri, contururi care ies din teren, numere repetate, situație juridică contradictorie. În arhivă intră doar variante marcate PROVIZORIU, în folder separat, iar pagina și raportul spun de ce.
+- Imobilul cu **mai multe parcele** (AUD-006) oprește CP-ul final, până când CP-ul va putea cuprinde toate parcelele.
+- **Contururile de pe straturile Imobil și Cladiri nu se mai pierd** (AUD-007): construcțiile sub 0,5 mp se citesc, iar cele care nu pot fi citite apar cu motivul și poziția lor și opresc piesele finale.
+- **Listele nu se mai taie** (AUD-009): până la 100 de proprietari, acte și construcții. Peste limită apare un mesaj și nu se face nicio piesă.
+- **Puncte pierdute încă de la citirea carnetului:** același nume dat la două poziții aflate la peste 5 cm păstrează ambele puncte, și în carnetul stației totale, și în GPS, și în fișierele cu puncte. Peste 5000 de puncte apare un mesaj, nu o listă tăiată.
+- **Orice problemă gravă oprește piesele**, dacă nu e trecută anume ca informativă (de exemplu diferențele față de un CP vechi). Oprește și construcția din cartea funciară la care nu ai ales ce se întâmplă, și PAD-ul care diferă de planul DXF.
+- **Memoriul, inventarele, cererea și declarația** ies și ele ca PROVIZORIU când planul are probleme grave, fiindcă folosesc aceleași suprafețe și coordonate. Când e oprit doar CP-ul, rămân finale.
+- **Buletinul altei persoane** oprește CP-ul. Un prenume în plus sau numele inversat doar se semnalează.
+- **CP-ul altui imobil**, rămas în folder, nu mai schimbă nimic: nici datele propuse, nici categoria, scopul, cererea sau CP-ul nou.
+- **Stațiile din GPS care nu apar în carnetul stației totale** nu au fost folosite: nu intră în inventar și nu mai apar nici la punctele GPS fără soluție fixă.
+- **PAD-ul e sursa pieselor** când în folder sunt și DXF-uri. Planurile se compară în ambele sensuri: o clădire care e doar într-unul oprește piesele.
+- **Schimbarea categoriei de folosință** se ia din ce alegi în pagină.
+- **În PAD** se văd și arcele din poliliniile vechi, contururile desenate de două ori și clădirile din afara terenului. O clădire desenată și pe alt strat nu se mai pierde.
+- Un **nor de puncte text** (PLY, PTS) cu mai puține puncte decât scrie în el e refuzat.
+- Un **nor de puncte citit doar parțial** e refuzat, cu numărul de puncte citite.
+- Dacă Windows **nu poate cripta o parolă**, modificarea nu se salvează și apare un mesaj; pe disc nu mai ajunge parola necriptată.
+- Pagina „Actualizare” are teste într-un browser adevărat, rulate la fiecare modificare.
+
 ## 0.16.0 — datele proprietarilor, citite din buletine
 - În Actualizare, Hub-ul citește copiile de buletin din folderul **Documente**, numite `CI Nume Proprietar.pdf`, și completează numele, prenumele, CNP-ul, seria, numărul și domiciliul. Merge și cu PDF-ul făcut de RO CEI Reader.
 - CNP-ul, seria și numărul se verifică cu cifrele de control din rândurile de jos ale buletinului. Ce nu iese limpede rămâne gol.
