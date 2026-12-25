@@ -3,6 +3,8 @@
 ## 0.16.3 — titluri scrise greșit de model
 - **Actul se recunoaște și când modelul greșește o literă în titlu**, de exemplu „LOCUIȚEI” în loc de „LOCUINȚEI”. Valabil pentru toate felurile de acte și pentru valoarea din certificatul fiscal.
 - Numele, numerele și emitenții nu se îndreaptă niciodată singure.
+- **Certificatul fiscal (issue #36):** se citesc și tabelele mici lipite ca imagine, iar sumele fără zecimale sau scrise sub altă denumire se iau ori se semnalează, nu se pierd.
+- **Totalul din certificat e folosit drept control:** dacă valorile clădirilor nu dau totalul, valoarea de impozitare rămâne goală și pagina spune de ce.
 
 ## 0.16.2 — citirea scanărilor
 - **Actele și buletinele scanate rămâneau uneori necitite**, deși erau lizibile: modelul `qwen3-vl:8b` raționează înainte să scrie și uneori nu mai ajunge la text. Hub-ul folosește acum **`qwen3-vl:8b-instruct`**, care scrie direct textul, imediat ce îl descarci din Server Manager. Până atunci rămâne pe cel vechi și, când nu primește text, mai încearcă o dată fără raționament.

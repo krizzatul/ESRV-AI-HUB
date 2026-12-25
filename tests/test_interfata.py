@@ -66,13 +66,14 @@ class Site:
             why = "Modelul „x” nu a scos niciun text din pagină." if body["pagina"] in self.silent else ""
             pages = list(body["texte"])
             pages[body.get("poz", len(pages)):body.get("poz", len(pages)) + 1] = [None if why else text]
+            part_of = lambda l: {"indoiala": acte.doubt(acte.recognise(l)["fel"], "\n".join(p for p in l if p))}  # noqa: E731
             part = {"text": text, "necitit": why, "partial": body["pagina"] in self.cut}
             if path.endswith("/act") and body.get("baza"):         # imaginea dintr-o pagină cu text
                 text, odd = acte._with_picture(body["baza"], text)
                 pages[body["poz"]] = text
-                return {**acte.recognise(pages), **part, "text": text, "partial": part["partial"] or bool(odd), "motiv": odd}
+                return {**acte.recognise(pages), **part, "text": text, "partial": part["partial"] or bool(odd), "motiv": odd, **part_of(pages)}
             if path.endswith("/act"):
-                return {**acte.recognise(pages), **part}
+                return {**acte.recognise(pages), **part, **part_of(pages)}
             return {**buletin.recognise(pages, body["persoana"]), **part, "gata": False}
         if path.endswith("/propune"):
             return self.proposals.pop(0)
@@ -484,3 +485,18 @@ def test_fara_model_valoarea_ramane_goala(site):
     site.fail = {}
     again(site)
     assert site.page.evaluate(WORTH) == ["1000", "2000"]
+
+
+def test_totalul_certificatului_se_controleaza_la_sfarsit(site):  # issue #36
+    total = "Total valoare imp. cladire 3000 lei"
+    site.open([], [scan("71", F1 + "\n" + total, MORE), scan("72", F1 + "\n" + total, "pagina 2")], rows("71", "72"))
+    settle(site)
+    note = site.page.inner_text("#actScan")
+    assert site.page.evaluate(WORTH) == ["1000", "2000"] and site.page.evaluate(WORTH.replace("71", "72")) == []
+    assert "Citit parțial: actul 72" in note and "3000.00" in note and "actul 71" not in note
+
+
+def test_suma_intreaga_din_tabelul_mic_se_spune(site):
+    site.open([], [fiscal_mixed("Construcție | Valoare impozabilă (lei)\nC2 | 2000")], rows("71"))
+    settle(site)
+    assert "(2000)" in site.page.inner_text("#actScan") and site.page.evaluate(WORTH) == []
