@@ -839,7 +839,7 @@ async def api_act_check(request: Request, s=Depends(require_user)):
     def work(files, form):
         d = actualizare.build(files, form)
         res = actualizare.check(d)
-        return {"rezultate": res, "oprite": {k: v for k, v in actualizare.stopped(res).items() if d["gen_" + k]}, "scop": actualizare.scope(d), "bife": actualizare.ticks(d) + (["partea II, notarea: adresa"] if actualizare.new_address(d) else [])}
+        return {"rezultate": res, "oprite": actualizare.drafts(d, res), "scop": actualizare.scope(d), "bife": actualizare.ticks(d) + (["partea II, notarea: adresa"] if actualizare.new_address(d) else [])}
     return await _act(request, work)
 
 
@@ -848,7 +848,7 @@ async def api_act_zip(request: Request, s=Depends(require_user)):
     def work(files, form):
         d = actualizare.build(files, form)
         res = actualizare.check(d)
-        return d["ie"], actualizare.archive(d, res), [k for k in actualizare.stopped(res) if d["gen_" + k]]
+        return d["ie"], actualizare.archive(d, res), list(actualizare.drafts(d, res))
     ie, b, stop = await _act(request, work)
     audit(s["user"], "piese de actualizare", f"IE {ie}"[:60], s["ip_now"])
     return Response(b, media_type="application/octet-stream", headers={"Content-Disposition": 'attachment; filename="actualizare.zip"', "X-Hub-Provizoriu": ",".join(stop)})

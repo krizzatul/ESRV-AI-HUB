@@ -23,6 +23,7 @@
 - **Listele nu se mai taie** (AUD-009): până la 100 de proprietari, acte și construcții. Peste limită apare un mesaj și nu se face nicio piesă.
 - **Puncte pierdute încă de la citirea carnetului:** același nume dat la două poziții aflate la peste 5 cm păstrează ambele puncte, și în carnetul stației totale, și în GPS, și în fișierele cu puncte. Peste 5000 de puncte apare un mesaj, nu o listă tăiată.
 - **Orice problemă gravă oprește piesele**, dacă nu e trecută anume ca informativă (de exemplu diferențele față de un CP vechi). Oprește și construcția din cartea funciară la care nu ai ales ce se întâmplă, și PAD-ul care diferă de planul DXF.
+- **Memoriul, inventarele, cererea și declarația** ies și ele ca PROVIZORIU când planul are probleme grave, fiindcă folosesc aceleași suprafețe și coordonate. Când e oprit doar CP-ul, rămân finale.
 - **Buletinul altei persoane** oprește CP-ul. Un prenume în plus sau numele inversat doar se semnalează.
 - **CP-ul altui imobil**, rămas în folder, nu mai completează nimic în lucrarea deschisă.
 - **În PAD** se văd și arcele din poliliniile vechi, contururile desenate de două ori și clădirile din afara terenului. O clădire desenată și pe alt strat nu se mai pierde.
