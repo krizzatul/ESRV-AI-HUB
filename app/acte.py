@@ -9,7 +9,7 @@ import unicodedata
 from functools import lru_cache
 from pathlib import Path
 
-from . import localitati
+from . import fiscal, localitati
 
 NAME = re.compile(r"(\d+)-(\d\d)(\d\d)(\d{4})\.pdf", re.I)       # „număr-ZZLLAAAA.pdf”
 PAGES, TEXT_PAGES, PAGE_BYTES = 20, 60, 4 * 1024 ** 2          # pagini scanate, respectiv cu text, la un act
@@ -192,66 +192,19 @@ def issuer(fel: str, t: str) -> str:
     return ""
 
 
-# rubrica și variantele ei; suma e după două puncte sau pe același rând, nu în tabelul de dedesubt
-_WORTH = r"valoare\s+(?:de\s+)?(?:impunere|impozitare|impozabila)"
-_TAX = _WORTH + r"\s+(?:a\s+)?cladir(?:e|ii)(?:\s*\(?(?:lei|ron)\)?)?(?:\s*[:=]\s*|[ \t]*\|?[ \t]*)(\d[\d.,]*\d)(?![\d.,]*(?:[ \t]*\|[ \t]*\d|[a-z]))"
-_TOTAL = r"total\s+valoare\s+imp\w*\.?\s+cladir\w*\s*:?\s*(\d[\d.,]*\d)"
-
-
-def _money(s: str) -> str:
-    """„2.000,50”, „2000.50” și „2000,5” sunt aceeași sumă."""
-    m = re.fullmatch(r"(.*?)(?:[.,](\d{1,2}))?", s)
-    return (re.sub(r"\D", "", m[1]).lstrip("0") or "0") + "." + (m[2] or "").ljust(2, "0")
-
-
 def tax_values(fel: str, t: str) -> list:
     """Valorile de impunere ale clădirilor din certificatul fiscal."""
-    if fel != FISCAL:
-        return []
-    by: dict = {}
-    for v in re.findall(_TAX, _mend(_flat(t))):
-        by.setdefault(_money(v), v)
-    return list(by.values())[:20]
-
-
-def _sums(t: str) -> tuple:
-    """(suma valorilor găsite, suma totalurilor scrise în certificat sau None). O valoare repetată poate fi a două clădiri sau aceeași scrisă de două ori: contează varianta care dă totalul."""
-    low = _mend(_flat(t))
-    totals = [float(_money(v)) for v in re.findall(_TOTAL, low)]
-    vals, total = [_money(v) for v in re.findall(_TAX, low)], sum(totals) if totals else None
-    return min((sum(map(float, vals)), sum(map(float, set(vals)))), key=lambda x: abs(x - (total or 0)) if totals else 0), total
+    return fiscal.read(_mend(_flat(t)))[0] if fel == FISCAL else []
 
 
 def doubt(fel: str, t: str) -> str:
-    """De ce s-ar putea să lipsească o valoare din certificatul fiscal; gol dacă nu e niciun semn."""
-    if fel != FISCAL:
-        return ""
-    got, total = _sums(t)
-    if total is not None and abs(got - total) > 0.05:
-        return f"Valorile clădirilor găsite dau {got:.2f}, iar totalul din certificat e {total:.2f}. Verifică tu certificatul."
-    low = re.sub(_TAX, " ", _mend(_flat(t)))
-    if re.search(_WORTH + r"(?!\s+(?:a\s+)?(?:pentru\s+)?(?:teren|mijloc|auto|vehicul))", low):
-        return "Certificatul are o rubrică de valoare din care nu am putut lua sigur suma. Verifică tu certificatul."
-    return ""
-
-
-_NUMBER = r"(?<![\w.,/-])(\d{1,3}(?:[. ]\d{3})+(?:,\d{1,2})?|\d+(?:[.,]\d{1,2})?)(?![\w/-]|[.,]\d|\s*(?:mp|m2|m²)\b)"
-_NOT_MONEY = r"\b(?:nr|numar|art|alin|legea|lege|anul|cod|cui|cif|tel|telefon|fax|lot|parcela|din|data)\W*$"       # ce urmează nu e o sumă
+    """De ce s-ar putea să lipsească sau să fie greșită o valoare din certificatul fiscal; gol dacă nu e niciun semn."""
+    return fiscal.read(_mend(_flat(t)))[1] if fel == FISCAL else ""
 
 
 def _with_picture(base: str, said: str) -> tuple:
     """(textul paginii cu valorile din imaginea ei, de ce nu e sigur). Textul digital rămâne cum e: citirea unei imagini îl poate doar strica."""
-    if not said.strip():
-        return base, "Modelul nu a văzut text într-o imagine din pagină. Dacă nu e doar o semnătură sau o poză, verifică tu certificatul."
-    low = _mend(_flat(said))
-    found, had = re.findall(_TAX, low), {_money(v) for v in re.findall(_TAX, _mend(_flat(base)))}
-    own = {_money(v) for v in [*re.findall(r"\d[\d.,]*\d", base), *found]}
-    text = base + "".join(f"\nValoare impunere cladire: {v}" for v in found if _money(v) not in had)
-    rest = re.sub(_TAX, " ", low)
-    loose = [m[1] for m in re.finditer(_NUMBER, rest) if float(_money(m[1])) >= 100 and _money(m[1]) not in own and not re.search(_NOT_MONEY, rest[max(0, m.start() - 14):m.start()])]
-    if loose or re.search(_WORTH, rest):
-        return text, "Într-o imagine din pagină apar valori pe care nu le-am putut lega sigur de o clădire" + (f" ({', '.join(loose[:5])})" if loose else "") + ". Verifică tu certificatul."
-    return text, ""
+    return fiscal.add_picture(base, _mend(_flat(base)), _mend(_flat(said)))
 
 
 def _telling(page) -> tuple | None:
@@ -419,8 +372,7 @@ def ocr(image: str, before: list, at: int | None = None, base: str = "") -> dict
     if base:
         if not got["emitent"] and r["text"]:                      # emitentul poate fi tocmai în imagine
             got["emitent"] = recognise([*pages[:at], pages[at] + "\n" + r["text"], *pages[at + 1:]])["emitent"]
-        found, total = _sums(text)
-        if not r["text"].strip() and not r["necitit"] and total is not None and abs(found - total) <= 0.05:
+        if not r["text"].strip() and not r["necitit"] and fiscal.confirmed(_mend(_flat(text))):
             odd = ""                                              # imaginea fără text nu ascunde nimic: valorile dau totalul
         r = {**r, "text": pages[at][:20000], "partial": r["partial"] or bool(odd) and not r["necitit"]}
     return {**got, **r, "motiv": odd, "indoiala": doubt(got["fel"], text)}

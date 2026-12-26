@@ -14,7 +14,7 @@ from datetime import date, datetime
 from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
 
-from . import acte, buletin, cad, cpgen, extras, geodata, localitati, topo, word
+from . import acte, buletin, cad, cpgen, extras, fiscal, geodata, localitati, topo, word
 
 EXT = {".pdf", ".dxf", ".dwg", ".cpxml", ".rw5", ".crd", ".txt", ".csv", ".dat", ".asc"}
 MAX_POINTS = 5000
@@ -675,9 +675,9 @@ def propose(files: list) -> dict:
     for b in blds:
         if not b["acte"]:
             b["impozit"] = ""
-    legal, worth = [b for b in blds if b["acte"]], {v for a in d["acte_pdf"] for v in a.get("impozit") or []}
-    if len(legal) == 1 and len(worth) == 1 and not legal[0]["impozit"]:      # o singură clădire cu acte și o singură valoare: nu încape îndoială
-        legal[0]["impozit"] = next(iter(worth))
+    legal = [b for b in blds if b["acte"]]
+    if len(legal) == 1 and not legal[0]["impozit"]:               # o singură clădire cu acte și o singură valoare: nu încape îndoială
+        legal[0]["impozit"] = fiscal.single(d["acte_pdf"])
     people = buletin.fill(_owners(d, adr), d["buletine"])["persoane"]
     return {"adresa": adr, "ie": (ex or {}).get("cf", "") or ((cp or {}).get("terenuri") or [{}])[0].get("cad", ""), "cat": (t.get("categorii") or [soil.get("cat", "")])[0], "intravilan": (cp or {}).get("intravilan", True), "mentiuni_teren": t.get("mentiuni", "") or soil.get("note", ""),
             "loc": _place(ex, cp, adr), "nr_cp": "", "gen_cp": cp is None, "gen_dxf": not (d["planuri"].get("plan") and d["planuri"].get("eterra")), "proprietari": ", ".join(dict.fromkeys(ro(q["nume"]) for e in (extras.owners(ex) if ex else []) for q in e["persoane"])),

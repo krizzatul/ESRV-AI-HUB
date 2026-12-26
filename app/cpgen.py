@@ -33,6 +33,8 @@ def whole(v) -> str:
 def tax(s: str) -> str:
     """Valoarea din certificatul fiscal, rotunjită mereu în sus: „45.538,12” → „45539”."""
     s = re.sub(r"(?i)[\s\u00a0]|lei|ron", "", str(s or ""))
+    if re.fullmatch(r"\d{1,3}(,\d{3})+(\.\d{1,2})?|.*\..*,\d{3,}", s):      # „12,345” și „12,345.67” se pot citi în două feluri: nu se ghicește
+        return ""
     if "," in s:
         s = s.replace(".", "").replace(",", ".")
     elif re.fullmatch(r"\d{1,3}(\.\d{3})+", s):                    # „45.538”: punctul desparte miile

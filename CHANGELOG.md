@@ -2,6 +2,10 @@
 
 ## 0.16.4 — clădiri fără acte
 - **La o clădire fără acte nu se trece valoarea de impozitare:** câmpul e închis, CP-ul nu o conține, iar verificarea nu mai spune că lipsește.
+- **Certificatul fiscal (issue #38):** o sumă se ia întreagă sau deloc. „12 345,67” se citește corect, iar una care se poate citi în două feluri se lasă pe seama ta.
+- **Totalul nu mai e luat drept valoarea unei clădiri**, oricum ar fi scris, și se verifică și când e într-o imagine.
+- **Două clădiri cu aceeași valoare** se numără ca două când totalul o arată, iar valoarea nu se mai propune singură.
+- **O sumă dintr-un tabel de clădiri** se semnalează și când e sub 100 sau seamănă cu un număr de act.
 
 ## 0.16.3 — titluri scrise greșit de model
 - **Actul se recunoaște și când modelul greșește o literă în titlu**, de exemplu „LOCUIȚEI” în loc de „LOCUINȚEI”. Valabil pentru toate felurile de acte și pentru valoarea din certificatul fiscal.
