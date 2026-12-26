@@ -42,7 +42,7 @@ def _stamp(png: bytes) -> str:
 class Doc:
     """Unități: puncte tipografice pentru spații și mărimi, centimetri pentru retrageri și coloane."""
 
-    def __init__(self, font="Calibri", size=11, margin=1.27, line=1.0, footer="", border=False, stamp=None):
+    def __init__(self, font="Times New Roman", size=11, margin=1.27, line=1.0, footer="", border=False, stamp=None):
         self.font, self.size, self.margin, self.line, self.footer, self.border, self.stamp = font, size, margin, line, footer, border, stamp
         self.body: list = []
 

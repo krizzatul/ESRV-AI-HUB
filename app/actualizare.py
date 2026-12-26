@@ -1818,7 +1818,7 @@ def declaratie(d: dict) -> bytes:
     w, on = word.Doc(size=10.5, margin=1.6), d["decl"]
     _office(w, d, "14")
     w.p("DECLARAȚIE", align="center", bold=True, size=12, before=14, after=12)
-    k = {"line": 1.25, "align": "both"}
+    k = {"line": 1.4, "align": "both"}
     aut = re.search(r"(RO-[A-Z]+(?:-[A-Z]+)*)\s*,?\s*(?:nr\.?)?\s*(\d+)", d["autorizatie"], re.I)
     place = re.sub(r"^UAT [^,]+,\s*", "", d["adresa"])
     w.p("Subsemnatul(a),", _dots(d["c_nume"], 40), ", domiciliat(ă) în localitatea", _dots(d["c_localitate"]), ", str.", _dots(d["c_strada"], 26), " nr.", _dots(d["c_nr"], 8), ", legitimat(ă) cu CI/BI seria", _dots(d["c_serie"], 6), " nr.",
@@ -1835,7 +1835,7 @@ def declaratie(d: dict) -> bytes:
     who = [_dots(re.sub(r"^(pfa|ing|dr|teh|sing)\.?\s+", "", d["executant"], flags=re.I), 34), " (autorizație categoria", _dots(d["categorie"], 5), " seria", _dots(aut[1] if aut else "", 12), " nr.", _dots(aut[2] if aut else "", 10), ")"]
     w.p("Îmi asum întreaga răspundere pentru punerea la dispoziția persoanei autorizate", *who, " a următoarelor acte doveditoare ale dreptului de proprietate:", first=1.2, before=10, **k)
     for x in [*d["acte"], *[""] * max(0, 6 - len(d["acte"]))]:
-        w.p(x or "." * 120, num="-", left=1.8, first=-0.6, line=1.15)
+        w.p(x or "." * 120, num="-", left=1.8, first=-0.6, line=1.3)
     w.p("în vederea identificării limitelor bunului imobil măsurat, pentru executarea documentației cadastrale, participând la măsurătoare.", before=10, **k)
     w.p("Data ", _dots(d["data"], 20), before=10, after=10, left=1.2)
 

@@ -68,7 +68,7 @@ def test_semnatura_sta_jos_cu_ultimul_rand(files):
     pins = [re.search(r"<w:framePr [^>]*/>", x) for x in p]
     assert [bool(x) for x in pins[-4:]] == [True, True, True, False] and not any(pins[:-4])
     assert len({x[0] for x in pins[-4:-1]}) == 1 and 'w:vAnchor="page"' in pins[-2][0]      # aceeași poziție, deci un singur bloc
-    assert re.search(r"<w:i/>.*?Aut\. Seria", p[-2], re.S) and 'w:ascii="Calibri"' in part(b, "word/styles.xml")
+    assert re.search(r"<w:i/>.*?Aut\. Seria", p[-2], re.S) and 'w:ascii="Times New Roman"' in part(b, "word/styles.xml")
 
 
 def test_ordinea_elementelor_din_paragraf():
@@ -140,6 +140,6 @@ def test_toate_documentele_au_acelasi_font(files):
     for b in (act.cerere(d), act.declaratie(d), act.memoriu(d), act.inventare(d), act.carnet(d, "gps"), act.carnet(d, "ts"), act.raport(d, act.check(d))):
         xml = "".join(part(b, n) for n in zipfile.ZipFile(io.BytesIO(b)).namelist() if n.endswith(".xml"))
         fonts = set(re.findall(r'w:(?:ascii|hAnsi|cs|eastAsia)="([^"]+)"', xml))
-        assert "Calibri" in fonts and fonts <= {"Calibri", "Segoe UI Symbol"}
+        assert "Times New Roman" in fonts and fonts <= {"Times New Roman", "Segoe UI Symbol"}
         other = [re.sub(r"<[^>]+>", "", r) for r in re.findall(r"<w:r>.*?</w:r>", part(b, "word/document.xml"), re.S) if "Segoe UI Symbol" in r]
-        assert set("".join(other)) <= set("☐☒ ")                  # Calibri nu are căsuțele de bifat
+        assert set("".join(other)) <= set("☐☒ ")                  # Times New Roman nu are căsuțele de bifat
