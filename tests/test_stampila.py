@@ -48,7 +48,13 @@ def test_stampila_pe_fiecare_pagina(files):
         cx, cy = map(int, re.search(r'<wp:extent cx="(\d+)" cy="(\d+)"', foot).groups())
         assert cx == 1444755 and abs(cx / cy - 300 / 280) < 0.001                      # 4 cm, nedeformată
     assert not stamped(act.memoriu(d)) and "footerReference" not in part(act.carnet(d, "gps"), "word/document.xml")
-    assert "stampila" not in part(act.inventare(d), "word/footer1.xml")
+    b = act.inventare(d, png)
+    foot = part(b, "word/footer1.xml")
+    assert stamped(b) and "Stereografic 1970" in foot and foot.count("<w:drawing>") == 1
+    top, height = int(re.search(r'relativeFrom="page"><wp:posOffset>(\d+)</wp:posOffset></wp:positionV>', foot)[1]), int(re.search(r'cy="(\d+)"', foot)[1])
+    line = 29.7 - 0.8 - 0.55                                      # aici începe rândul din subsol
+    assert 'w:footer="454"' in part(b, "word/document.xml") and (top + height) / 360000 <= line + 0.1
+    assert not stamped(act.inventare(d)) and "drawing" not in part(act.inventare(d), "word/footer1.xml")
 
 
 def test_subsolul_cu_text_ramane(files):
@@ -89,7 +95,7 @@ def test_varianta_provizorie_ramane_nestampilata(files, monkeypatch):
         z = zipfile.ZipFile(io.BytesIO(act.archive(d, [], png)))
         return {n.rsplit("/", 1)[-1]: stamped(z.read(n)) for n in z.namelist() if n.endswith(".docx")}
     ok, draft = got({}), got({"word": ["x"]})
-    assert {k for k, v in ok.items() if v} == {"Memoriu Tehnic [Ordin 600].docx", "Carnet de masuratori GPS.docx", "Carnet de masuratori TS.docx"}
+    assert {k for k, v in ok.items() if v} == {"Memoriu Tehnic [Ordin 600].docx", "Inventare si calcul analitic.docx", "Carnet de masuratori GPS.docx", "Carnet de masuratori TS.docx"}
     assert {k for k, v in draft.items() if v} == {"Carnet de masuratori GPS.docx", "Carnet de masuratori TS.docx"}
 
 

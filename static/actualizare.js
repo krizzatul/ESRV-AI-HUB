@@ -355,7 +355,7 @@ function actRedraw(d) {
   U.p = { ...U.p, ...d, contururi: U.p.contururi.map((c, i) => ({ ...c, rol: i === +d.teren && d.teren !== "" ? "teren" : "" })) };
   actForm();
 }
-const ACT_STAMP = { lipsa: "Memoriul și carnetele au ieșit fără ștampilă: încarc-o din Setări → Ștampilă.", rol: "Memoriul și carnetele au ieșit fără ștampilă: o pune doar un cont de administrator.", altul: "Memoriul și carnetele au ieșit fără ștampilă: autorizația din formular nu e a ta." };
+const ACT_STAMP = { lipsa: "Memoriul, inventarele și carnetele au ieșit fără ștampilă: încarc-o din Setări → Ștampilă.", rol: "Memoriul, inventarele și carnetele au ieșit fără ștampilă: o pune doar un cont de administrator.", altul: "Memoriul, inventarele și carnetele au ieșit fără ștampilă: autorizația din formular nu e a ta." };
 const ACT_PIECE = { cp: "CP-ul", dxf: "DXF-urile", word: "Memoriul și inventarele" };
 async function actZip() {
   const d = actData(), b = $("#actZip"), lot = U.lot;

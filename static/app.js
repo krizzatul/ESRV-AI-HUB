@@ -607,7 +607,7 @@ function admSettings(el, part = "ai") {
 async function admStamp(el) {
   const has = (await fetch("/api/admin/stampila").catch(() => ({ ok: false }))).ok;
   el.innerHTML = `
-    <p class="muted" style="margin-top:0">Hub-ul pune ștampila cu semnătura ta pe fiecare pagină din memoriul tehnic și din carnetele de teren, în colțul din dreapta jos. O pune doar când descarci piesele dintr-un cont de administrator; memoriul provizoriu rămâne fără ea.</p>
+    <p class="muted" style="margin-top:0">Hub-ul pune ștampila cu semnătura ta pe fiecare pagină din memoriul tehnic, din inventarele de coordonate și din carnetele de teren, în colțul din dreapta jos. O pune doar când descarci piesele dintr-un cont de administrator; variantele provizorii rămân fără ea.</p>
     <p class="muted">Imaginea rămâne pe server, în folderul de date. Cea mai bună e un PNG cu fundal transparent.</p>
     ${has ? `<p><img id="stImg" class="stamp" alt="Ștampila și semnătura" src="/api/admin/stampila?v=${Date.now()}"></p>` : `<div class="notice">Nu e încărcată nicio ștampilă.</div>`}
     <div class="acts2"><button class="primary" id="stPick">${has ? "Înlocuiește imaginea" : "Alege imaginea"}</button>${has ? `<button id="stDel">Scoate</button>` : ""}<input type="file" id="stFile" accept=".png,.jpg,.jpeg" hidden></div>`;

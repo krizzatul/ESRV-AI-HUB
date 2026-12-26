@@ -1,5 +1,8 @@
 # Noutăți eSurvey AI Hub
 
+## 0.18.1 — ștampila pe inventare
+- **Inventarele de coordonate și calculul analitic** au ștampila cu semnătura pe fiecare pagină, în chenar, deasupra rândului „Sistem de proiecție utilizat”. Varianta provizorie rămâne fără ea. Tabelul punctelor măsurate e puțin mai îngust, ca ștampila să nu acopere codurile.
+
 ## 0.18.0 — ștampila și semnătura
 - **Ștampila cu semnătura** apare pe fiecare pagină din memoriul tehnic și din carnetele GPS și TS, în colțul din dreapta jos, în spatele textului. Imaginea se încarcă o singură dată, din Setări → Ștampilă.
 - **Imaginea stă doar pe server**, în folderul de date, și intră în copia de siguranță. O poate încărca, vedea și scoate doar un administrator.

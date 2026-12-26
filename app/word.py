@@ -25,15 +25,16 @@ def _run(text, bold=False, italic=False, under=False, size=None, color="", font=
     return f"<w:r>{f'<w:rPr>{pr}</w:rPr>' if pr else ''}{body}</w:r>"
 
 
-def _stamp(png: bytes) -> str:
-    """Ștampila, în spatele textului, în colțul din dreapta jos al fiecărei pagini: 4 cm, ca pe piesele depuse până acum."""
+def _stamp(png: bytes, at: tuple) -> str:
+    """Ștampila, în spatele textului, pe fiecare pagină: 4 cm, ca pe piesele depuse până acum. at: colțul ei din stânga sus, în centimetri de la marginea paginii."""
+    left, top = (round(v * 360000) for v in at)
     w, h = struct.unpack(">II", png[16:24])
     k = 1444755 / max(w, h)
     cx, cy = round(w * k), round(h * k)
     a, p = "http://schemas.openxmlformats.org/drawingml/2006/main", "http://schemas.openxmlformats.org/drawingml/2006/picture"
     return ('<w:r><w:drawing><wp:anchor xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" distT="0" distB="0" distL="0" distR="0" simplePos="0" relativeHeight="251658240" '
-            'behindDoc="1" locked="0" layoutInCell="1" allowOverlap="1"><wp:simplePos x="0" y="0"/><wp:positionH relativeFrom="page"><wp:posOffset>5828140</wp:posOffset></wp:positionH>'
-            f'<wp:positionV relativeFrom="page"><wp:posOffset>9030000</wp:posOffset></wp:positionV><wp:extent cx="{cx}" cy="{cy}"/><wp:effectExtent l="0" t="0" r="0" b="0"/><wp:wrapNone/>'
+            f'behindDoc="1" locked="0" layoutInCell="1" allowOverlap="1"><wp:simplePos x="0" y="0"/><wp:positionH relativeFrom="page"><wp:posOffset>{left}</wp:posOffset></wp:positionH>'
+            f'<wp:positionV relativeFrom="page"><wp:posOffset>{top}</wp:posOffset></wp:positionV><wp:extent cx="{cx}" cy="{cy}"/><wp:effectExtent l="0" t="0" r="0" b="0"/><wp:wrapNone/>'
             f'<wp:docPr id="1" name="Stampila" descr="Ștampila și semnătura executantului"/><wp:cNvGraphicFramePr/><a:graphic xmlns:a="{a}"><a:graphicData uri="{p}"><pic:pic xmlns:pic="{p}">'
             '<pic:nvPicPr><pic:cNvPr id="1" name="stampila.png"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="rId1"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>'
             f'<pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="{cx}" cy="{cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:anchor></w:drawing></w:r>')
@@ -42,8 +43,9 @@ def _stamp(png: bytes) -> str:
 class Doc:
     """Unități: puncte tipografice pentru spații și mărimi, centimetri pentru retrageri și coloane."""
 
-    def __init__(self, font="Times New Roman", size=11, margin=1.27, line=1.0, footer="", border=False, stamp=None):
-        self.font, self.size, self.margin, self.line, self.footer, self.border, self.stamp = font, size, margin, line, footer, border, stamp
+    def __init__(self, font="Times New Roman", size=11, margin=1.27, line=1.0, footer="", border=False, stamp=None, stamp_at=(16.19, 25.08), foot=None):
+        self.font, self.size, self.margin, self.line, self.footer, self.border, self.stamp, self.stamp_at = font, size, margin, line, footer, border, stamp, stamp_at
+        self.foot = foot if foot is not None else margin          # la câți centimetri de marginea de jos stă textul din subsol
         self.body: list = []
 
     def p(self, *parts, align="left", before=0, after=0, left=0.0, first=0.0, line=None, num=None, keep=False, tabs=(), rule=False, page=False, pin=None, **fmt):
@@ -102,7 +104,7 @@ class Doc:
         m = round(self.margin * 567)
         b = "".join(f'<w:{k} w:val="single" w:sz="6" w:space="12" w:color="auto"/>' for k in ("top", "left", "bottom", "right"))
         return ('<w:sectPr>' + ('<w:footerReference w:type="default" r:id="rId3"/>' if self.footer or self.stamp else "") + ('<w:type w:val="continuous"/>' if cont else "")
-                + f'<w:pgSz w:w="11906" w:h="16838" w:code="9"/><w:pgMar w:top="{m}" w:right="{m}" w:bottom="{m}" w:left="{m}" w:header="0" w:footer="{m if self.footer else 0}" w:gutter="0"/>'
+                + f'<w:pgSz w:w="11906" w:h="16838" w:code="9"/><w:pgMar w:top="{m}" w:right="{m}" w:bottom="{m}" w:left="{m}" w:header="0" w:footer="{round(self.foot * 567) if self.footer else 0}" w:gutter="0"/>'
                 + (f'<w:pgBorders w:offsetFrom="page">{b}</w:pgBorders>' if self.border else "")
                 + (f'<w:cols w:num="{cols}" w:space="567"/>' if cols > 1 else '<w:cols w:space="720"/>') + "</w:sectPr>")
 
@@ -126,7 +128,7 @@ class Doc:
         parts = {"word/document.xml": doc, "word/styles.xml": styles, "word/numbering.xml": numb}
         rels = [("rId1", "styles"), ("rId2", "numbering")]
         if self.footer or self.stamp:
-            parts["word/footer1.xml"] = f'<w:ftr {_NS}><w:p><w:pPr><w:jc w:val="right"/></w:pPr>{_stamp(self.stamp) if self.stamp else ""}{_run(self.footer) if self.footer else ""}</w:p></w:ftr>'
+            parts["word/footer1.xml"] = f'<w:ftr {_NS}><w:p><w:pPr><w:jc w:val="right"/></w:pPr>{_stamp(self.stamp, self.stamp_at) if self.stamp else ""}{_run(self.footer) if self.footer else ""}</w:p></w:ftr>'
             rels.append(("rId3", "footer"))
         types = {"document": "document.main", "styles": "styles", "numbering": "numbering", "footer1": "footer"}
         parts["[Content_Types].xml"] = ('<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" '

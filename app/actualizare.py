@@ -1859,8 +1859,9 @@ def _rows(pts: list) -> list:
     return [[p["n"], f"{p['x']:.3f}", f"{p['y']:.3f}", _z(p["z"]) if p.get("z") is not None else "", p.get("cod") or ""] for p in pts]
 
 
-def inventare(d: dict) -> bytes:
-    w = word.Doc(size=11, margin=1.6, footer="Sistem de proiecție utilizat: Stereografic 1970", border=True)
+def inventare(d: dict, stamp: bytes | None = None) -> bytes:
+    # ștampila stă în chenar, deasupra rândului din subsol
+    w = word.Doc(size=11, margin=1.6, footer="Sistem de proiecție utilizat: Stereografic 1970", border=True, stamp=stamp, stamp_at=(15.8, 24.4), foot=0.8)
     land, where = d["teren"], d["adresa"] or GAP.format("adresa")
 
     def title(a, b, page):
@@ -1874,7 +1875,7 @@ def inventare(d: dict) -> bytes:
             (2, 3.2, 3.2, 3.2), last=f"S = {round(d['mp'])} mp")
     if d["puncte"]:
         title("Inventar de coordonate", "puncte măsurate pentru imobilul situat în", True)
-        w.table([["Punct", "X [m]", "Y [m]", "Z [m]", "Cod"], *_rows(d["puncte"])], (2.4, 3.2, 3.2, 2.4, 3), size=10)
+        w.table([["Punct", "X [m]", "Y [m]", "Z [m]", "Cod"], *_rows(d["puncte"])], (1.9, 2.3, 2.3, 1.7, 2.7), size=10)      # lățimea lasă loc ștampilei pe paginile pline
     return w.save()
 
 
@@ -1945,16 +1946,17 @@ def ours(d: dict) -> bool:
 
 
 def archive(d: dict, res: list, stamp: bytes | None = None) -> bytes:
-    """stamp: ștampila cu semnătura, pentru memoriu și carnete; varianta provizorie a memoriului nu se ștampilează."""
+    """stamp: ștampila cu semnătura, pentru memoriu, inventare și carnete; varianta provizorie a primelor două nu se ștampilează."""
     f = io.BytesIO()
     with zipfile.ZipFile(f, "w", zipfile.ZIP_DEFLATED) as z:
         stop = drafts(d, res)
+        seal = None if "word" in stop else stamp
         docs = DRAFT if "word" in stop else "Documente/"          # carnetele sunt măsurătorile brute: rămân cum sunt
         if d["anexe"]:
             z.writestr(docs + "Cerere de receptie si inscriere [Anexa 13].docx", cerere(d))
             z.writestr(docs + "Declaratie proprietar [Anexa 14].docx", declaratie(d))
-        z.writestr(docs + "Memoriu Tehnic [Ordin 600].docx", memoriu(d, None if "word" in stop else stamp))
-        z.writestr(docs + "Inventare si calcul analitic.docx", inventare(d))
+        z.writestr(docs + "Memoriu Tehnic [Ordin 600].docx", memoriu(d, seal))
+        z.writestr(docs + "Inventare si calcul analitic.docx", inventare(d, seal))
         for k, n in (("gps", "GPS"), ("ts", "TS")):
             if d[k]:
                 z.writestr(f"Documente/Carnet de masuratori {n}.docx", carnet(d, k, stamp))
