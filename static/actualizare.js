@@ -355,6 +355,7 @@ function actRedraw(d) {
   U.p = { ...U.p, ...d, contururi: U.p.contururi.map((c, i) => ({ ...c, rol: i === +d.teren && d.teren !== "" ? "teren" : "" })) };
   actForm();
 }
+const ACT_STAMP = { lipsa: "Memoriul și carnetele au ieșit fără ștampilă: încarc-o din Setări → Ștampilă.", rol: "Memoriul și carnetele au ieșit fără ștampilă: o pune doar un cont de administrator.", altul: "Memoriul și carnetele au ieșit fără ștampilă: autorizația din formular nu e a ta." };
 const ACT_PIECE = { cp: "CP-ul", dxf: "DXF-urile", word: "Memoriul și inventarele" };
 async function actZip() {
   const d = actData(), b = $("#actZip"), lot = U.lot;
@@ -365,6 +366,8 @@ async function actZip() {
     saveBlob(await r.blob(), `Actualizare IE ${d.ie || "imobil"}.zip`.replace(/[\\/:*?"<>|]/g, " "));
     if (lot !== U.lot) return;
     const stop = (r.headers.get("x-hub-provizoriu") || "").split(",").filter(Boolean);
+    const bare = ACT_STAMP[r.headers.get("x-hub-stampila")];
+    if (!stop.length && bare) toast(bare);
     if (stop.length) toast(`${stop.map((k) => ACT_PIECE[k] || k).join(", ")} din arhivă: doar variantă provizorie, nu se depune. Motivele sunt la verificare.`, true);
     actCheck();
   } catch (e) { if (lot === U.lot) toast(e.message, true); } finally { b.disabled = false; }

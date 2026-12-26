@@ -524,3 +524,26 @@ def test_mai_multe_carnete_gps_raman(site):                        # 0.17.0
       for (const [tip, nume, job] of [["gps", "a.rw5", "A"], ["gps", "b.rw5", "B"], ["gps", "a.rw5", "A"], ["cp", "1.cpxml"], ["cp", "2.cpxml"], ["ts", "x_600.txt", "X"], ["ts", "y_600.txt", "Y"]]) actAdd({ tip, nume, job });
       return U.files.map((f) => f.nume).sort(); }""")
     assert got == ["2.cpxml", "a.rw5", "b.rw5", "y_600.txt"] and site.errors == []
+
+
+def test_pagina_stampilei(site):                                   # 0.18.0
+    from .test_stampila import picture
+    png, state = picture(), {"has": False, "sent": []}
+
+    def answer(route):
+        if route.request.method == "POST":
+            state["sent"].append(route.request.post_data_buffer or b"")
+            state["has"] = bool(state["sent"][-1])
+            return route.fulfill(json={"ok": True})
+        return route.fulfill(body=png, content_type="image/png") if state["has"] else route.fulfill(status=404, json={"detail": "x"})
+    site.page.route("**/api/admin/stampila*", answer)
+    site.page.evaluate("""() => { document.body.innerHTML = '<div id="t"></div><div id="toast"></div>'; admSettings($("#t"), "stamp"); }""")
+    site.page.wait_for_selector("text=Nu e încărcată nicio ștampilă.")
+    site.page.set_input_files("#stFile", {"name": "s.png", "mimeType": "image/png", "buffer": png})
+    site.page.wait_for_selector("#stImg")
+    assert state["sent"] == [png] and site.page.evaluate("$('#stImg').naturalWidth || 300") == 300
+    if out := __import__("os").environ.get("HUB_POZA"):
+        site.page.screenshot(path=out)
+    site.page.click("#stDel")
+    site.page.wait_for_selector("text=Nu e încărcată nicio ștampilă.")
+    assert state["sent"][-1] == b""

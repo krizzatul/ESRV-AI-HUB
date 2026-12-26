@@ -5,6 +5,7 @@ lucrării nu poate strica documentul.
 """
 import io
 import re
+import struct
 import zipfile
 from xml.sax.saxutils import escape
 
@@ -24,16 +25,34 @@ def _run(text, bold=False, italic=False, under=False, size=None, color="", font=
     return f"<w:r>{f'<w:rPr>{pr}</w:rPr>' if pr else ''}{body}</w:r>"
 
 
+def _stamp(png: bytes) -> str:
+    """Ștampila, în spatele textului, în colțul din dreapta jos al fiecărei pagini: 4 cm, ca pe piesele depuse până acum."""
+    w, h = struct.unpack(">II", png[16:24])
+    k = 1444755 / max(w, h)
+    cx, cy = round(w * k), round(h * k)
+    a, p = "http://schemas.openxmlformats.org/drawingml/2006/main", "http://schemas.openxmlformats.org/drawingml/2006/picture"
+    return ('<w:r><w:drawing><wp:anchor xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" distT="0" distB="0" distL="0" distR="0" simplePos="0" relativeHeight="251658240" '
+            'behindDoc="1" locked="0" layoutInCell="1" allowOverlap="1"><wp:simplePos x="0" y="0"/><wp:positionH relativeFrom="page"><wp:posOffset>5828140</wp:posOffset></wp:positionH>'
+            f'<wp:positionV relativeFrom="page"><wp:posOffset>9030000</wp:posOffset></wp:positionV><wp:extent cx="{cx}" cy="{cy}"/><wp:effectExtent l="0" t="0" r="0" b="0"/><wp:wrapNone/>'
+            f'<wp:docPr id="1" name="Stampila" descr="Ștampila și semnătura executantului"/><wp:cNvGraphicFramePr/><a:graphic xmlns:a="{a}"><a:graphicData uri="{p}"><pic:pic xmlns:pic="{p}">'
+            '<pic:nvPicPr><pic:cNvPr id="1" name="stampila.png"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="rId1"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>'
+            f'<pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="{cx}" cy="{cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:anchor></w:drawing></w:r>')
+
+
 class Doc:
     """Unități: puncte tipografice pentru spații și mărimi, centimetri pentru retrageri și coloane."""
 
-    def __init__(self, font="Times New Roman", size=11, margin=1.27, line=1.0, footer="", border=False):
-        self.font, self.size, self.margin, self.line, self.footer, self.border = font, size, margin, line, footer, border
+    def __init__(self, font="Times New Roman", size=11, margin=1.27, line=1.0, footer="", border=False, stamp=None):
+        self.font, self.size, self.margin, self.line, self.footer, self.border, self.stamp = font, size, margin, line, footer, border, stamp
         self.body: list = []
 
-    def p(self, *parts, align="left", before=0, after=0, left=0.0, first=0.0, line=None, num=None, keep=False, tabs=(), rule=False, page=False, **fmt):
-        """parts: texte sau (text, {bold, italic, under, size, color}); num: „1.” sau „-” (liste)."""
+    def p(self, *parts, align="left", before=0, after=0, left=0.0, first=0.0, line=None, num=None, keep=False, tabs=(), rule=False, page=False, pin=None, **fmt):
+        """parts: texte sau (text, {bold, italic, under, size, color}); num: „1.” sau „-” (liste); pin: la câți cm de marginea de sus a paginii stă
+        blocul (rândurile vecine cu același pin stau împreună); textul paginii se oprește deasupra lui."""
         pr = ("<w:keepNext/>" if keep else "") + ("<w:pageBreakBefore/>" if page else "")
+        if pin:
+            pr += (f'<w:framePr w:w="{11906 - 2 * round(self.margin * 567)}" w:h="{round((29.7 - self.margin - pin) * 567)}" w:hRule="exact" w:hSpace="0" w:wrap="around" w:vAnchor="page" '
+                   f'w:hAnchor="margin" w:x="1" w:y="{round(pin * 567)}"/>')
         if num:
             pr += f'<w:numPr><w:ilvl w:val="0"/><w:numId w:val="{ {"1.": 1, "-": 2}[num] }"/></w:numPr>'
         pr += '<w:pBdr><w:bottom w:val="single" w:sz="8" w:space="4" w:color="auto"/></w:pBdr>' if rule else ""
@@ -82,8 +101,8 @@ class Doc:
     def _sect(self, cols=1, cont=False) -> str:
         m = round(self.margin * 567)
         b = "".join(f'<w:{k} w:val="single" w:sz="6" w:space="12" w:color="auto"/>' for k in ("top", "left", "bottom", "right"))
-        return ('<w:sectPr>' + ('<w:footerReference w:type="default" r:id="rId3"/>' if self.footer else "") + ('<w:type w:val="continuous"/>' if cont else "")
-                + f'<w:pgSz w:w="11906" w:h="16838" w:code="9"/><w:pgMar w:top="{m}" w:right="{m}" w:bottom="{m}" w:left="{m}" w:header="0" w:footer="{m}" w:gutter="0"/>'
+        return ('<w:sectPr>' + ('<w:footerReference w:type="default" r:id="rId3"/>' if self.footer or self.stamp else "") + ('<w:type w:val="continuous"/>' if cont else "")
+                + f'<w:pgSz w:w="11906" w:h="16838" w:code="9"/><w:pgMar w:top="{m}" w:right="{m}" w:bottom="{m}" w:left="{m}" w:header="0" w:footer="{m if self.footer else 0}" w:gutter="0"/>'
                 + (f'<w:pgBorders w:offsetFrom="page">{b}</w:pgBorders>' if self.border else "")
                 + (f'<w:cols w:num="{cols}" w:space="567"/>' if cols > 1 else '<w:cols w:space="720"/>') + "</w:sectPr>")
 
@@ -106,18 +125,22 @@ class Doc:
         rel, wt = "http://schemas.openxmlformats.org/officeDocument/2006/relationships", "application/vnd.openxmlformats-officedocument.wordprocessingml"
         parts = {"word/document.xml": doc, "word/styles.xml": styles, "word/numbering.xml": numb}
         rels = [("rId1", "styles"), ("rId2", "numbering")]
-        if self.footer:
-            parts["word/footer1.xml"] = f'<w:ftr {_NS}><w:p><w:pPr><w:jc w:val="right"/></w:pPr>{_run(self.footer)}</w:p></w:ftr>'
+        if self.footer or self.stamp:
+            parts["word/footer1.xml"] = f'<w:ftr {_NS}><w:p><w:pPr><w:jc w:val="right"/></w:pPr>{_stamp(self.stamp) if self.stamp else ""}{_run(self.footer) if self.footer else ""}</w:p></w:ftr>'
             rels.append(("rId3", "footer"))
         types = {"document": "document.main", "styles": "styles", "numbering": "numbering", "footer1": "footer"}
         parts["[Content_Types].xml"] = ('<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" '
-            'ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>'
+            'ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>' + ('<Default Extension="png" ContentType="image/png"/>' if self.stamp else "")
             + "".join(f'<Override PartName="/word/{k}.xml" ContentType="{wt}.{v}+xml"/>' for k, v in types.items() if f"word/{k}.xml" in parts) + "</Types>")
         r = '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
         parts["_rels/.rels"] = r + f'<Relationship Id="rId1" Type="{rel}/officeDocument" Target="word/document.xml"/></Relationships>'
         parts["word/_rels/document.xml.rels"] = r + "".join(f'<Relationship Id="{i}" Type="{rel}/{k}" Target="{k + "1" if k == "footer" else k}.xml"/>' for i, k in rels) + "</Relationships>"
+        if self.stamp:
+            parts["word/_rels/footer1.xml.rels"] = r + f'<Relationship Id="rId1" Type="{rel}/image" Target="media/stampila.png"/></Relationships>'
         out = io.BytesIO()
         with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
             for name in ("[Content_Types].xml", "_rels/.rels", *(k for k in parts if k.startswith("word/"))):
                 z.writestr(name, _HEAD + parts[name])
+            if self.stamp:
+                z.writestr("word/media/stampila.png", self.stamp, zipfile.ZIP_STORED)
         return out.getvalue()

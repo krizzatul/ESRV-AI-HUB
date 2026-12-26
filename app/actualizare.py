@@ -18,7 +18,7 @@ from . import acte, buletin, cad, cpgen, extras, fiscal, geodata, localitati, to
 
 EXT = {".pdf", ".dxf", ".dwg", ".cpxml", ".rw5", ".crd", ".txt", ".csv", ".dat", ".asc"}
 MAX_POINTS = 5000
-EXECUTANT = {"executant": "PFA Ionescu Gabriel Mihai", "autorizatie": "RO-B-F 2146", "categorie": "A"}      # același la toate lucrările
+EXECUTANT = {"executant": "Ing. Ionescu Gabriel Mihai", "autorizatie": "RO-B-F 2146", "categorie": "A"}      # același la toate lucrările
 ROLES = {"", "extras", "dupa", "plan", "eterra", "pad", "cp", "gps", "ts", "atasamente", "padpdf", "cereri", "ci", "incheiere"}
 LUNI = "ianuarie februarie martie aprilie mai iunie iulie august septembrie octombrie noiembrie decembrie".split()
 DEST = {"CL": "construcție locuință", "CAS": "construcție administrativă și social-culturală", "CIE": "construcție industrială și edilitară", "CA": "construcție anexă"}
@@ -1627,8 +1627,8 @@ def _said(names: str, dates: str) -> str:
     return "; ".join(f"„{n}”" + on(t) for n, t in pairs)
 
 
-def memoriu(d: dict) -> bytes:
-    w = word.Doc(line=1.5)
+def memoriu(d: dict, stamp: bytes | None = None) -> bytes:
+    w = word.Doc(font="Calibri", line=1.5, stamp=stamp)
     b = {"bold": True}
     body = {"left": 0.63, "first": 0.63, "align": "both"}
     w.p("ANEXA NR. 15", align="right")
@@ -1712,13 +1712,16 @@ def memoriu(d: dict) -> bytes:
     w.p("Piese scrise:", before=6, left=0.63, first=0.63, keep=True)
     lst = ["Memoriu tehnic", "Inventar de coordonate puncte de contur", "Calcul analitic al suprafeței"] + (["Inventar de coordonate puncte măsurate"] if d["puncte"] else [])
     lst += (["Carnet măsurători TS"] if d["ts"] else []) + (["Carnet măsurători GPS"] if d["gps"] else [])
-    for i, x in enumerate(lst, 1):
-        li(x + ("." if i == len(lst) else ";"))
+    for x in lst[:-1]:
+        li(x + ";")
+    # Semnătura stă jos, lângă ștampilă, pe pagina ultimului rând din listă: blocul se ține de paragraful scris după el.
     t = _day(d["data"])
-    w.p("Data întocmirii:\tExecutant,", before=18, line=1.15, tabs=(("left", 11.5),), keep=True)
-    w.p((f"{t.day:02d} {LUNI[t.month - 1].capitalize()} {t.year}" if t else ""), "\t", _or(d["executant"], "executantul"), line=1.15, tabs=(("left", 11.5),), keep=True)
     aut = re.sub(r"^(RO-[A-Z-]+)\s+(\d+)$", r"Aut. Seria \1 Nr. \2", d["autorizatie"])
-    w.p("\t", _or(aut, "autorizația"), line=1.15, tabs=(("left", 11.5),))
+    sign = {"left": 1.27, "tabs": (("left", 2.54), ("center", 14.8)), "pin": 24.6}
+    w.p("Data întocmirii:\tExecutant,", **{**sign, "tabs": (("center", 14.8),)})
+    w.p("\t" + (f"{t.day:02d} {LUNI[t.month - 1].capitalize()} {t.year}" if t else ""), "\t", _or(re.sub(r"^PFA\b\.?", "Ing.", d["executant"], flags=re.I), "executantul"), **sign)
+    w.p("\t\t", _or(aut, "autorizația"), italic=True, size=9, **sign)
+    li(lst[-1] + ".")
     return w.save()
 
 
@@ -1875,8 +1878,8 @@ def inventare(d: dict) -> bytes:
     return w.save()
 
 
-def carnet(d: dict, kind: str) -> bytes:
-    w = word.Doc()
+def carnet(d: dict, kind: str, stamp: bytes | None = None) -> bytes:
+    w = word.Doc(stamp=stamp)
     w.p(f"Carnet de măsurători {kind.upper()}", bold=True, line=1.5)
     w.p(d["adresa"] or GAP.format("adresa"), bold=True, line=1.5, rule=True, after=6)
     if kind == "ts":
@@ -1936,7 +1939,13 @@ def drafts(d: dict, res: list) -> dict:
     return {k: v for k, v in (("cp", stop.get("cp") if d["gen_cp"] else None), ("dxf", stop.get("dxf") if d["gen_dxf"] else None), ("word", stop.get("dxf"))) if v}
 
 
-def archive(d: dict, res: list) -> bytes:
+def ours(d: dict) -> bool:
+    """Piesele sunt semnate de executantul a cărui ștampilă e pe server, nu de altcineva trecut în formular."""
+    return bool(d["autorizatie"]) and cpgen.licence(d["autorizatie"]) == cpgen.licence(EXECUTANT["autorizatie"])
+
+
+def archive(d: dict, res: list, stamp: bytes | None = None) -> bytes:
+    """stamp: ștampila cu semnătura, pentru memoriu și carnete; varianta provizorie a memoriului nu se ștampilează."""
     f = io.BytesIO()
     with zipfile.ZipFile(f, "w", zipfile.ZIP_DEFLATED) as z:
         stop = drafts(d, res)
@@ -1944,11 +1953,11 @@ def archive(d: dict, res: list) -> bytes:
         if d["anexe"]:
             z.writestr(docs + "Cerere de receptie si inscriere [Anexa 13].docx", cerere(d))
             z.writestr(docs + "Declaratie proprietar [Anexa 14].docx", declaratie(d))
-        z.writestr(docs + "Memoriu Tehnic [Ordin 600].docx", memoriu(d))
+        z.writestr(docs + "Memoriu Tehnic [Ordin 600].docx", memoriu(d, None if "word" in stop else stamp))
         z.writestr(docs + "Inventare si calcul analitic.docx", inventare(d))
         for k, n in (("gps", "GPS"), ("ts", "TS")):
             if d[k]:
-                z.writestr(f"Documente/Carnet de masuratori {n}.docx", carnet(d, k))
+                z.writestr(f"Documente/Carnet de masuratori {n}.docx", carnet(d, k, stamp))
         if d["gen_dxf"]:
             name, at = cpgen.plan_name(d["adresa"]), DRAFT if "dxf" in stop else "Planuri/"
             z.writestr(f"{at}eTerra {name}.dxf", cpgen.dxf_eterra(d))

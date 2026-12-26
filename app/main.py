@@ -20,7 +20,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Redirect
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 
-from . import acte, actualizare, archive, attach, auth, backup, backuproutes, buletin, chats, docindex, docroutes, docs, docsearch, extras, fiscal, jobs, localitati, ollama, sabloane, secretbox, topo
+from . import acte, actualizare, archive, attach, auth, backup, backuproutes, buletin, chats, docindex, docroutes, docs, docsearch, extras, fiscal, jobs, localitati, ollama, sabloane, secretbox, stampila, topo
 from .auth import (SESSION_COOKIE, audit, client_ip, external, get_session, require_admin, require_user)
 from .config import (BASE_DIR, CONFIG, CONFIG_FILE, DATA_DIR, DEFAULT_SYSTEM_PROMPT, STATIC_DIR, VERSION, load_config, read_json, resolve_path,
                      save_config)
@@ -76,7 +76,7 @@ async def security_headers(request: Request, call_next):
     if (no := refused(request)) is not None:
         return no
     limit = {docroutes.UPLOAD_PATH: docs.MAX_FILE, docroutes.ATTACH_PATH: attach.MAX_LIMIT,
-             docroutes.ARCHIVE_PATH: archive.MAX_FILE, ACT_PATH + "/fisier": ACT_FILE, ACT_PATH + "/arhiva": archive.MAX_FILE}.get(request.url.path, BODY_LIMIT)
+             docroutes.ARCHIVE_PATH: archive.MAX_FILE, "/api/admin/stampila": stampila.MAX, ACT_PATH + "/fisier": ACT_FILE, ACT_PATH + "/arhiva": archive.MAX_FILE}.get(request.url.path, BODY_LIMIT)
     if request.method not in ("GET", "HEAD", "OPTIONS") and cl and cl.isdigit() and int(cl) > limit:
         resp = JSONResponse({"detail": f"Cererea depășește limita de {limit // _MB} MB."}, status_code=413)
     elif backup.gate["closed"] and request.url.path.startswith("/api/") and (request.method, request.url.path) not in OPEN_IN_RESTORE:
@@ -849,10 +849,12 @@ async def api_act_zip(request: Request, s=Depends(require_user)):
     def work(files, form):
         d = actualizare.build(files, form)
         res = actualizare.check(d)
-        return d["ie"], actualizare.archive(d, res), list(actualizare.drafts(d, res))
-    ie, b, stop = await _act(request, work)
-    audit(s["user"], "piese de actualizare", f"IE {ie}"[:60], s["ip_now"])
-    return Response(b, media_type="application/octet-stream", headers={"Content-Disposition": 'attachment; filename="actualizare.zip"', "X-Hub-Provizoriu": ",".join(stop)})
+        # semnătura o pune doar administratorul, pe piesele semnate de el
+        stamp, how = (None, "rol") if s["role"] != "admin" else (None, "altul") if not actualizare.ours(d) else (b, "da") if (b := stampila.load()) else (None, "lipsa")
+        return d["ie"], actualizare.archive(d, res, stamp), list(actualizare.drafts(d, res)), how
+    ie, b, stop, how = await _act(request, work)
+    audit(s["user"], "piese de actualizare", f"IE {ie}"[:60] + (", cu ștampilă" if how == "da" else ""), s["ip_now"])
+    return Response(b, media_type="application/octet-stream", headers={"Content-Disposition": 'attachment; filename="actualizare.zip"', "X-Hub-Provizoriu": ",".join(stop), "X-Hub-Stampila": how})
 
 
 @app.get("/api/templates")
@@ -920,6 +922,28 @@ async def api_settings_save(request: Request, s=Depends(require_admin)):
     CONFIG.update(cfg)
     audit(s["user"], "setări", ", ".join(k for k in d if k in ("default_model", "context", "system_prompt", "embed_model", "ocr_model")), s["ip_now"])
     docindex.recheck()
+    return {"ok": True}
+
+
+@app.get("/api/admin/stampila")
+def api_stamp(s=Depends(require_admin)):
+    b = stampila.load()
+    return Response(b, media_type="image/png") if b else JSONResponse({"detail": "Nu e încărcată nicio ștampilă."}, status_code=404)
+
+
+@app.post("/api/admin/stampila")
+async def api_stamp_save(request: Request, s=Depends(require_admin)):
+    """Corpul cererii e chiar imaginea; gol înseamnă că se scoate."""
+    raw = bytearray()
+    async for part in request.stream():
+        raw += part
+        if len(raw) > stampila.MAX:
+            _err(ValueError(f"Imaginea depășește {stampila.MAX // _MB} MB."), 413)
+    try:
+        await run_in_threadpool(stampila.save, bytes(raw)) if raw else stampila.remove()
+    except ValueError as e:
+        _err(e)
+    audit(s["user"], "ștampila", "încărcată" if raw else "scoasă", s["ip_now"])
     return {"ok": True}
 
 
