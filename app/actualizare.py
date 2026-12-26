@@ -14,7 +14,7 @@ from datetime import date, datetime
 from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
 
-from . import acte, buletin, cad, cpgen, extras, geodata, localitati, topo, word
+from . import acte, buletin, cad, cpgen, extras, fiscal, geodata, localitati, topo, word
 
 EXT = {".pdf", ".dxf", ".dwg", ".cpxml", ".rw5", ".crd", ".txt", ".csv", ".dat", ".asc"}
 MAX_POINTS = 5000
@@ -672,9 +672,12 @@ def propose(files: list) -> dict:
             if m and m[1] != ex["cerere"]:
                 acts.append(f"Act nr. {m[1]} din {m[2]}.{m[3]}.{m[4]}")
     acts = acte.fill(acts, d["acte_pdf"], True)
-    legal, worth = [b for b in blds if b["acte"]], {v for a in d["acte_pdf"] for v in a.get("impozit") or []}
-    if len(legal) == 1 and len(worth) == 1 and not legal[0]["impozit"]:      # o singură clădire cu acte și o singură valoare: nu încape îndoială
-        legal[0]["impozit"] = next(iter(worth))
+    for b in blds:
+        if not b["acte"]:
+            b["impozit"] = ""
+    legal = [b for b in blds if b["acte"]]
+    if len(legal) == 1 and not legal[0]["impozit"]:               # o singură clădire cu acte și o singură valoare: nu încape îndoială
+        legal[0]["impozit"] = fiscal.single(d["acte_pdf"])
     people = buletin.fill(_owners(d, adr), d["buletine"])["persoane"]
     return {"adresa": adr, "ie": (ex or {}).get("cf", "") or ((cp or {}).get("terenuri") or [{}])[0].get("cad", ""), "cat": (t.get("categorii") or [soil.get("cat", "")])[0], "intravilan": (cp or {}).get("intravilan", True), "mentiuni_teren": t.get("mentiuni", "") or soil.get("note", ""),
             "loc": _place(ex, cp, adr), "nr_cp": "", "gen_cp": cp is None, "gen_dxf": not (d["planuri"].get("plan") and d["planuri"].get("eterra")), "proprietari": ", ".join(dict.fromkeys(ro(q["nume"]) for e in (extras.owners(ex) if ex else []) for q in e["persoane"])),
@@ -774,7 +777,7 @@ def build(files: list, form: dict) -> dict:
         if not i.isdigit() or int(i) >= len(outlines) or not n.isdigit():
             raise ActError("Fiecare construcție are nevoie de număr și de contur.")
         blds.append({"nr": int(n), "puncte": _numbered(outlines[int(i)]["puncte"]), "mp": outlines[int(i)]["mp"], "desf": number(b.get("desf")) or outlines[int(i)]["mp"],
-                     "destinatie": ro(b.get("destinatie"))[:120], "mentiuni": ro(b.get("mentiuni"))[:400].strip(" .;"), "regim": ro(b.get("regim"))[:20], "acte": b.get("acte") is True, "cod": b.get("cod") if b.get("cod") in DEST else "", "impozit": cpgen.tax(b.get("impozit")), "mp_acte": number(b.get("mp_acte")), "nota": drawn.get(int(n), ""), "alaturi": outlines[int(i)].get("alaturi"), "arce": outlines[int(i)].get("arce")})
+                     "destinatie": ro(b.get("destinatie"))[:120], "mentiuni": ro(b.get("mentiuni"))[:400].strip(" .;"), "regim": ro(b.get("regim"))[:20], "acte": b.get("acte") is True, "cod": b.get("cod") if b.get("cod") in DEST else "", "impozit": cpgen.tax(b.get("impozit")) if b.get("acte") is True else "", "mp_acte": number(b.get("mp_acte")), "nota": drawn.get(int(n), ""), "alaturi": outlines[int(i)].get("alaturi"), "arce": outlines[int(i)].get("arce")})
     blds.sort(key=lambda b: b["nr"])
     used = {str(b.get("contur")) for b in form["constructii"]}
     left = [c for i, c in enumerate(outlines) if c["rol"] == "constructie" and str(i) not in used and i != lands[0]]
@@ -1013,7 +1016,7 @@ def check(d: dict) -> list:
         if s and (odd := [f"„{cpgen.ARTERE[t.upper()]}” la {who}" for who, t in spots if t.upper() in cpgen.ARTERE and t.upper() != s]):
             add("atentie", "Artera din CP", f"CP-ul are {', '.join(odd)}, iar adresa imobilului are „{cpgen.ARTERE[s]}”.")
     if d["gen_cp"]:                                               # regulile din „Validare” (Data/ValidariCP.xml) pe care programul doar le semnalează
-        if free := [b for b in d["constructii"] if not b["impozit"]]:
+        if free := [b for b in d["constructii"] if b["acte"] and not b["impozit"]]:      # la o clădire fără acte nu se trece
             add("info", "Valoarea de impozitare", f"Se ia din certificatul fiscal, rotunjită în sus. Lipsește la {_list(free)}. Generare CP va atenționa, dar lasă CP-ul să fie salvat.")
         if free := [b for b in d["constructii"] if b["acte"] and not b["mp_acte"]]:
             add("atentie", "Suprafața din acte a construcțiilor", f"Lipsește la {_list(free)}. Se ia din actele beneficiarului; fără ea, Generare CP va atenționa.")

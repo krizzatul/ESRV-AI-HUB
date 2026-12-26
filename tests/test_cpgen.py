@@ -60,7 +60,7 @@ def test_cp_ul_se_scrie_si_se_citeste_inapoi(made, tmp_path):
     root = ET.fromstring(raw)
     tags = [x.tag for x in root]
     assert list(dict.fromkeys(tags)) == ["Address", "Building", "Deed", "FileDescription", "Land", "Parcel", "Person", "Points"] and tags.count("Address") == 3
-    assert root.findtext("Building/TAXVALUE") == "12345" and root.findtext("Building/LEVELSNO") == "2" and "Fara acte." in root.findtext("Building/NOTES")
+    assert root.findtext("Building/TAXVALUE") is None and root.findtext("Building/LEVELSNO") == "2" and "Fara acte." in root.findtext("Building/NOTES")
     assert root.findtext("Parcel/NOTES") == "Imprejmuit pe toate laturile." and root.findtext("Land/ISNEW") == "false"
     (tmp_path / "x.cpxml").write_bytes(raw)
     back = geodata.cp_data(tmp_path / "x.cpxml")
@@ -214,3 +214,12 @@ def test_numarul_scris_langa_o_cladire_mica(tmp_path):
     doc.modelspace().add_mtext("C4", dxfattribs={"insert": (E0 + 22.5, N0 + 6)})
     act._outside(plan["contururi"], doc, None)
     assert [(c["eticheta"], c.get("alaturi")) for c in plan["contururi"] if c["strat"] == "Cladiri"] == [("C3", None), ("C4", True)]
+
+
+@pytest.mark.parametrize("legal", [True, False])
+def test_valoarea_de_impozitare_doar_la_cladirile_cu_acte(made, legal):
+    d = build(made, casa={"acte": legal, "mp_acte": "100", "impozit": "12.345"})
+    b = ET.fromstring(cpgen.cpxml(d)).find("Building")
+    assert b.findtext("ISLEGAL") == str(legal).lower() and b.findtext("TAXVALUE") == ("12345" if legal else None)
+    empty = {r["titlu"] for r in act.check(build(made, casa={"acte": legal, "mp_acte": "100", "impozit": ""}))}
+    assert ("Valoarea de impozitare" in empty) is legal

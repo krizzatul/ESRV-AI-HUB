@@ -500,3 +500,20 @@ def test_suma_intreaga_din_tabelul_mic_se_spune(site):
     site.open([], [fiscal_mixed("Construcție | Valoare impozabilă (lei)\nC2 | 2000")], rows("71"))
     settle(site)
     assert "(2000)" in site.page.inner_text("#actScan") and site.page.evaluate(WORTH) == []
+
+
+def test_cladirea_fara_acte_nu_are_valoare_de_impozitare(site):
+    p = proposal([])
+    p["contururi"].append({**p["contururi"][0], "strat": "Cladiri", "mp": 5, "rol": "constructie"})
+    one = {"contur": 1, "destinatie": "", "regim": "P", "desf": "5", "mentiuni": "", "impozit": "2000"}
+    p["constructii"] = [{**one, "nr": 1, "acte": True}, {**one, "nr": 2, "acte": False}]
+    site.proposals.append(p)
+    site.page.evaluate("() => { actNew(); U.files = [{ tip: 'plan', nume: 'p' }]; actPropose(); }")
+    site.page.wait_for_function("() => document.querySelectorAll('#actB [data-k=impozit]').length === 2")
+    tax = site.page.locator("#actB [data-k=impozit]")
+    assert [(tax.nth(i).input_value(), tax.nth(i).is_disabled()) for i in (0, 1)] == [("2000", False), ("", True)]
+    first = site.page.locator("#actB [data-k=acte]").first
+    first.uncheck()
+    assert (tax.first.input_value(), tax.first.is_disabled()) == ("", True) and site.page.evaluate("actData().constructii[0].impozit") == ""
+    first.check()
+    assert (tax.first.input_value(), tax.first.is_disabled()) == ("2000", False)

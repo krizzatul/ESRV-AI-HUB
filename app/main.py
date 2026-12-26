@@ -20,7 +20,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Redirect
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 
-from . import acte, actualizare, archive, attach, auth, backup, backuproutes, buletin, chats, docindex, docroutes, docs, docsearch, extras, jobs, localitati, ollama, sabloane, secretbox, topo
+from . import acte, actualizare, archive, attach, auth, backup, backuproutes, buletin, chats, docindex, docroutes, docs, docsearch, extras, fiscal, jobs, localitati, ollama, sabloane, secretbox, topo
 from .auth import (SESSION_COOKIE, audit, client_ip, external, get_session, require_admin, require_user)
 from .config import (BASE_DIR, CONFIG, CONFIG_FILE, DATA_DIR, DEFAULT_SYSTEM_PROMPT, STATIC_DIR, VERSION, load_config, read_json, resolve_path,
                      save_config)
@@ -799,8 +799,7 @@ async def api_act_fill(request: Request, s=Depends(require_user)):
     if not isinstance(lines, list) or not isinstance(acts, list) or len(lines) > 2 * actualizare.MAX_ITEMS or len(acts) > actualizare.MAX_ITEMS:
         _err(ValueError("Date incomplete."))
     try:
-        worth = {v for a in acts for v in a.get("impozit") or []}
-        return {"randuri": acte.fill([str(x)[:600] for x in lines], acts, d.get("unif") is True), "impozit": next(iter(worth)) if len(worth) == 1 else ""}
+        return {"randuri": acte.fill([str(x)[:600] for x in lines], acts, d.get("unif") is True), "impozit": fiscal.single(acts)}
     except (KeyError, TypeError, AttributeError):
         _err(ValueError("Date incomplete."))
 
