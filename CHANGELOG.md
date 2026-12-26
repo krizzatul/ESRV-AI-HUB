@@ -1,5 +1,12 @@
 # Noutăți eSurvey AI Hub
 
+## 0.17.1 — încheierea OCPI și buletinele noi
+- **Încheierea OCPI:** se citește din folderul OCPI și se compară cu lucrarea: actele cu datele lor, proprietarii și numărul cadastral. O dată scrisă greșit de OCPI apare cu roșu; actele depuse la completare, doar ca informare.
+- **Buletinele cu 7 cifre:** Generare CP primește doar 6, deci în CP rămân primele 6, fără să mai apară ca greșeală. Cererea și declarația au numărul întreg.
+- **Datele din buletin:** când seria sau numărul diferă, mesajul le arată pe amândouă. Hub-ul te anunță și când în Documente nu e buletinul proprietarului.
+- **Adresa unei parcele se scrie ca în PAD**, chiar dacă extrasul vechi are și sola sau tarlaua.
+- **Suprafața terenului din CP:** diferența de 1 mp care vine doar din rotunjirea coordonatelor e o informare, nu o greșeală.
+
 ## 0.17.0 — carnete GPS și schimbarea destinației
 - **Mai multe carnete GPS într-o lucrare:** se citesc toate și apar toate în memoriu, cu toate zilele în care s-a măsurat, iar carnetul Word le cuprinde pe toate. Până acum, din folder rămânea doar ultimul.
 - **Numerotare continuă:** când două carnete folosesc aceleași numere pentru puncte diferite, inventarul continuă numerotarea, în ordinea în care s-a măsurat. În carnete rămân numerele din teren, iar stațiile (S1, S2) nu se schimbă.

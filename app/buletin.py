@@ -255,9 +255,15 @@ def name_gap(person: dict, card: dict) -> str:
     return "" if a == b else "scris altfel" if p <= c or c <= p else "alt nume"
 
 
+def cut(person: dict, card: dict) -> bool:
+    """Generare CP primește doar 6 cifre, iar buletinele noi au 7: în CP rămân primele 6, ceea ce e admis."""
+    a, b = re.sub(r"\D", "", str(person.get("nrci") or "")), str(card.get("nrci") or "")
+    return len(a) == 6 and bool(re.fullmatch(r"\d{7}", b)) and b.startswith(a)
+
+
 def differences(person: dict, card: dict) -> tuple:
     """(ce nu se potrivește la identitate, ce nu se potrivește la domiciliu); se spune doar câmpul, nu și valoarea."""
-    odd = [k for k in _WHAT if card.get(k) and _words(str(person.get(k) or "")) != _words(card[k])]
+    odd = [k for k in _WHAT if card.get(k) and _words(str(person.get(k) or "")) != _words(card[k]) and not (k == "nrci" and cut(person, card))]
     who = ["numele"] if name_gap(person, card) == "alt nume" else []
     return who + [_WHAT[k] for k in odd if k in ("cnp", "serie", "nrci")], [_WHAT[k] for k in odd if k not in ("cnp", "serie", "nrci")]
 
@@ -283,6 +289,8 @@ def fill(people: list, cards: list) -> dict:
             new = {k: c[k] for k in FIELDS if c.get(k) and not p.get(k) and k not in mine and k != "tip_strada" and (home or k not in ADDRESS)}
             if "strada" in new and "tip_strada" not in mine:      # felul arterei vine împreună cu strada, peste „Strada” pusă implicit
                 new["tip_strada"] = c.get("tip_strada") or "STR"
+            if cut(p, c) and "nrci" not in mine:                  # în cerere și în declarație se scrie numărul întreg
+                new["nrci"] = c["nrci"]
             p = {**p, **new}
             if split and _words(f"{p.get('familie')} {p.get('prenume')}") <= _words(f"{c['familie']} {c['prenume']}"):
                 was = f"{p.get('nume') or ''} {p.get('familie') or ''} {p.get('prenume') or ''}"

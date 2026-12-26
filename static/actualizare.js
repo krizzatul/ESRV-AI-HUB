@@ -14,7 +14,7 @@ function actPlaces(q) {                                                    // lo
     try { const r = await fetch("/api/actualizare/localitati?q=" + encodeURIComponent(q)), d = await r.json(); if ($("#actLocs")) $("#actLocs").innerHTML = (d.l || []).map((x) => `<option value="${esc(x)}">`).join(""); } catch { /* se poate scrie și de mână */ }
   }, 150);
 }
-const ACT_KIND = { extras: "extras CF", dupa: "extras de după avizare", plan: "plan pentru OCPI", eterra: "plan pentru eTerra", pad: "PAD", cp: "CP", gps: "carnet GPS", ts: "carnet stație totală", puncte: "puncte", atasamente: "atașamentele depuse", padpdf: "PAD.pdf", cereri: "cereri și anexe", act: "act", ci: "buletin", eroare: "necitit" };
+const ACT_KIND = { extras: "extras CF", dupa: "extras de după avizare", incheiere: "încheierea OCPI", plan: "plan pentru OCPI", eterra: "plan pentru eTerra", pad: "PAD", cp: "CP", gps: "carnet GPS", ts: "carnet stație totală", puncte: "puncte", atasamente: "atașamentele depuse", padpdf: "PAD.pdf", cereri: "cereri și anexe", act: "act", ci: "buletin", eroare: "necitit" };
 const actKept = () => { try { return JSON.parse(localStorage.getItem("hub.actualizare") || "{}"); } catch { return {}; } };
 
 async function actSend(url, file) {

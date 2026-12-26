@@ -19,7 +19,7 @@ from . import acte, buletin, cad, cpgen, extras, fiscal, geodata, localitati, to
 EXT = {".pdf", ".dxf", ".dwg", ".cpxml", ".rw5", ".crd", ".txt", ".csv", ".dat", ".asc"}
 MAX_POINTS = 5000
 EXECUTANT = {"executant": "PFA Ionescu Gabriel Mihai", "autorizatie": "RO-B-F 2146", "categorie": "A"}      # același la toate lucrările
-ROLES = {"", "extras", "dupa", "plan", "eterra", "pad", "cp", "gps", "ts", "atasamente", "padpdf", "cereri", "ci"}
+ROLES = {"", "extras", "dupa", "plan", "eterra", "pad", "cp", "gps", "ts", "atasamente", "padpdf", "cereri", "ci", "incheiere"}
 LUNI = "ianuarie februarie martie aprilie mai iunie iulie august septembrie octombrie noiembrie decembrie".split()
 DEST = {"CL": "construcție locuință", "CAS": "construcție administrativă și social-culturală", "CIE": "construcție industrială și edilitară", "CA": "construcție anexă"}
 # aparatura firmei, aceeași la toate lucrările; fiecare aparat se trece în memoriu doar dacă a fost folosit (vezi _used)
@@ -339,6 +339,8 @@ def choose(items: list) -> list:
             rol = "ci"
         elif top == "ocpi" and ext == ".pdf" and "extras" in name:
             rol = "dupa"
+        elif top == "ocpi" and ext == ".pdf" and name.startswith("incheiere"):
+            rol = "incheiere"
         elif top == "dosar" and ext == ".pdf" and len(p) == 2:            # „Semnate” are aceleași piese, semnate
             if re.match(r"cp\b.*masuratori", name):
                 rol = "atasamente"
@@ -412,6 +414,20 @@ def _pages(path: Path) -> list:
         pdf.close()
 
 
+def _ruling(path: Path) -> dict:
+    """Încheierea OCPI: actele pe care se bazează, imobilul, proprietarii și dacă cererea a fost admisă."""
+    raw = "\n".join(_pages(path))
+    head = re.search(r"(?i)[iî]ncheiere\s+nr\.?\s*(\d+)\s*/\s*(\d\d)-(\d\d)-(\d{4})", raw)
+    # titlul și subsolul se repetă pe fiecare pagină, uneori în mijlocul listei de acte
+    t = re.sub(r"\s+", " ", re.sub(r"(?im)^(?:[iî]ncheiere nr\. \d+ / [\d-]+|document care con[tț]ine date|autenticitatea documentului|document semnat cu).*$", "", raw))
+    said = m[1] if (m := re.search(r"(?i)[iî]n baza ?:(.*?)(?:tariful achitat|pentru serviciul|v[aă]z[aâ]nd |dispune\b)", t)) else ""
+    who = m[1] if (m := re.search(r"(?i)propriet(?:arii|arul|ar) ?: ?(.*?);", t)) else ""
+    return {"tip": "incheiere", "nr": head[1] if head else "", "data": f"{head[2]}.{head[3]}.{head[4]}" if head else "", "text": len(t.strip()) > 80,
+            "acte": [{"nr": a, "data": b.replace("-", ".")} for a, b in re.findall(r"\bnr\. ?(\S+?) ?/ ?(\d\d-\d\d-\d{4})", said)][:200], "cad": list(dict.fromkeys(re.findall(r"(?i)nr\. cadastral (\d+)", t)))[:50],
+            "proprietari": [x.strip() for x in re.sub(r"(?i)\s*[iî]n cota de .*?de sub B\.\d+(?:(?:,| si| și) ?B\.\d+)*", "", who).split(",") if x.strip()][:MAX_ITEMS],
+            "admis": True if re.search(r"(?i)admiterea cererii", t) else False if re.search(r"(?i)respingerea cererii", t) else None}
+
+
 def _padpdf(path: Path) -> dict:
     """Datele scrise în PAD.pdf: suprafețele, construcțiile cu destinațiile lor, scara."""
     pages = _pages(path)
@@ -458,10 +474,14 @@ def _read(path: Path, name: str, rol: str) -> dict:
         return buletin.read(path, name)
     if rol in ("atasamente", "padpdf", "cereri"):
         return {"atasamente": _attached, "padpdf": _padpdf, "cereri": _cereri}[rol](path)
+    if rol == "incheiere":
+        return _ruling(path)
     if ext == ".pdf":
         try:
             r = {"tip": "extras", **extras.read(path)}
         except Exception:                                         # orice alt act din Dosar: „număr-ZZLLAAAA.pdf”
+            if not rol and (r := _ruling(path))["nr"]:            # încheierea încărcată fără folder
+                return r
             if rol != "extras" or not (r := acte.read(path, name)):
                 raise
     elif ext == ".cpxml":
@@ -605,10 +625,12 @@ def _pick(files: list) -> dict:
     logs, moved = _logs(by.get("gps", []))
     pts, clash, idle = _combine({**by, "gps": logs})
     cp, ex0 = (by.get("cp") or [None])[0], first[0] if first else None
+    after = late[-1] if late else first[-1] if len(first) > 1 else None
+    ruling = sorted(by.get("incheiere", []), key=lambda r: (bool(after) and r["nr"] == after.get("cerere"), _day(r["data"]) or date.min))      # a cererii din extrasul nou, altfel ultima
     alien = cp if _foreign(ex0, cp) else None                     # CP-ul altui imobil rămâne doar ca să se spună că e acolo
     known = {s["n"] for f in by.get("ts", []) for s in f["statii"]} | {p["n"] for f in logs for p in f["puncte"]}
     pts = sorted(pts, key=lambda p: p["n"] not in known)       # stațiile întâi, restul în ordinea din carnet
-    return {"ex": first[0] if first else None, "dupa": late[-1] if late else first[-1] if len(first) > 1 else None, "plan": plans.get("pad") or plans.get("plan") or plans.get("eterra"),      # PAD-ul e originalul; DXF-urile din folder au ieșit din el
+    return {"ex": first[0] if first else None, "dupa": after, "incheiere": ruling[-1] if ruling else None, "plan": plans.get("pad") or plans.get("plan") or plans.get("eterra"),      # PAD-ul e originalul; DXF-urile din folder au ieșit din el
             "planuri": plans, "acte_pdf": by.get("act", []), "buletine": by.get("ci", []), "tabele": (plans.get("pad") or {}).get("tabele") or (by.get("padpdf") or [None])[0] or {}, "atasamente": (by.get("atasamente") or [None])[0], "padpdf": (by.get("padpdf") or [None])[0], "cereri": (by.get("cereri") or [None])[0], "lista": (by.get("dosar") or [{}])[0].get("lista") or [], "erori": by.get("eroare", []), "cp": None if alien else cp, "cp_strain": alien,
             "ts": (by.get("ts") or [None])[0], "gps": _together(logs), "carnete": logs, "renumerotate": moved, "puncte": pts, "dublate": sorted(set(clash)), "nefolosite": idle}
 
@@ -633,9 +655,11 @@ def _same_street(a: str, b: str) -> bool:
     return x <= y
 
 
-def _spelt(adr: str) -> str:
-    """Adresa fără localitate și fără spații, ca „Parcela A 99/7/2” să fie aceeași cu „Parcela A99/7/2”."""
-    return re.sub(r"[^a-z0-9/]", "", _key("".join(x for x in adr.split(",") if not re.match(r"\s*(UAT|Loc\.|Jud\.)", x))))
+def _same_parcel(a: str, b: str) -> bool:
+    """Aceeași parcelă, fără stradă: „Parcela A99/7/2” și „Sola 12, Parcela A 99/7/2”. Tarlaua contează doar dacă o au amândouă."""
+    x, y = (re.search(r"\bparcela\s+(?:nr\.?\s*)?([a-z]{0,3})\s?(\d+(?:/\d+)*)(?![\d/])", _key(v)) for v in (a, b))
+    s, t = (re.search(r"\b(?:sola|tarla(?:ua)?)\s+([a-z]{0,2}\s?\d+(?:/\d+)*)", _key(v)) for v in (a, b))
+    return bool(x and y and x[2] == y[2] and (not x[1] or not y[1] or x[1] == y[1]) and (not s or not t or s[1] == t[1]) and not cpgen.street(a)["nume"] and not cpgen.street(b)["nume"])
 
 
 TIP, TIP_ZONA = "Documentație cadastrală de actualizare informații tehnice", "Documentație de actualizare informații cadastrale (schimbare destinație teren)"
@@ -734,7 +758,7 @@ def propose(files: list) -> dict:
         adr = ", ".join([*re.findall(r"(?:UAT|Loc\.) [^,]+", adr), f"{kind} {ro(t['strada_nume'])}" + (f" Nr. {t['strada_nr']}" if t["strada_nr"] else "")])
     if not cp and (new := d["tabele"].get("adresa")) and not _same_street(new.partition(", ")[2], adr):
         adr = ", ".join([*re.findall(r"UAT [^,]+", adr), new])
-    elif (new := d["tabele"].get("adresa")) and re.search(r"\bparcel", new, re.I) and _spelt(new) == _spelt(adr):      # aceeași parcelă, scrisă ca în PAD
+    elif (new := d["tabele"].get("adresa")) and _same_parcel(new, adr):      # aceeași parcelă, scrisă ca în PAD
         adr = ", ".join([*re.findall(r"UAT [^,]+", adr), new])
     soil = (d["tabele"].get("teren") or [{}])[0]             # parcela din tabelul A al PAD-ului
     said = soil.get("note", "") or t.get("mentiuni", "")          # mențiunile parcelei din PAD; CP-ul doar când PAD-ul nu le are
@@ -889,6 +913,10 @@ def build(files: list, form: dict) -> dict:
         people.append({"ci": str(p.get("ci") or "")[:200], **{k: re.sub(r"\s+", " ", ro(str(p.get(k) or "")))[:120] for k in PERSON}, "fizica": p.get("fizica") is not False})
         people[-1]["sirsup"], people[-1]["siruta"] = localitati.codes(people[-1]["loc"])
         people[-1]["tip_strada"] = people[-1]["tip_strada"] if people[-1]["tip_strada"] in cpgen.ARTERE else ""
+    whole = {}                                                    # numărul de 7 cifre al buletinului nou, când din CP au venit doar primele 6
+    for i, card in buletin.match(people, d["buletine"])[0].items():
+        if buletin.cut(people[i], card):
+            whole[people[i]["nrci"]] = people[i]["nrci"] = card["nrci"]
     place = localitati.codes(str(form.get("loc") or "")[:120])
     v = form.get("vecini") if isinstance(form.get("vecini"), dict) else {}
     return {**d, **_used(d), "teren": land, "mp": abs(topo.area(land)), "arce": outlines[lands[0]].get("arce"), "nefolosite_contur": left, "din_afara": away, "constructii": blds, "vechi": old, "mp_acte": number(form.get("mp_acte")),
@@ -898,6 +926,7 @@ def build(files: list, form: dict) -> dict:
             **{k: s(k) for k in ("nr_cp", "loc", "mentiuni_teren", "tip", "adresa", "ie", "imprejmuire", "job_gps", "job_ts", "data_gps", "data_ts", "aparat_gps", "aparat_ts", "aparat_disto", "corectii", "scara", "data", "executant", "autorizatie", "categorie", "ocpi", "bcpi", "contract", "data_contract",
                               "comunicare", "plata", "suma", "cod", "notarea", "radierea", *(f"c_{x}" for x in WHO))},
             "op": [x for x in OPS if x in (form.get("op") or [])], "decl": [x for x in DECL if x in (form.get("decl") or [])],
+            "c_nrci": whole.get(s("c_nrci"), s("c_nrci")),
             "proprietari": s("proprietari", 2000), "statii": s("statii", 3000), "scop": s("scop", 3000), "acte": [ro(x)[:400].rstrip(";. ") for x in form["acte"]]}
 
 
@@ -1043,7 +1072,10 @@ def check(d: dict) -> list:
     if cp and cp["terenuri"]:
         t = cp["terenuri"][0]
         _compare("Terenul", t["puncte"], land, add)
-        if t["mp"] is not None and abs(t["mp"] - area) > 0.51:
+        own = abs(topo.area(t["puncte"])) if len(t["puncte"]) > 2 else area
+        if t["mp"] is not None and 0.51 < abs(t["mp"] - area) <= 1.01 and abs(t["mp"] - own) <= 0.51:
+            add("info", "Suprafața terenului în CP", f"În CP scrie {t['mp']:g} mp, iar în plan {round(area)} mp. Diferența vine doar din rotunjirea coordonatelor la milimetru: din cele din CP ies {own:.2f} mp, din cele din plan {area:.2f} mp.")
+        elif t["mp"] is not None and abs(t["mp"] - area) > 0.51:
             add("grav", "Suprafața terenului în CP", f"În CP scrie {t['mp']:g} mp, iar din coordonate ies {area:.2f} mp.", INFO)
         if t["acte"] is not None and d["mp_acte"] and abs(t["acte"] - d["mp_acte"]) > 0.5:
             add("grav", "Suprafața din acte în CP", f"În CP scrie {t['acte']:g} mp, iar în extras sunt {mp1(d['mp_acte'])} mp.", INFO)
@@ -1111,6 +1143,8 @@ def check(d: dict) -> list:
     # --- extrasul de după recepție
     if d["dupa"]:
         _after(d, lambda level, title, text, stop=INFO: add(level, title, text, stop))      # lucrarea e deja depusă: piesele de atunci nu se mai opresc
+    if d["incheiere"]:
+        _decision(d, lambda level, title, text: add(level, title, text, INFO))
     # --- ce mai trebuie completat
     miss = [n for n, v in (("vecinătățile", all(d["vecini"].values())), ("împrejmuirea", d["imprejmuire"]), ("proprietarii", d["proprietari"]), ("adresa", d["adresa"]), ("executantul", d["executant"]), ("autorizația", d["autorizatie"]),
                          ("GPS-ul", d["aparat_gps"] or not d["are_gps"]), ("corecțiile RTK", d["corectii"] or not d["are_gps"]), ("stația totală", d["aparat_ts"] or not d["are_ts"]),
@@ -1127,11 +1161,20 @@ def check(d: dict) -> list:
             add("atentie", "Parcele mai puține decât în cartea funciară", f"Extrasul are {len(had)} parcele, iar tabelul A al PAD-ului {len(drawn)}. Dacă le-ai unit, e în regulă.")
         if len(drawn or had) > 1 or not (drawn or had) and cp and len((cp.get("terenuri") or [{}])[0].get("categorii") or []) > 1:
             add("grav", "Mai multe parcele", "Imobilul are mai multe parcele sau categorii de folosință, iar CP-ul făcut aici ar avea una singură. Completează parcelele în Generare CP.", CP)
-    for i, card in buletin.match(d["persoane"], d["buletine"])[0].items():
+    sure, maybe = buletin.match(d["persoane"], d["buletine"])
+    if (d["buletine"] or d["lista"]) and not any(e.get("rol") == "ci" for e in d["erori"]):
+        seen = {*sure, *(i for who in maybe.values() for i in who)}
+        if lack := [f"{p['familie']} {p['prenume']}".strip() for i, p in enumerate(d["persoane"]) if i not in seen and p["fizica"] and (p["familie"] or p["prenume"])]:
+            add("atentie", "Buletinul proprietarului", f"În Documente nu e buletinul pentru: {', '.join(lack)}." + (f" Sunt doar: {', '.join(c['nume'] for c in d['buletine'])}." if d["buletine"] else " Numele fișierului trebuie să fie „CI Nume Proprietar.pdf”."))
+    for i, card in sure.items():
         if p := d["persoane"][i]:
             who, (ident, home) = f"{p['familie']} {p['prenume']}".strip(), buletin.differences(p, card)
+            if card.get("nrci") and (buletin.cut(p, card) or p["nrci"] == card["nrci"] and re.fullmatch(r"\d{7}", p["nrci"])):
+                add("info", "Numărul buletinului nou", f"La {who}, numărul are 7 cifre ({card['nrci']}). Generare CP primește doar 6, deci în CP rămâne {card['nrci'][:6]}; în cerere și în declarație se scrie întreg.")
             if ident:
-                add("grav", "Datele din buletin", f"La {who} nu se potrivesc cu buletinul: {', '.join(ident)}. Corectează persoana; dacă buletinul e al altcuiva sau a fost citit greșit, scoate-l din lista de fișiere.", CP)
+                both = [f"{w}: aici {p[k] or 'lipsește'}, pe buletin {card[k]}" for k, w in (("serie", "seria"), ("nrci", "numărul actului")) if w in ident]
+                rest = [x for x in ident if x not in ("seria", "numărul actului")]
+                add("grav", "Datele din buletin", f"La {who} nu se potrivesc cu buletinul: {'; '.join(rest + both)}. Corectează persoana; dacă buletinul e al altcuiva sau a fost citit greșit, scoate-l din lista de fișiere.", CP)
             if buletin.name_gap(p, card) == "scris altfel":
                 add("atentie", "Numele din buletin", f"La {who}, numele și prenumele sunt împărțite sau scrise altfel decât în „{card['nume']}”.")
             if home:
@@ -1438,6 +1481,52 @@ def _stamp(s) -> datetime | None:
         return datetime.strptime(str(s or "")[:16].replace("T", " "), "%Y-%m-%d %H:%M")
     except ValueError:
         return None
+
+
+def _decision(d: dict, add) -> None:
+    """Încheierea OCPI față de lucrare: greșelile de scriere de acolo se îndreaptă la cerere."""
+    r, fix = d["incheiere"], " Dacă greșeala e în încheiere, se poate cere îndreptarea ei."
+    name = f"Încheierea OCPI{' nr. ' + r['nr'] if r['nr'] else ''}"
+    if not r["text"] or not r["nr"]:
+        add("info", name, f"„{r['nume']}” e scanată sau scrisă altfel decât de obicei, deci n-am comparat-o cu lucrarea.")
+        return
+    if d["ie"] and r["cad"] and d["ie"] not in r["cad"]:
+        add("grav", f"{name}: alt imobil", f"E pentru {', '.join(r['cad'])}, iar lucrarea pentru {d['ie']}.")
+        return
+    if r["admis"] is False:
+        add("grav", f"{name}: cerere respinsă", "Citește motivele din încheiere.")
+        return
+    def key(nr):
+        return nr.strip().upper().lstrip("0")
+    mine, optional = {}, set()
+    for a in map(cpgen.deed, d["acte"]):
+        if a["nr"]:
+            mine.setdefault(key(a["nr"]), []).append(".".join(reversed(a["data"].split("-"))))
+            optional |= {key(a["nr"])} if re.match(r"extras", _key(a["text"])) else set()      # extrasul CF nu se trece în încheiere
+    said, odd = {key(a["nr"]) for a in r["acte"]}, []
+    if mine and r["acte"]:
+        odd += [f"actul nr. {a['nr']} are data {a['data']}, iar la tine {_and(mine[key(a['nr'])])}" for a in r["acte"] if key(a["nr"]) in mine and a["data"] not in mine[key(a["nr"])]]
+        new = [a for a in r["acte"] if key(a["nr"]) not in mine]
+        later = [a for a in new if (_day(a["data"]) or date.min) > (_day(r["data"]) or date.max)]      # cu dată de după cerere: depus la completare
+        odd += [f"actul nr. {a['nr']} / {a['data']} nu e printre actele lucrării" for a in new if a not in later]
+        if later:
+            add("info", f"{name}: acte depuse ulterior", ", ".join(f"{a['nr']} / {a['data']}" for a in later) + ". Au dată de după înregistrarea cererii și nu sunt printre actele lucrării.")
+        if lost := [f"{n} / {_and(x)}" for n, x in mine.items() if n not in said and n not in optional]:
+            add("info", f"{name}: acte nepomenite", ", ".join(lost) + ". Sunt în lucrare, dar nu și în încheiere.")
+    ours = [n for p in d["persoane"] if (n := f"{p['familie']} {p['prenume']}".strip())]
+    if ours and r["proprietari"]:
+        def same(a, b):
+            x, y = buletin._words(a), buletin._words(b)
+            return bool(x and y) and (x <= y or y <= x)
+        odd += [f"proprietarul {x} nu e în lucrare" for x in r["proprietari"] if not any(same(x, y) for y in ours)]
+        odd += [f"proprietarul {y} din lucrare lipsește" for y in ours if not any(same(x, y) for x in r["proprietari"])]
+    if odd:
+        text = "; ".join(odd)
+        add("grav", f"{name}: diferă de lucrare", text[0].upper() + text[1:] + "." + fix)
+    else:
+        what = [w for w, on in (("imobilul", r["cad"] and d["ie"]), ("proprietarii", ours and r["proprietari"]), ("actele", mine and r["acte"])) if on]
+        if what:
+            add("bine", name, f"Din {r['data']}. Se potrivesc cu lucrarea: {_and(what)}.")
 
 
 def _after(d: dict, add) -> None:
@@ -1804,7 +1893,7 @@ def raport(d: dict, res: list) -> bytes:
     w = word.Doc(margin=2, line=1.1)
     w.p("Raport de verificare", bold=True, size=16)
     w.p(d["adresa"], after=2)
-    w.p("Document intern, nu face parte din dosar. " + "Fișiere comparate: " + ", ".join(d[k]["nume"] for k in ("ex", "dupa", "plan", "cp", "cp_strain", "ts", "gps", "padpdf", "cereri", "atasamente") if d[k]) + ".", italic=True, after=8)
+    w.p("Document intern, nu face parte din dosar. " + "Fișiere comparate: " + ", ".join(d[k]["nume"] for k in ("ex", "dupa", "incheiere", "plan", "cp", "cp_strain", "ts", "gps", "padpdf", "cereri", "atasamente") if d[k]) + ".", italic=True, after=8)
     for k, why in drafts(d, res).items():
         if d["gen_cp" if k == "cp" else "gen_dxf"]:
             w.p(({"cp": "CP-ul nu e final: ", "dxf": "DXF-urile nu sunt finale: ", "word": "Memoriul și inventarele nu sunt finale: "}[k], {"bold": True}), "; ".join(why) + ". Nu se depune varianta provizorie din arhivă.", after=4)

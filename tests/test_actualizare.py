@@ -256,7 +256,7 @@ def test_alegerea_dupa_foldere():
         t = act.tree([{"path": root + n, "size": 1} for n in NAMES])
         got = {(x["rol"], x["path"].replace(root.replace("\\", "/"), "", 1)) for x in act.choose(t)}
         assert got == {("cp", "CP/RO 1.cpxml"), ("extras", "Dosar/50-01032026.pdf"), ("extras", "Dosar/13-01022026.pdf"), ("padpdf", "Dosar/PAD.pdf"), ("cereri", "Dosar/Cereri si Anexe.pdf"), ("atasamente", "Dosar/CP, DXF, Masuratori.pdf"), ("gps", "Masuratori/GPS/P.rw5"),
-                       ("ts", "Masuratori/TS/P_600.TXT"), ("dupa", "OCPI/Extras informare.pdf"), ("plan", "Planuri/DXF Test.dxf"), ("eterra", "Planuri/eTerra Test.dxf"), ("pad", "Planuri/PAD.dwg")}
+                       ("ts", "Masuratori/TS/P_600.TXT"), ("dupa", "OCPI/Extras informare.pdf"), ("incheiere", "OCPI/Incheiere.pdf"), ("plan", "Planuri/DXF Test.dxf"), ("eterra", "Planuri/eTerra Test.dxf"), ("pad", "Planuri/PAD.dwg")}
     assert act.tree([{"path": "L/Măsurători/GPS/P.rw5"}])[0]["rel"] == "Măsurători/GPS/P.rw5"
     with pytest.raises(act.ActError, match="2 lucrări"):
         act.tree([{"path": f"{x}/CP/a.cpxml"} for x in "AB"])
@@ -321,7 +321,7 @@ def test_arhiva_lucrarii_cu_nepotriviri(user, tmp_path):
 
 def test_rutele_folderului(user):
     r = user.post("/api/actualizare/alege", json={"lista": [{"path": "L/" + n, "size": 1, "data": "2026-01-01 10:00"} for n in NAMES]})
-    assert r.status_code == 200 and len(r.json()["alese"]) == 12
+    assert r.status_code == 200 and len(r.json()["alese"]) == 13
     for bad in ({}, {"lista": []}, {"lista": [1]}, {"lista": [{"path": "x.txt"}]}, {"lista": [{"path": "CP/a.cpxml", "size": "x"}]}):
         assert user.post("/api/actualizare/alege", json=bad).status_code == 400
     assert user.post("/api/actualizare/fisier?name=a.pdf&rol=altul", content=b"%PDF-").status_code == 400

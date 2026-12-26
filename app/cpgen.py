@@ -198,8 +198,8 @@ def cpxml(d: dict) -> bytes:
         ("NOTES", plain(d["mentiuni_teren"])), ("TOPONO", ""))
     for i, p in enumerate(people, 1):
         row("Person", ("PERSONID", i), ("ADDRESSID", i), ("FIRSTNAME", p["familie"]), ("ISPHYSICAL", "true" if p["fizica"] else "false"), ("LASTNAME", p["prenume"]), ("IDCODE", p["cnp"]), ("PREVIOUSLASTNAME", ""),
-            ("FATHERINITIAL", ""), ("CITIZENSHIPCOUNTRY", "RO"), ("IDCARDTYPE", "CI" if p["fizica"] else ""), ("IDCARDSERIALNO", p["serie"]), ("IDCARDNUMBER", p["nrci"]), ("PHONE", p["tel"]), ("EMAIL", p["email"]), ("FILEID", 1))
-    k = 0
+            ("FATHERINITIAL", ""), ("CITIZENSHIPCOUNTRY", "RO"), ("IDCARDTYPE", "CI" if p["fizica"] else ""), ("IDCARDSERIALNO", p["serie"]), ("IDCARDNUMBER", p["nrci"][:6] if re.fullmatch(r"\d{7}", p["nrci"]) else p["nrci"]), ("PHONE", p["tel"]), ("EMAIL", p["email"]), ("FILEID", 1))
+    k = 0                                                         # la persoane: programul de CP nu primește a 7-a cifră a buletinelor noi
     for ref, i, pts in [("IMMOVABLEID", 1, d["teren"]), *(("BUILDINGID", i, b["puncte"]) for i, b in enumerate(blds, 1))]:
         m = len(pts)
         for j in range(m):                                        # programul pornește de la al doilea vârf al poliliniei
