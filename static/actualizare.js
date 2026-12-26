@@ -26,8 +26,8 @@ async function actSend(url, file) {
 }
 function actAdd(d) {
   if (d.tip === "gol") return;
-  const one = ["plan", "cp", "gps", "ts", "atasamente", "dosar", "padpdf", "cereri"].includes(d.tip);              // cel nou îl înlocuiește pe cel vechi de același fel
-  U.files = U.files.filter((x) => (one ? x.tip !== d.tip || (x.rol || "plan") !== (d.rol || "plan") : !(x.tip === d.tip && (x.nume === d.nume || (d.tip === "extras" && x.cerere === d.cerere)))));
+  const one = ["plan", "cp", "ts", "atasamente", "dosar", "padpdf", "cereri"].includes(d.tip);              // cel nou îl înlocuiește pe cel vechi de același fel
+  U.files = U.files.filter((x) => (one ? x.tip !== d.tip || (x.rol || "plan") !== (d.rol || "plan") : !(x.tip === d.tip && (x.nume === d.nume && (x.job ?? "") === (d.job ?? "") || (d.tip === "extras" && x.cerere === d.cerere)))));
   U.files.push(d);
 }
 const actTime = (f) => { const d = new Date(f.lastModified - new Date(f.lastModified).getTimezoneOffset() * 60000); return d.toISOString().slice(0, 16).replace("T", " "); };
@@ -288,7 +288,7 @@ function actForm() {
     <datalist id="actLocs"></datalist><h4>Proprietarii</h4><div id="ciScan" aria-live="polite">${actCiHtml()}</div><div id="actPers">${(p.persoane || []).map(actPers).join("")}</div>
     <p><button id="actAddP">Adaugă o persoană</button></p></div>
     <h3>Măsurătorile</h3>
-    <div class="agrid">${has("gps") ? actIn("job_gps", "Lucrarea din GPS") + actIn("data_gps", "Data măsurătorilor GPS") : ""}${has("ts") ? actIn("job_ts", "Lucrarea din stația totală") + actIn("data_ts", "Data măsurătorilor cu stația totală") : ""}</div>
+    <div class="agrid">${has("gps") ? actIn("job_gps", "Lucrarea din GPS (mai multe: despărțite prin „;”)") + actIn("data_gps", "Data măsurătorilor GPS, în aceeași ordine") : ""}${has("ts") ? actIn("job_ts", "Lucrarea din stația totală") + actIn("data_ts", "Data măsurătorilor cu stația totală") : ""}</div>
     ${p.are_gps ? actIn("aparat_gps", "GPS-ul: model, serie, precizie") + actIn("corectii", "Corecțiile RTK", "utilizând serviciul de poziționare în timp real ROMPOS…") : ""}
     ${p.are_ts ? actIn("aparat_ts", "Stația totală: model, serie, precizie") : ""}
     ${has("ts") ? actArea("statii", "Descrierea stațiilor, în ordinea din carnet", 4) : ""}
@@ -312,7 +312,7 @@ function actForm() {
   actKinds();
 }
 // CP-ul nu spune ce fel de act e fiecare: pentru rândurile „Act nr. …” se alege din listă
-const ACT_DOCS = ["Autorizație de construire", "Certificat de atestare a edificării construcției", "Proces verbal de recepție la terminarea lucrărilor", "Certificat de performanță energetică", "Certificat de nomenclatură stradală", "Adeverință cu nomenclator stradal", "Certificat de atestare fiscală", "Act de constatare", "Poliță de asigurare obligatorie", "Certificat de urbanism", "Declarație notarială", "Contract de vânzare", "Hotărâre judecătorească", "Certificat de grefă", "Certificat de moștenitor", "Titlu de proprietate"];
+const ACT_DOCS = ["Autorizație de construire", "Certificat de atestare a edificării construcției", "Proces verbal de recepție la terminarea lucrărilor", "Certificat de performanță energetică", "Certificat de nomenclatură stradală", "Adeverință cu nomenclator stradal", "Adeverință", "H.C.L.", "Certificat de atestare fiscală", "Act de constatare", "Poliță de asigurare obligatorie", "Certificat de urbanism", "Declarație notarială", "Contract de vânzare", "Hotărâre judecătorească", "Certificat de grefă", "Certificat de moștenitor", "Titlu de proprietate"];
 function actKinds() {
   const l = $("#a_acte").value.split("\n").map((t, i) => [t.trim(), i, /^Act( notarial)? nr/.test(t), !/\bdin\s+[\d./-]+\s*[–-]\s*\S/.test(t)]).filter(([t, , a, b]) => t && (a || b));
   $("#actKinds").innerHTML = l.length ? `<p class="muted">Completează ce lipsește la actele de mai jos:</p>${l.map(([t, i, kind, who]) => `<div class="form-row two"><label for="${kind ? "k" : "e"}_${i}">${esc(t)}</label><span>${kind ? `<select id="k_${i}" data-line="${i}"><option value="">alege felul…</option>${ACT_DOCS.map((x) => `<option>${x}</option>`).join("")}</select>` : ""}${who ? `<input id="e_${i}" data-who="${i}" placeholder="emitentul: Primăria…, B.I.N. …" aria-label="Emitentul pentru ${esc(t)}">` : ""}</span></div>`).join("")}` : "";

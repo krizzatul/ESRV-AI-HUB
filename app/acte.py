@@ -37,9 +37,12 @@ FEL = (
     ("Titlu de proprietate", rf"titlu{_S}de{_S}proprietate"),
     ("Hotărâre judecătorească", rf"(?:sentinta{_S}civila|decizi[ea]{_S}civila|hotarare{_S}judecatoreasca)"),
     ("Declarație notarială", r"declaratie\b"),
+    ("H.C.L.", rf"hotarare(?:a)?\b(?!{_S}judecatoreasca)"),
+    ("Adeverință", r"adeverinta\b"),
 )
+TITLU = {"H.C.L.", "Adeverință"}                                   # cuvinte obișnuite și în frazele altor acte: contează doar ca titlu
 PRIMARIE = {"Certificat de atestare a edificării construcției", "Certificat de atestare fiscală", "Certificat de nomenclatură stradală", "Adeverință cu nomenclator stradal", "Certificat de urbanism",
-            "Proces verbal de recepție la terminarea lucrărilor", "Autorizație de construire", "Autorizație de desființare"}
+            "Proces verbal de recepție la terminarea lucrărilor", "Autorizație de construire", "Autorizație de desființare", "H.C.L.", "Adeverință"}
 NOTAR = {"Certificat de moștenitor", "Contract de vânzare", "Contract de donație", "Act de partaj", "Declarație notarială"}
 INSTANTA = {"Hotărâre judecătorească", "Certificat de grefă"}
 _W = r"[A-ZĂÂÎȘȚ][A-Za-zĂÂÎȘȚăâîșț]+"                            # cuvânt cu literă mare
@@ -112,12 +115,23 @@ def _policy(t: str) -> bool:
     return bool(re.search(_BY, t) and (re.search(rf"[—–:-]\s*{title}", head) or ours and re.search(title, head)))
 
 
+def _heading(name: str, rx: str, t: str):
+    """„HOTĂRÂREA CONSILIULUI LOCAL”, „ADEVERINȚĂ Nr. 5”: rândul e un titlu scurt din partea de sus, nu o frază care pomenește alt act."""
+    head = t[:1500]
+    if name == "H.C.L." and (re.search(r"\b(?:judecatori[ae]|tribunalul|curtea de apel|consiliul(?:ui)? judetean)\b", head[:800]) or not re.search(rf"consiliul(?:ui)?{_S}local", head)):
+        return None
+    for m in re.finditer(rf"(?m)^[^\w\n]*{rx}([^\n]*)$", head):
+        if len(m[0].strip()) <= 70 and re.match(rf"(?:{_S})?(?:$|nr\b|din\b|privind\b|consiliului\b|\d)", m[1].strip()) and not m[0].rstrip().endswith(("," ,";")):
+            return m
+    return None
+
+
 def kind(first: str) -> str:
     t, best = re.sub(r"[ \t]*\|[ \t]*", "\n", _mend(_flat(first))), None        # într-un tabel, titlul poate începe o celulă, nu un rând
     if re.search(FEL[0][1], t[:800]):
         return FEL[0][0]
     for name, rx in FEL:
-        m = re.search(rf"(?m)^[^\w\n]*{rx}", t)
+        m = _heading(name, rx, t) if name in TITLU else re.search(rf"(?m)^[^\w\n]*{rx}", t)
         if m and (best is None or m.start() < best[0]):
             best = (m.start(), name)
     if (best is None and _policy(t)) or best and best[1] == POLITA:
@@ -140,7 +154,17 @@ def _one(found: list) -> str:
     return max(next(iter(by.values())), key=lambda f: sum(ord(c) > 127 for c in f)) if len(by) == 1 else ""
 
 
-def _town(t: str) -> str:
+def _council(t: str) -> str:
+    """Localitatea din antetul „Consiliul Local (al Comunei) Tuzla”."""
+    out = []
+    for m in re.finditer(r"(?im)^\W*consiliul[ \t]+local(?:[ \t]+al)?[ \t\n]+(?:(?:comunei|orașului|orasului|municipiului)[ \t]+)?([^\n,;:()]{3,60})", "\n".join(t.splitlines()[:15])):
+        words = re.findall(r"[^\W\d_]+", m[1])[:4]
+        if n := next((n for n in range(len(words), 0, -1) if _flat(" ".join(words[:n])) in _units()), 0):
+            out.append(_title(" ".join(words[:n])))
+    return _one(out)
+
+
+def _town(t: str, only_head: bool = False) -> str:
     def found(s):
         out = []
         for m in re.finditer(r"(?i)\bprim[ăa]ri(?:a|ei|e)\b[ \t]+(?:(?:comunei|comuna|orașului|orasului|municipiului|loc\.?|localității|localitatii)[ \t]+)?([^\n,;:()]{3,60})", s):
@@ -148,8 +172,10 @@ def _town(t: str) -> str:
             if n := next((n for n in range(len(words), 0, -1) if _flat(" ".join(words[:n])) in _units()), 0):
                 out.append(_title(" ".join(words[:n])))
         return out
-    head = "\n".join(t.splitlines()[:15])
-    return _one(found(head)) or _one(found(t))
+    head = t.splitlines()[:15]
+    if only_head:                                                 # antetul: rândul începe cu „Primăria”, nu o pomenește într-o frază
+        return _one(found("\n".join(x for x in head if re.match(r"\W*(?:rom[âa]nia\W+)?prim[ăa]ria\b", x, re.I))))
+    return _one(found("\n".join(head))) or _one(found(t))
 
 
 def _notary(t: str) -> str:
@@ -176,7 +202,8 @@ def issuer(fel: str, t: str) -> str:
             return ""                                             # emis de serviciul de taxe al orașului, cu numele lui
         if m := re.search(rf"(?m)^\W*(?i:consiliul\s+jude[țt]ean)\s+({_W}(?:[ -]{_W})?)", "\n".join(t.splitlines()[:15])):
             return "Consiliul Județean " + _title(m[1])
-        return f"Primăria Loc. {x}" if (x := _town(t)) else ""
+        x = _council(t) or _town(t, True) if fel == "H.C.L." else _town(t, fel == "Adeverință")      # o adeverință poate fi dată de oricine: contează antetul
+        return f"Primăria Loc. {x}" if x else ""
     if fel in NOTAR:
         return _notary(t)
     if fel in INSTANTA:
@@ -271,6 +298,17 @@ def fill(lines: list, acts: list, unify: bool = False) -> list:
     return out
 
 
+_INSIDE = re.compile(r"\b(?:situat\w*|intra\w*|introduce\w*|inclu\w*|trec\w*) (?:in|ca trup izolat in) intravilan")
+
+
+def cadastral(t: str) -> list:
+    """Numerele cadastrale scrise în act: „IE 200001, IE 200002”, „nr. cadastrale 200001, 200002 și 200003”."""
+    out: dict = {}
+    for m in re.finditer(r"(?:\b[il1]e\b|\bcadastral\w*|\bcad\b)[\s.:]*((?:(?:nr\b|[il1t]e\b|si\b|[\s.,;:])*(?<![\d./])\d{5,6}(?![\d/]|[.,]\d))+)", _flat(t)):
+        out.update(dict.fromkeys(re.findall(r"\d{5,6}", m[1])))
+    return list(out)[:200]
+
+
 def recognise(pages: list) -> dict:
     """Din paginile actului, în ordinea lor; None = pagină necitită. Fără prima pagină nu se ghicește felul din celelalte."""
     first = next((p for p in pages if p is None or p.strip()), "")
@@ -279,7 +317,10 @@ def recognise(pages: list) -> dict:
     if not pages:
         return {"fel": "", "emitent": "", "impozit": []}
     fel, t = "" if first is None else kind(pages[0]), "\n".join(pages)
-    return {"fel": fel, "emitent": issuer(fel, t) if fel else "", "impozit": tax_values(fel, t)}
+    out = {"fel": fel, "emitent": issuer(fel, t) if fel else "", "impozit": tax_values(fel, t)}
+    if cad := cadastral(t):                                       # doar când actul le are
+        out |= {"cad": cad, "intravilan": bool(_INSIDE.search(re.sub(r"\s+", " ", _flat(t))))}
+    return out
 
 
 def read(path: Path, name: str) -> dict | None:

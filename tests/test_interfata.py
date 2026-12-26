@@ -517,3 +517,10 @@ def test_cladirea_fara_acte_nu_are_valoare_de_impozitare(site):
     assert (tax.first.input_value(), tax.first.is_disabled()) == ("", True) and site.page.evaluate("actData().constructii[0].impozit") == ""
     first.check()
     assert (tax.first.input_value(), tax.first.is_disabled()) == ("2000", False)
+
+
+def test_mai_multe_carnete_gps_raman(site):                        # 0.17.0
+    got = site.page.evaluate("""() => { actNew();
+      for (const [tip, nume, job] of [["gps", "a.rw5", "A"], ["gps", "b.rw5", "B"], ["gps", "a.rw5", "A"], ["cp", "1.cpxml"], ["cp", "2.cpxml"], ["ts", "x_600.txt", "X"], ["ts", "y_600.txt", "Y"]]) actAdd({ tip, nume, job });
+      return U.files.map((f) => f.nume).sort(); }""")
+    assert got == ["2.cpxml", "a.rw5", "b.rw5", "y_600.txt"] and site.errors == []
