@@ -1,5 +1,12 @@
 # Noutăți eSurvey AI Hub
 
+## 0.18.0 — ștampila și semnătura
+- **Ștampila cu semnătura** apare pe fiecare pagină din memoriul tehnic și din carnetele GPS și TS, în colțul din dreapta jos, în spatele textului. Imaginea se încarcă o singură dată, din Setări → Ștampilă.
+- **Imaginea stă doar pe server**, în folderul de date, și intră în copia de siguranță. O poate încărca, vedea și scoate doar un administrator.
+- **Când nu se pune:** pe memoriul provizoriu, pe piesele descărcate dintr-un cont obișnuit și când în formular e trecută autorizația altcuiva. Hub-ul spune de fiecare dată de ce lipsește.
+- **Ultima pagină din memoriu:** data și executantul stau jos, lângă ștampilă, cu „Ing.” în fața numelui și autorizația în cursive. Ultimul rând din listă rămâne pe aceeași pagină cu ele.
+- **Toate documentele Word au același font**, Times New Roman: cererea, declarația, memoriul, inventarele, carnetele și raportul.
+
 ## 0.17.1 — încheierea OCPI și buletinele noi
 - **Încheierea OCPI:** se citește din folderul OCPI și se compară cu lucrarea: actele cu datele lor, proprietarii și numărul cadastral. O dată scrisă greșit de OCPI apare cu roșu; actele depuse la completare, doar ca informare.
 - **Buletinele cu 7 cifre:** Generare CP primește doar 6, deci în CP rămân primele 6, fără să mai apară ca greșeală. Cererea și declarația au numărul întreg.

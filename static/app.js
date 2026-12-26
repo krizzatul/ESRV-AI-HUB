@@ -593,15 +593,34 @@ async function admUsers(el) {
 }
 
 function admSettings(el, part = "ai") {
-  el.innerHTML = `<div class="tabs2 sub" role="tablist"><button role="tab" data-p="ai">Modele și instrucțiuni</button><button role="tab" data-p="bak">Copie de siguranță</button></div><div></div>`;
+  el.innerHTML = `<div class="tabs2 sub" role="tablist"><button role="tab" data-p="ai">Modele și instrucțiuni</button><button role="tab" data-p="stamp">Ștampilă</button><button role="tab" data-p="bak">Copie de siguranță</button></div><div></div>`;
   const open = (p) => {
     el.querySelectorAll("[data-p]").forEach((b) => { b.classList.toggle("on", b.dataset.p === p); b.setAttribute("aria-selected", b.dataset.p === p); });
     const box = document.createElement("div");          // cutie nouă: un răspuns întârziat al celeilalte pagini nu mai scrie aici
     el.lastElementChild.replaceWith(box);
-    (p === "bak" ? admBackup : admModels)(box);
+    ({ bak: admBackup, stamp: admStamp }[p] || admModels)(box);
   };
   el.firstElementChild.addEventListener("click", (e) => { if (e.target.dataset.p) open(e.target.dataset.p); });
   open(part);
+}
+
+async function admStamp(el) {
+  const has = (await fetch("/api/admin/stampila").catch(() => ({ ok: false }))).ok;
+  el.innerHTML = `
+    <p class="muted" style="margin-top:0">Hub-ul pune ștampila cu semnătura ta pe fiecare pagină din memoriul tehnic și din carnetele de teren, în colțul din dreapta jos. O pune doar când descarci piesele dintr-un cont de administrator; memoriul provizoriu rămâne fără ea.</p>
+    <p class="muted">Imaginea rămâne pe server, în folderul de date. Cea mai bună e un PNG cu fundal transparent.</p>
+    ${has ? `<p><img id="stImg" class="stamp" alt="Ștampila și semnătura" src="/api/admin/stampila?v=${Date.now()}"></p>` : `<div class="notice">Nu e încărcată nicio ștampilă.</div>`}
+    <div class="acts2"><button class="primary" id="stPick">${has ? "Înlocuiește imaginea" : "Alege imaginea"}</button>${has ? `<button id="stDel">Scoate</button>` : ""}<input type="file" id="stFile" accept=".png,.jpg,.jpeg" hidden></div>`;
+  const send = async (body, msg) => {
+    try {
+      const r = await fetch("/api/admin/stampila", { method: "POST", headers: { "Content-Type": "application/octet-stream", "x-hub-request": "1" }, body });
+      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || "Imaginea nu a putut fi salvată.");
+      toast(msg); admStamp(el);
+    } catch (e) { toast(e.message, true); }
+  };
+  $("#stPick", el).addEventListener("click", () => $("#stFile", el).click());
+  $("#stFile", el).addEventListener("change", (e) => { if (e.target.files[0]) send(e.target.files[0], "Ștampila a fost salvată."); });
+  $("#stDel", el)?.addEventListener("click", () => send("", "Ștampila a fost scoasă."));
 }
 
 async function admModels(el) {

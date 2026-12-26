@@ -501,7 +501,7 @@ def test_executantul_e_completat_din_start(files):
     m = body(act.memoriu(d))
     name, (seria, nr) = act.EXECUTANT["executant"], act.EXECUTANT["autorizatie"].split()
     assert name in m and f"Aut. Seria {seria} Nr. {nr}" in m and "[DE COMPLETAT: executantul]" not in m
-    assert "PFA" not in body(act.cerere(d)) and name.removeprefix("PFA ").upper() in body(act.cerere(d))
+    assert "PFA" not in body(act.cerere(d)) and name.removeprefix("Ing. ").upper() in body(act.cerere(d))
     t = body(act.declaratie(d))
     assert "PFA" not in t and f"seria {seria} nr. {nr})" in t
 
