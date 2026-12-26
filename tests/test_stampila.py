@@ -133,3 +133,13 @@ def test_stampila_intra_in_copia_de_siguranta():
     from app import backup
     stampila.save(picture())
     assert "data/stampila.png" in [n for n, _ in backup._data_files()]
+
+
+def test_toate_documentele_au_acelasi_font(files):
+    d = act.build(files, form(files))
+    for b in (act.cerere(d), act.declaratie(d), act.memoriu(d), act.inventare(d), act.carnet(d, "gps"), act.carnet(d, "ts"), act.raport(d, act.check(d))):
+        xml = "".join(part(b, n) for n in zipfile.ZipFile(io.BytesIO(b)).namelist() if n.endswith(".xml"))
+        fonts = set(re.findall(r'w:(?:ascii|hAnsi|cs|eastAsia)="([^"]+)"', xml))
+        assert "Calibri" in fonts and fonts <= {"Calibri", "Segoe UI Symbol"}
+        other = [re.sub(r"<[^>]+>", "", r) for r in re.findall(r"<w:r>.*?</w:r>", part(b, "word/document.xml"), re.S) if "Segoe UI Symbol" in r]
+        assert set("".join(other)) <= set("☐☒ ")                  # Calibri nu are căsuțele de bifat
