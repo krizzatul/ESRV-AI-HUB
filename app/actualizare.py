@@ -161,8 +161,21 @@ def _gps(path: Path) -> dict:
     job, day, eq = re.search(r"Lucrarea ([^,\n]+)", head), re.search(r"data din aparat (\d\d\.\d\d\.\d{4})", head), re.search(r"Equipment:\s*([^,]+),\s*([^,]+),\s*SN:\s*([^,\s]+)", head)
     # „--RTK Method: RTCM V3.0, Device: Internal GSM, Network: NTRIP Nearest_4G”; poate apărea de mai multe ori
     net = list(dict.fromkeys(x.strip() for x in re.findall(r"RTK Method:[^\n]*?Network:\s*([^,\n]+)", _raw(path)) if x.strip()))
-    return {"tip": "gps", "retea": net[:5], "job": job[1].strip() if job else "", "data": day[1] if day else "", "aparat": f"{eq[1].strip()} {eq[2].strip()}" if eq else "", "sn": eq[3] if eq else "",
+    start, days = _when(_raw(path))
+    return {"tip": "gps", "retea": net[:5], "job": job[1].strip() if job else "", "data": day[1] if day else "", "zile": days or ([day[1]] if day else []), "start": start, "aparat": f"{eq[1].strip()} {eq[2].strip()}" if eq else "", "sn": eq[3] if eq else "",
             "metri": d["metres"], "puncte": pts, "linii": [x.rstrip() for x in _raw(path).splitlines() if x.strip()]}
+
+
+def _when(raw: str) -> tuple:
+    """(când a fost făcut carnetul, zilele în care s-a măsurat): un carnet deschis din nou primește un rând „--DT”; ziua contează doar dacă are și puncte."""
+    start, day, days = "", "", []
+    for x in raw.splitlines():
+        if m := re.match(r"(?:JB,.*?|--)\bDT(\d\d)-(\d\d)-(\d{4})(?:,TM(\d\d:\d\d:\d\d))?", x):
+            day = f"{m[2]}.{m[1]}.{m[3]}"
+            start = start or f"{m[3]}-{m[1]}-{m[2]} {m[4] or ''}".strip()
+        elif day and x.startswith("GPS,") and day not in days:
+            days.append(day)
+    return start, days
 
 
 def _spot(e) -> dict:
@@ -172,6 +185,12 @@ def _spot(e) -> dict:
             v = e.dxf.get(k)
             return {"x": round(float(v.y), 2), "y": round(float(v.x), 2)}
     return {"x": 0.0, "y": 0.0}
+
+
+def _neighbour(t: str) -> bool:
+    """Textul din plan poate fi al unui vecin: „IE 100”, „DE 99/4”, „HC 12”, „A 99/3”."""
+    return bool(re.search(r"\bIE\b|\bnr\.? ?cad|\bstr|drum|alee|canal|teren|domeniu|proprietat|\blot|cvartal|parcel", t, re.I)
+                or re.search(r"\b(?:D[EeCcJjNn]|H[CcBbRr]|HCN|Hcn|CCN|C[Nn])\s?\d", t) or re.fullmatch(r"\s*(?:[AVPFLN]|V[Nn]|C[Cc]|L[Vv])\s?\d+(?:/\d+)+\s*", t))
 
 
 def _plan(path: Path) -> dict:
@@ -231,7 +250,7 @@ def _plan(path: Path) -> dict:
         c["eticheta"] = next((t["t"].upper() for t in texts if re.fullmatch(r"C\d{1,3}", t["t"].upper()) and _inside(t, c["puncte"])), "")
     out.sort(key=lambda c: -c["mp"])
     land = next((c for c in out if re.search(r"imobil|limita|teren|parcel", c["strat"], re.I)), None)
-    return {"tip": "plan", "contururi": out, "omise": lost, "dublate": twice, "texte": [t for t in texts if land and not re.search(r"inventar|coordonate|suprafat|suprafaț", t["t"], re.I) and _near(t, land["puncte"]) < 60 and re.search(r"\bIE\b|\bnr\.? ?cad|\bstr|drum|alee|canal|teren|domeniu|proprietat|\blot|cvartal|parcel", t["t"], re.I)][:60]}
+    return {"tip": "plan", "contururi": out, "omise": lost, "dublate": twice, "texte": [t for t in texts if land and not re.search(r"inventar|coordonate|suprafat|suprafaț", t["t"], re.I) and _near(t, land["puncte"]) < 60 and _neighbour(t["t"])][:60]}
 
 
 def _outside(outlines: list, src, tables: dict | None) -> None:
@@ -541,6 +560,39 @@ def _combine(by: dict) -> tuple:
     return out, clash, idle
 
 
+def _logs(files: list) -> tuple:
+    """(carnetele GPS în ordinea în care s-a măsurat, ce s-a renumerotat).
+
+    Când două carnete folosesc aceleași numere pentru puncte diferite, numerotarea continuă: 1-70 în primul, apoi de la 71 în al doilea. Numele cu litere (S1) nu se schimbă.
+    """
+    files = [f for _, f in sorted(enumerate(files), key=lambda x: (x[1].get("start") or "9999", x[0]))]
+    files = [f for i, f in enumerate(files) if not f.get("linii") or all(f["linii"] != g.get("linii") for g in files[:i])]      # același carnet, copiat de două ori
+    out, moved, spots, top = [], [], {}, 0
+
+    def known(p):
+        return any(topo.dist(p, q) <= COMUN + 1e-6 for q in spots.get(p["n"], ()))
+    for f in files:
+        own = [p for p in f["puncte"] if re.fullmatch(r"\d{1,7}", p["n"])]
+        if out and top and any(p["n"] in spots and not known(p) for p in own):
+            ids = {id(p) for p in own if not known(p)}            # un punct cu același număr și același loc e același punct
+            f = {**f, "puncte": [{**p, "n": str(int(p["n"]) + top), "carnet": p["n"]} if id(p) in ids else p for p in f["puncte"]]}
+            new = [p for p in f["puncte"] if "carnet" in p]
+            moved.append({"job": f["job"] or f.get("nume", ""), "de": new[0]["carnet"], "la": new[-1]["carnet"], "nou_de": new[0]["n"], "nou_la": new[-1]["n"]})
+        for p in f["puncte"]:
+            spots.setdefault(p["n"], []).append(p)
+        top = max([top, *(int(p["n"]) for p in f["puncte"] if re.fullmatch(r"\d{1,7}", p["n"]))])
+        out.append(f)
+    return out, moved
+
+
+def _together(logs: list) -> dict | None:
+    """Toate carnetele GPS ca unul singur, pentru ce privește lucrarea întreagă."""
+    if len(logs) < 2:
+        return logs[0] if logs else None
+    return {**logs[0], "puncte": [p for f in logs for p in f["puncte"]], "linii": [x for f in logs for x in f["linii"]], "retea": list(dict.fromkeys(x for f in logs for x in f.get("retea") or [])),
+            "metri": all(f["metri"] for f in logs), "nume": ", ".join(f.get("nume", "") for f in logs)}
+
+
 def _pick(files: list) -> dict:
     """Fișierele pe feluri. Extrasul din Dosar e cel de lucru, cel din OCPI e cel de după avizare; încărcate fără folder, le desparte data."""
     by: dict = {}
@@ -550,14 +602,15 @@ def _pick(files: list) -> dict:
     late = [e for e in ex if e.get("rol") == "dupa"]
     first = [e for e in ex if e.get("rol") != "dupa"]
     plans = {p.get("rol") or "plan": p for p in reversed(by.get("plan", []))}
-    pts, clash, idle = _combine(by)
+    logs, moved = _logs(by.get("gps", []))
+    pts, clash, idle = _combine({**by, "gps": logs})
     cp, ex0 = (by.get("cp") or [None])[0], first[0] if first else None
     alien = cp if _foreign(ex0, cp) else None                     # CP-ul altui imobil rămâne doar ca să se spună că e acolo
-    known = {s["n"] for f in by.get("ts", []) for s in f["statii"]} | {p["n"] for f in by.get("gps", []) for p in f["puncte"]}
+    known = {s["n"] for f in by.get("ts", []) for s in f["statii"]} | {p["n"] for f in logs for p in f["puncte"]}
     pts = sorted(pts, key=lambda p: p["n"] not in known)       # stațiile întâi, restul în ordinea din carnet
     return {"ex": first[0] if first else None, "dupa": late[-1] if late else first[-1] if len(first) > 1 else None, "plan": plans.get("pad") or plans.get("plan") or plans.get("eterra"),      # PAD-ul e originalul; DXF-urile din folder au ieșit din el
             "planuri": plans, "acte_pdf": by.get("act", []), "buletine": by.get("ci", []), "tabele": (plans.get("pad") or {}).get("tabele") or (by.get("padpdf") or [None])[0] or {}, "atasamente": (by.get("atasamente") or [None])[0], "padpdf": (by.get("padpdf") or [None])[0], "cereri": (by.get("cereri") or [None])[0], "lista": (by.get("dosar") or [{}])[0].get("lista") or [], "erori": by.get("eroare", []), "cp": None if alien else cp, "cp_strain": alien,
-            "ts": (by.get("ts") or [None])[0], "gps": (by.get("gps") or [None])[0], "puncte": pts, "dublate": sorted(set(clash)), "nefolosite": idle}
+            "ts": (by.get("ts") or [None])[0], "gps": _together(logs), "carnete": logs, "renumerotate": moved, "puncte": pts, "dublate": sorted(set(clash)), "nefolosite": idle}
 
 
 def _no(s: str) -> int | None:
@@ -576,12 +629,34 @@ def _clockwise(p: list) -> list:
 
 def _same_street(a: str, b: str) -> bool:
     """Strada și numărul din a apar în b, indiferent de prescurtări și diacritice."""
-    x, y = (set(re.findall(r"[a-z0-9]+", _key(v))) - {"str", "strada", "nr", "uat", "loc", "jud", "bd", "aleea", "splaiul"} for v in (a, b))
+    x, y = (set(re.findall(r"[a-z]+|\d+", _key(v))) - {"str", "strada", "nr", "uat", "loc", "jud", "bd", "aleea", "splaiul"} for v in (a, b))
     return x <= y
 
 
+def _spelt(adr: str) -> str:
+    """Adresa fără localitate și fără spații, ca „Parcela A 99/7/2” să fie aceeași cu „Parcela A99/7/2”."""
+    return re.sub(r"[^a-z0-9/]", "", _key("".join(x for x in adr.split(",") if not re.match(r"\s*(UAT|Loc\.|Jud\.)", x))))
+
+
+TIP, TIP_ZONA = "Documentație cadastrală de actualizare informații tehnice", "Documentație de actualizare informații cadastrale (schimbare destinație teren)"
 PERSON = ("familie", "prenume", "cnp", "serie", "nrci", "loc", "tip_strada", "strada", "numar", "bloc", "scara", "etaj", "ap", "tel", "email")
 WHO = ("nume", "localitate", "strada", "nr", "serie", "nrci", "cnp", "tel", "email")
+
+
+def _days(f: dict) -> list:
+    return f.get("zile") or ([f["data"]] if f.get("data") else [])
+
+
+def _jobs(names: str, dates: str) -> list:
+    """Lucrările și datele lor din formular, despărțite prin „;”: [(lucrare, date)]. O singură dată e a tuturor; numere diferite: [] și le potrivește omul."""
+    a, b = ([x.strip() for x in s.split(";") if x.strip()] for s in (names, dates))
+    if len(b) == 1:
+        b *= len(a)
+    return [] if b and len(a) != len(b) else list(zip(a, b or [""] * len(a)))
+
+
+def _and(items: list) -> str:
+    return ", ".join(items[:-1]) + (" și " if len(items) > 1 else "") + items[-1] if items else ""
 
 
 def _who(p: dict) -> dict:
@@ -659,11 +734,13 @@ def propose(files: list) -> dict:
         adr = ", ".join([*re.findall(r"(?:UAT|Loc\.) [^,]+", adr), f"{kind} {ro(t['strada_nume'])}" + (f" Nr. {t['strada_nr']}" if t["strada_nr"] else "")])
     if not cp and (new := d["tabele"].get("adresa")) and not _same_street(new.partition(", ")[2], adr):
         adr = ", ".join([*re.findall(r"UAT [^,]+", adr), new])
+    elif (new := d["tabele"].get("adresa")) and re.search(r"\bparcel", new, re.I) and _spelt(new) == _spelt(adr):      # aceeași parcelă, scrisă ca în PAD
+        adr = ", ".join([*re.findall(r"UAT [^,]+", adr), new])
     soil = (d["tabele"].get("teren") or [{}])[0]             # parcela din tabelul A al PAD-ului
-    fence = _dia(t.get("mentiuni", "") or soil.get("note", ""))
+    said = soil.get("note", "") or t.get("mentiuni", "")          # mențiunile parcelei din PAD; CP-ul doar când PAD-ul nu le are
     ts, gps = d["ts"], d["gps"]
-    a, b = _day((gps or {}).get("data", "")), _day((ts or {}).get("data", ""))
-    when_gps = _fmt(b if a and b and abs((a - b).days) > 365 else a)              # ceasul aparatului GPS e dat peste cap: data vine de la stația totală
+    b = _day((ts or {}).get("data", ""))
+    when_gps = "; ".join(_fmt(b) if b and (a := _day(f["data"])) and abs((a - b).days) > 365 else ", ".join(_days(f)) for f in d["carnete"])              # ceasul aparatului GPS e dat peste cap: data vine de la stația totală
     acts = [f"Extras de carte funciară pentru informare nr. {ex['cerere']} din {ex['data'].replace('/', '.')}" + (f" – B.C.P.I. {ro(ex['birou'])}" if ex.get("birou") else "")] if ex else []
     acts += [f"{'Act notarial' if 'NOTARIAL' in a['tip'].upper() else 'Poliță de asigurare obligatorie' if re.search('asigur', a['emitent'], re.I) else 'Act'} nr. {a['nr']} din {a['data']}" + (f" – {ro(a['emitent'])}" if a["emitent"] else "") for a in (cp or {}).get("acte", []) if not ex or a["nr"] != ex["cerere"]]
     if ex and not (cp or {}).get("acte"):                         # fără CP, numerele și datele actelor vin din numele fișierelor din Dosar
@@ -679,23 +756,39 @@ def propose(files: list) -> dict:
     if len(legal) == 1 and not legal[0]["impozit"]:               # o singură clădire cu acte și o singură valoare: nu încape îndoială
         legal[0]["impozit"] = fiscal.single(d["acte_pdf"])
     people = buletin.fill(_owners(d, adr), d["buletine"])["persoane"]
-    return {"adresa": adr, "ie": (ex or {}).get("cf", "") or ((cp or {}).get("terenuri") or [{}])[0].get("cad", ""), "cat": (t.get("categorii") or [soil.get("cat", "")])[0], "intravilan": (cp or {}).get("intravilan", True), "mentiuni_teren": t.get("mentiuni", "") or soil.get("note", ""),
+    inside, cat = cp["intravilan"] if cp and "intravilan" in cp else _zone(ex) != "NU", (t.get("categorii") or [soil.get("cat", "")])[0]
+    zone = new_zone({**d, "intravilan": inside, "cat": cat})
+    return {"adresa": adr, "ie": (ex or {}).get("cf", "") or ((cp or {}).get("terenuri") or [{}])[0].get("cad", ""), "cat": cat, "intravilan": inside, "mentiuni_teren": said,
             "loc": _place(ex, cp, adr), "nr_cp": "", "gen_cp": cp is None, "gen_dxf": not (d["planuri"].get("plan") and d["planuri"].get("eterra")), "proprietari": ", ".join(dict.fromkeys(ro(q["nume"]) for e in (extras.owners(ex) if ex else []) for q in e["persoane"])),
             "mp_acte": _legal(ex), "acte": "\n".join(acts), "persoane": people, "ocpi": ro((ex or {}).get("ocpi", "")), "bcpi": ro((ex or {}).get("birou", "")), **_who(people[0] if people else {}), "vechi": old, "contururi": outlines, "constructii": blds, "vecini": {k: ", ".join(v) for k, v in near.items()},
-            "rol": d["plan"].get("rol", "") if plan else "", "job_gps": (gps or {}).get("job", ""), "job_ts": (ts or {}).get("job", ""), "data_gps": when_gps, "data_ts": (ts or {}).get("data", ""),
+            "rol": d["plan"].get("rol", "") if plan else "", "job_gps": "; ".join(f["job"] for f in d["carnete"] if f["job"]), "job_ts": (ts or {}).get("job", ""), "data_gps": when_gps, "data_ts": (ts or {}).get("data", ""),
             **APARATE, **(use := _used(d)), "corectii": POZITIONARE + (f", având corecții de la stația permanentă virtuală {' și '.join(gps['retea'])}" if gps and gps.get("retea") else ""), "statii": _stations(ts), "fisiere": {k: d[k]["nume"] if d[k] else "" for k in ("ex", "dupa", "plan", "cp", "ts", "gps")},
-            "puncte": len(d["puncte"]), "scara": d["tabele"].get("scara") or "200", "releveu": use["relevee"], **EXECUTANT, "imprejmuire": fence.rstrip(".") if re.match(r"(ne)?împrejmuit", fence) else "", "op": [OPS[-1]], "tip": "Documentație cadastrală de actualizare informații tehnice", "data": f"{date.today():%d.%m.%Y}"}
+            "puncte": len(d["puncte"]), "scara": d["tabele"].get("scara") or "200", "releveu": use["relevee"], **EXECUTANT, "imprejmuire": _fence(said), "op": [] if zone else [OPS[-1]], "tip": TIP_ZONA if zone else TIP, "data": f"{date.today():%d.%m.%Y}"}
 
 
 def _dia(s: str) -> str:
     """Textele din PAD sunt fără diacritice; în piese le punem la cuvintele obișnuite."""
-    words = {"in": "în", "edificata": "edificată", "detine": "deține", "performanta": "performanță", "energetica": "energetică", "imprejmuit": "împrejmuit", "plasa": "plasă", "metalica": "metalică", "metalici": "metalici",
+    words = {"in": "în", "edificata": "edificată", "detine": "deține", "performanta": "performanță", "energetica": "energetică", "imprejmuit": "împrejmuit", "neimprejmuit": "neîmprejmuit", "plasa": "plasă", "metalica": "metalică", "metalici": "metalici",
              "partial": "parțial", "stalpi": "stâlpi", "constructie": "construcție", "locuinta": "locuință", "spatiu": "spațiu", "anexa": "anexă", "bucatarie": "bucătărie", "vara": "vară", "hala": "hală", "gospodareasca": "gospodărească", "administrativa": "administrativă"}
     def one(m):
         w = words.get(m[0].lower(), m[0])
         return w[:1].upper() + w[1:] if m[0][:1].isupper() else w
     s = re.sub(r"[A-Za-z]+", one, s.strip())
     return s[:1].lower() + s[1:]
+
+
+def _unmarked(note: str) -> bool:
+    """„Limitele terenului nu sunt materializate.”: fără gard pe nicio latură."""
+    return bool(re.fullmatch(r"limitele( terenului| imobilului| de proprietate)? nu sunt materializate( (in|pe) teren)?\.?", _key(note).strip()))
+
+
+def _fence(note: str) -> str:
+    """Împrejmuirea din mențiunile parcelei, cum intră în „Terenul … este …”."""
+    if _unmarked(note):
+        return "neîmprejmuit"
+    s = re.sub(r"(?i)^(teren(ul)?|imobil(ul)?|parcela)\s+(este\s+)?", "", note.strip())
+    s = _dia(s) if s else ""
+    return s.rstrip(".") if re.match(r"(ne)?împrejmuit", s) else ""
 
 
 def _place(ex: dict | None, cp: dict | None, adr: str) -> str:
@@ -829,7 +922,7 @@ def scope(d: dict) -> str:
     parts += ([one(rest, "notarea")] if rest else []) + ([one(upd, "actualizarea formei și suprafeței")] if upd else [])
     if d["mp_acte"] and round(d["mp"]) != round(d["mp_acte"]):
         parts.append("modificarea suprafeței imobilului")
-    parts += (["notarea adresei"] if new_address(d) else []) + (["schimbarea categoriei de folosință a terenului"] if new_category(d) else [])
+    parts += (["notarea adresei"] if new_address(d) else []) + (["schimbarea destinației terenului din " + zone.replace(" → ", " în ")] if (zone := new_zone(d)) else ["schimbarea categoriei de folosință a terenului"] if new_category(d) else [])
     return ("cu " + (", ".join(parts[:-1]) + " și " if len(parts) > 1 else "") + parts[-1]) if parts else ""
 
 
@@ -839,6 +932,32 @@ def new_address(d: dict) -> bool:
     return bool(d["ex"] and street.strip() and not _same_street(street, d["ex"]["adresa"]))
 
 
+def _zone(ex: dict | None) -> str:
+    """„DA”, „NU” (extravilan) sau „” când extrasul nu spune ori are parcele de ambele feluri."""
+    got = {str(t.get("intravilan") or "").strip().upper() for t in (ex or {}).get("teren", []) if not t.get("radiat")}
+    return got.pop() if len(got) == 1 and got <= {"DA", "NU"} else ""
+
+
+def _soil(d: dict) -> tuple:
+    """Categoriile de folosință dinainte și cele din piese, ca text."""
+    old, _, now = new_category(d).partition(" → ")
+    old = old or _cats({_key(t["categorie"]) for t in (d["ex"] or {}).get("teren", []) if t.get("categorie") and not t.get("radiat")})
+    return old, now or old
+
+
+def new_zone(d: dict) -> str:
+    """„extravilan arabil → intravilan arabil”, când terenul nu mai e unde era în extrasul inițial."""
+    old = _zone(d["ex"])
+    if not old or (old == "DA") == d["intravilan"]:
+        return ""
+    a, b = _soil(d)
+    return f"{'intravilan' if old == 'DA' else 'extravilan'} {a}".strip() + " → " + f"{'intravilan' if d['intravilan'] else 'extravilan'} {b}".strip()
+
+
+def _cats(x: set) -> str:
+    return ", ".join(sorted(x)).replace("curti constructii", "curți construcții").replace("livada", "livadă").replace("pasune", "pășune").replace("faneata", "fâneață").replace("padure", "pădure")
+
+
 def new_category(d: dict) -> str:
     """„arabil → curți construcții”, când categoria aleasă în pagină (sau cele din CP, dacă sunt mai multe) nu e cea din extrasul inițial."""
     got = (((d["cp"] or {}).get("terenuri") or [{}])[0]).get("categorii") or []
@@ -846,9 +965,7 @@ def new_category(d: dict) -> str:
         got = [d["cat"]]
     old = {_key(t["categorie"]) for t in (d["ex"] or {}).get("teren", []) if t.get("categorie") and not t.get("radiat")}
     now = {CATEG.get(c.upper(), "") for c in got}
-    def show(x):
-        return ", ".join(sorted(x)).replace("curti constructii", "curți construcții").replace("livada", "livadă").replace("pasune", "pășune").replace("faneata", "fâneață").replace("padure", "pădure")
-    return f"{show(old)} → {show(now)}" if old and now and "" not in now and old != now else ""
+    return f"{_cats(old)} → {_cats(now)}" if old and now and "" not in now and old != now else ""
 
 
 # ============================================================ verificările
@@ -866,6 +983,11 @@ def check(d: dict) -> list:
             + (f" (diferență {diff:+d} mp, {diff / d['mp_acte'] * 100:+.1f}%)." if diff else "."))
     else:
         add("atentie", "Suprafața terenului", f"Din coordonate ies {area:.2f} mp. Suprafața din acte nu e completată.")
+    mine = (d["planuri"].get("pad") or {}).get("tabele") or {}
+    wrong = [f"suprafața {what} e {mp1(mine[k])} mp, iar {where} {mp1(v)} mp" for k, what, where, v in (("masurata", "măsurată", "din coordonate ies", round(area)), ("acte", "din acte", "în extras sunt", d["mp_acte"]))
+             if mine.get(k) is not None and v and abs(mine[k] - v) > 0.5]
+    if wrong:                                                     # greșeală de scris în PAD: celelalte piese folosesc valorile bune
+        add("grav", "Suprafața scrisă în PAD.dwg", "În tabelul din PAD, " + "; ".join(wrong) + ". Corectează PAD-ul și scoate din nou PDF-ul.", INFO)
     for src in [d["plan"], *(p for rol, p in d["planuri"].items() if rol != "eterra" and p is not d["plan"])]:
         if lost := (src or {}).get("omise"):
             add("grav", "Contururi necitite în plan", f"În „{src['nume']}”: " + "; ".join(f"pe „{x['strat']}”, lângă X {x['x']:.2f}, Y {x['y']:.2f}: {x['motiv']}" for x in lost[:20]) + (f" și încă {len(lost) - 20}" if len(lost) > 20 else "")
@@ -967,6 +1089,8 @@ def check(d: dict) -> list:
                 add("bine", f"C{b['nr']}", f"Toate cele {len(b['puncte'])} colțuri coincid cu puncte măsurate.")
         if d["dublate"]:
             add("atentie", "Același număr la puncte diferite", ", ".join(d["dublate"][:20]) + ": numărul apare de două ori, la poziții diferite. În inventar sunt trecute amândouă, iar cel din GPS are prefixul GPS (de exemplu GPS1).")
+        for m in d["renumerotate"]:
+            add("info", "Numerotare continuă", f"Carnetul „{m['job']}” folosește aceleași numere ca unul dinainte, pentru alte puncte. În inventar, punctele lui {m['de']}–{m['la']} sunt {m['nou_de']}–{m['nou_la']}; în carnet rămân numerele din teren.")
         pairs = [(p["n"], q["n"]) for i, p in enumerate(d["puncte"][:1500]) for q in d["puncte"][i + 1:1500] if abs(p["x"] - q["x"]) < 0.002 and abs(p["y"] - q["y"]) < 0.002]
         if pairs:
             add("info", "Puncte măsurate de două ori", "; ".join(f"{a} și {b}" for a, b in pairs[:20]) + " au aceleași coordonate.")
@@ -976,6 +1100,11 @@ def check(d: dict) -> list:
         add("info", "Adresa se notează în cartea funciară", f"În extras e „{re.sub(r'^Jud[.][^,]*, *', '', ro(ex['adresa']))}”, iar în piese „{d['adresa']}”.")
     if c := new_category(d):
         add("info", "Categoria de folosință se schimbă", c + ".")
+    if z := new_zone(d):
+        add("info", "Destinația terenului se schimbă", z + ".")
+    elif _zone(ex) == "NU" and (said := [a for a in d["acte_pdf"] if a.get("intravilan") and d["ie"] in (a.get("cad") or [])]):
+        add("atentie", "Extravilan sau intravilan", f"În extras terenul e în extravilan, dar {_and([a['nr'] + ' / ' + a['data'] for a in said])} spune că IE {d['ie']} a trecut în intravilan. Dacă asta se cere, bifează „Terenul este în intravilan”.")
+    _numbers(d, add)
     _acts(d, add)
     _field(d, add)
     _files(d, add)
@@ -1031,7 +1160,9 @@ def check(d: dict) -> list:
         if d["mp_acte"] and abs(d["mp"] - d["mp_acte"]) / d["mp_acte"] > 0.02:
             p = (d["mp"] - d["mp_acte"]) / d["mp_acte"] * 100
             add("atentie", "Diferența față de acte", f"Suprafața măsurată diferă cu {p:+.1f}% față de acte. Generare CP atenționează peste 2%" + (", iar la minus peste 5% recomandă o declarație scrisă a beneficiarului." if p < -5 else ", respectiv peste 5%."))
-    if d["gen_cp"] and not cpgen.street(d["adresa"])["nume"]:
+    if d["gen_cp"] and not cpgen.street(d["adresa"])["nume"] and (where := cpgen.described(d["adresa"])):
+        add("info", "Adresa din CP", f"Fără stradă, adresa e trecută la descriere: „{where}”" + (f", iar parcela are numărul {no}." if (no := cpgen.parcel(d["adresa"])) else "."))
+    elif d["gen_cp"] and not cpgen.street(d["adresa"])["nume"]:
         add("atentie", "Adresa din CP", "În adresă nu apare o stradă, deci în CP câmpurile străzii rămân goale. Dacă imobilul are adresă nouă, trece-o la „Adresa, cum apare în piese”.")
     if d["gen_dxf"] and not (d["planuri"].get("pad") or {}).get("ocpi"):
         add("atentie", "DXF-ul pentru OCPI", "Nu se poate face fără PAD.dwg citit cu ODA File Converter: de acolo vin punctele și textele. DXF-ul pentru eTerra se face oricum.")
@@ -1039,6 +1170,23 @@ def check(d: dict) -> list:
         add("atentie", "Verificarea în eTerra și Geoportal", "Nu ai bifat că ai făcut-o, deci memoriul nu afirmă că limitele se potrivesc cu ale vecinilor.")
     order = {"grav": 0, "atentie": 1, "info": 2, "bine": 3}
     return sorted(out, key=lambda x: order[x["nivel"]])
+
+
+def _numbers(d: dict, add) -> None:
+    """Numerele cadastrale din plan față de cele din acte: unul care diferă printr-o singură cifră poate fi scris greșit."""
+    ours = {"imobilul": [d["ie"]]} | {f"vecinul de la {n}": re.findall(r"(?<!\d)\d{5,6}(?!\d)", " ".join(re.findall(r"\bIE\b[\s.:]*(?:nr\.?\s*)?(\d{5,6})(?!\d)", d["vecini"][k], re.I))) for k, n in (("N", "nord"), ("S", "sud"), ("E", "est"), ("V", "vest"))}
+    known, near, far = {n for l in ours.values() for n in l}, [], []
+    said = {n for a in d["acte_pdf"] for n in a.get("cad") or []}
+    for who, l in ours.items():
+        for n in l:
+            if not n or n in said:
+                continue
+            for x in sorted(x for x in said - known if len(x) == len(n) and sum(p != q for p, q in zip(x, n)) == 1):
+                where = _and([f"{a['nr']} / {a['data']}" for a in d["acte_pdf"] if x in (a.get("cad") or [])])
+                (near if abs(int(x) - int(n)) < 100 else far).append(f"{who} e {n}, iar în {where} apare {x}")
+    for level, l in (("atentie", far), ("info", near)):           # numerele apropiate sunt de obicei parcele din aceeași dezmembrare
+        if l:
+            add(level, "Numere cadastrale asemănătoare în plan și în acte", "; ".join(l[:20]) + ". Diferă printr-o singură cifră: verifică în eTerra care e corect sau dacă sunt imobile diferite.")
 
 
 def _dest(text: str) -> str:
@@ -1085,14 +1233,16 @@ def _field(d: dict, add) -> None:
             add("atentie", f"Masuratori/{folder}", f"Folderul există, dar {need} lipsește sau nu s-a citit. Aparatul e trecut în memoriu, însă fără carnet și fără puncte.")
     if gps and not gps.get("retea"):
         add("atentie", "Corecțiile RTK", "Fișierul .rw5 nu are rândul „RTK Method … Network”, deci nu se știe de unde au venit corecțiile. Completează în pagină.")
-    if gps:
-        if not gps["metri"]:
-            add("grav", "Unitățile din carnetul GPS", "Fișierul e în picioare, nu în metri.")
+    many = len(d["carnete"]) > 1
+    for gps_ in d["carnete"]:
+        of = f" „{gps_['job'] or gps_.get('nume', '')}”" if many else ""
+        if not gps_["metri"]:
+            add("grav", "Unitățile din carnetul GPS" + of, "Fișierul e în picioare, nu în metri.")
         idle = set(d["nefolosite"])                               # stațiile altor lucrări nu se folosesc, deci nici nu se verifică
-        if bad := [p["n"] for p in gps["puncte"] if not p["fix"] and not (p["n"] in idle and _station(p))]:
-            add("grav", "Puncte GPS fără soluție fixă", ", ".join(bad), INFO)
-        if gps["sn"] and d["aparat_gps"] and (m := re.search(r"SN:?\s*([A-Z0-9]+)", d["aparat_gps"], re.I)) and not m[1].upper().startswith(gps["sn"].upper()):      # carnetul scurtează seria
-            add("atentie", "Alt GPS decât cel obișnuit", f"În memoriu e seria {m[1]}, iar în carnet {gps['aparat']}, seria {gps['sn']}. Dacă ai măsurat cu alt aparat, schimbă-l în pagină.")
+        if bad := [p.get("carnet", p["n"]) for p in gps_["puncte"] if not p["fix"] and not (p["n"] in idle and _station(p))]:
+            add("grav", "Puncte GPS fără soluție fixă" + (f" în{of}" if many else ""), ", ".join(bad), INFO)
+        if gps_["sn"] and d["aparat_gps"] and (m := re.search(r"SN:?\s*([A-Z0-9]+)", d["aparat_gps"], re.I)) and not m[1].upper().startswith(gps_["sn"].upper()):      # carnetul scurtează seria
+            add("atentie", "Alt GPS decât cel obișnuit", f"În memoriu e seria {m[1]}, iar în carnet{of} {gps_['aparat']}, seria {gps_['sn']}. Dacă ai măsurat cu alt aparat, schimbă-l în pagină.")
     if ts:
         spots: dict = {}
         for p in ts["puncte"]:
@@ -1118,20 +1268,26 @@ def _field(d: dict, add) -> None:
         for p in ts["puncte"]:
             if (q := g.get(p["n"])) and STATIE < (m := topo.dist(p, q)) and (m <= 0.5 or p["n"] in {s["n"] for s in ts["statii"]}):
                 add("grav", f"Stația {p['n']}", f"Coordonatele din GPS și din stația totală diferă cu {m:.3f} m.", INFO)
-    for what, f, said, key in (("stației totale", ts, d["data_ts"], "job_ts"), ("GPS-ului", gps, d["data_gps"], "job_gps")):
-        if not f:
+    for what, logs, names, dates in (("stației totale", [ts] if ts else [], d["job_ts"], d["data_ts"]), ("GPS-ului", d["carnete"], d["job_gps"], d["data_gps"])):
+        pairs = _jobs(names, dates)
+        if len(logs) > 1 and len(pairs) != len(logs):
+            add("atentie", "Lucrările GPS din memoriu", f"Sunt {len(logs)} carnete GPS ({', '.join(f['job'] or f.get('nume', '') for f in logs)}). Trece-le pe toate, cu datele lor, în aceeași ordine și despărțite prin „;”.")
             continue
-        a, b = _day(f["data"]), _day(said)
-        m = re.search(r"(\d\d)(\d\d)(\d\d)$", f["job"])
-        j = _day(f"{m[1]}.{m[2]}.20{m[3]}") if m else None
-        if a and b and abs((a - b).days) > 365:
-            add("info", f"Ceasul {what}", f"În carnet data e {_fmt(a)}, deci ceasul aparatului nu e reglat. În memoriu e {_fmt(b)}.")
-        elif a and b and a != b:
-            add("atentie", f"Data măsurătorilor {what}", f"În memoriu e {_fmt(b)}, iar în carnetul {what} e {_fmt(a)}. Carnetul se depune la dosar, deci diferența se vede.")
-        elif a and j and a != j:
-            add("atentie", f"Data măsurătorilor {what}", f"Numele lucrării ({f['job']}) indică {_fmt(j)}, iar în carnet data e {_fmt(a)}.")
-        if a and b is None:
-            add("atentie", f"Data măsurătorilor {what}", "Nu e completată în memoriu.")
+        for i, f in enumerate(logs):
+            of = f"{what}, „{f['job'] or f.get('nume', '')}”" if len(logs) > 1 else what
+            real, said = _days(f), re.findall(r"\d{1,2}[./-]\d{1,2}[./-]\d{4}", pairs[i][1] if len(logs) > 1 else dates)
+            a, b = _day(real[0]) if real else None, _day(said[0]) if said else None
+            m = re.search(r"(\d\d)(\d\d)(\d\d)(?:-\d{1,2})?$", f["job"])      # TZ251226 sau, la mai multe lucrări într-o zi, TZ251226-1
+            j = _day(f"{m[1]}.{m[2]}.20{m[3]}") if m else None
+            have, want = [x for x in map(_day, said) if x], [x for x in map(_day, real) if x]
+            if a and b and abs((a - b).days) > 365:
+                add("info", f"Ceasul {of}", f"În carnet data e {_fmt(a)}, deci ceasul aparatului nu e reglat. În memoriu e {_fmt(b)}.")
+            elif a and b and set(have) != set(want):
+                add("atentie", f"Data măsurătorilor {of}", f"În memoriu e {_and([*map(_fmt, have)])}, iar în carnet s-a măsurat în {_and([*map(_fmt, want)])}. Carnetul se depune la dosar, deci diferența se vede.")
+            elif a and j and j not in want:
+                add("atentie", f"Data măsurătorilor {of}", f"Numele lucrării ({f['job']}) indică {_fmt(j)}, iar în carnet data e {_fmt(a)}.")
+            if a and b is None:
+                add("atentie", f"Data măsurătorilor {of}", "Nu e completată în memoriu.")
 
 
 PLANS = {"plan": "DXF-ul pentru OCPI", "eterra": "DXF-ul pentru eTerra", "pad": "PAD.dwg"}
@@ -1204,7 +1360,7 @@ def _files(d: dict, add) -> None:
         if not packs:
             add("grav", f"Măsurătorile lipsesc din „{att['nume']}”", "Nu e nicio arhivă cu fișierele brute atașată.", INFO)
         else:
-            lost = [f["nume"] for f in (d["gps"], d["ts"]) if f and tuple(f["crc"]) not in inside]
+            lost = [f["nume"] for f in (*d["carnete"], d["ts"]) if f and tuple(f["crc"]) not in inside]
             if lost:
                 add("grav", "Măsurătorile atașate sunt altele", f"În arhiva din „{att['nume']}” lipsesc sau diferă: {', '.join(lost)}.", INFO)
             elif d["gps"] or d["ts"]:
@@ -1311,6 +1467,9 @@ def _after(d: dict, add) -> None:
     cat, now = {CATEG.get(c.upper(), "") for c in codes}, {_key(t["categorie"]) for t in new.get("teren", []) if t.get("categorie") and not t.get("radiat")}
     if cat and "" not in cat and now and cat != now:
         add("grav", "Categoria de folosință din cartea funciară", f"După avizare e {', '.join(sorted(now))}, iar în CP {', '.join(sorted(cat))}.")
+    if new_zone(d) and _zone(new):
+        ok = not new_zone({**d, "ex": new})
+        add("bine" if ok else "grav", "Destinația din cartea funciară", f"Terenul e înscris în {'intravilan' if d['intravilan'] else 'extravilan'}." if ok else f"Schimbarea nu a fost înscrisă: în extrasul nou terenul e tot în {'intravilan' if _zone(new) == 'DA' else 'extravilan'}.")
     if new_address(d):
         ok = not new_address({**d, "ex": new})
         add("bine" if ok else "grav", "Adresa din cartea funciară", "Adresa nouă a fost notată." if ok else f"Adresa nouă nu a fost notată: în extrasul nou e tot „{re.sub(r'^Jud[.][^,]*, *', '', ro(new['adresa']))}”.")
@@ -1341,7 +1500,7 @@ def ticks(d: dict) -> list:
     out += ["extindere / radiere construcții"] if big else []
     out += ["alte informații tehnice cu privire la imobil"] if any(not b["acte"] for b in new) or len(changed) > len(big) else []
     out += ["modificarea suprafeței imobilului"] if d["mp_acte"] and round(d["mp"]) != round(d["mp_acte"]) else []
-    out += ["actualizare categorii de folosință / destinații"] if new_category(d) else []
+    out += ["actualizare categorii de folosință / destinații"] if new_category(d) or new_zone(d) else []
     return [x for x in OBJECT[0] if x in out or x in d["op"]]
 
 
@@ -1367,6 +1526,18 @@ def _or(v, what: str):
     return (v, {}) if v else (GAP.format(what), {"bold": True, "color": "C00000"})
 
 
+def _said(names: str, dates: str) -> str:
+    """„A” din 18.06.2024 și „B” din 18.06.2024 și 19.06.2024; cu aceeași dată: „A” și „B” din 18.06.2024."""
+    def on(t):
+        return f" din {_and([x.strip() for x in t.split(',') if x.strip()])}" if t.strip(" ,") else ""
+    pairs = _jobs(names, dates)
+    if not pairs:
+        return _and([f"„{x.strip()}”" for x in names.split(";") if x.strip()]) + on(dates.replace(";", ","))
+    if len({t for _, t in pairs}) == 1:
+        return _and([f"„{n}”" for n, _ in pairs]) + on(pairs[0][1])
+    return "; ".join(f"„{n}”" + on(t) for n, t in pairs)
+
+
 def memoriu(d: dict) -> bytes:
     w = word.Doc(line=1.5)
     b = {"bold": True}
@@ -1380,7 +1551,7 @@ def memoriu(d: dict) -> bytes:
     def li(*t, left=2.5, before=0):
         w.p(*t, num="-", left=left, first=-0.63, align="both", before=before)
     h("Adresa imobilului: ", _or(d["adresa"], "adresa"), ".")
-    h("Tipul lucrării: ", (d["tip"] or "Documentație cadastrală de actualizare informații tehnice").rstrip(". ") + ".")
+    h("Tipul lucrării: ", (TIP_ZONA if d["tip"] in ("", TIP) and new_zone(d) else d["tip"] or TIP).rstrip(". ") + ".")
     h("Suprafața planului supus recepției: ", f"supraf. teren = {round(d['mp'])} mp" + "".join(f", supraf. corp C{x['nr']} = {mp1(x['mp'])} mp" for x in d["constructii"]) + ".")
     h("Scurtă prezentare a scopului întocmirii lucrării și a situației tehnice și juridice:")
     what = d["scop"] or scope(d)
@@ -1394,10 +1565,10 @@ def memoriu(d: dict) -> bytes:
     if d["prezenta"]:
         w.p("Pentru identificarea imobilului a fost solicitată proprietarului prezența pe teren pentru stabilirea limitelor de proprietate și o copie după documentația cadastrală existentă. "
             "Cu ajutorul aplicației eTerra au fost exportate și apoi introduse în GPS datele imobilului pentru o localizare exactă.", **body)
-    v = d["vecini"]
+    v, open_ = d["vecini"], re.match(r"(?i)ne[îi]mprejmuit\b", d["imprejmuire"])
     same = d["mp_acte"] and round(d["mp_acte"]) == round(d["mp"])
-    w.p(*([f"Terenul are o suprafață atât din măsurători, cât și din acte de {round(d['mp'])} mp, este "] if same else
-          [f"Terenul are o suprafață din măsurători de {round(d['mp'])} mp și din acte de ", _or(mp1(d["mp_acte"]) if d["mp_acte"] else "", "suprafața din acte"), " mp, este "]), _or(d["imprejmuire"], "împrejmuirea"),
+    w.p(*([f"Terenul are o suprafață atât din măsurători, cât și din acte de {round(d['mp'])} mp, "] if same else
+          [f"Terenul are o suprafață din măsurători de {round(d['mp'])} mp și din acte de ", _or(mp1(d["mp_acte"]) if d["mp_acte"] else "", "suprafața din acte"), " mp, "]), "nu este împrejmuit" + d["imprejmuire"][open_.end():] if open_ else "este ", "" if open_ else _or(d["imprejmuire"], "împrejmuirea"),
         " și are următoarele vecinătăți: la N – ", _or(v["N"], "vecinul de la nord"), ", la S – ", _or(v["S"], "vecinul de la sud"), ", la E – ", _or(v["E"], "vecinul de la est"), " iar la V – ", _or(v["V"], "vecinul de la vest"), ".", **body)
     n = len(d["constructii"])
     if n:
@@ -1409,27 +1580,34 @@ def memoriu(d: dict) -> bytes:
     else:
         w.p("Pe teren nu există construcții.", **body)
     h("Operațiuni de specialitate realizate:")
-    tools = [(d[k], what) for k, what, on in (("aparat_gps", "GPS-ul", d["are_gps"]), ("aparat_ts", "stația totală", d["are_ts"]), ("aparat_disto", "distomatul", d["releveu"] or d["interior"])) if on]
+    inner = d["releveu"] or d["interior"]
+    tools = [(d[k] if on else APARATE[k], what, on) for k, what, on in (("aparat_gps", "GPS-ul", d["are_gps"]), ("aparat_ts", "stația totală", d["are_ts"]), ("aparat_disto", "distomatul", inner)) if on or k != "aparat_gps"]
+    if not any(on for _, _, on in tools):
+        tools = [("", "aparatura", True)]
     w.p("Pentru întocmirea planului de amplasament și delimitare" + (" și a planurilor releveu" if d["releveu"] or d["interior"] else "") + " s-au executat măsurători topografice cu următoarea aparatură:", keep=True, **body)
-    for i, (x, what) in enumerate(tools or [("", "aparatura")], 1):
-        li(_or(x.rstrip(";. "), what), "." if i >= len(tools) else ";")
-    jobs = [f"nume JOB {k}: „{n_}”" + (f" din {t}" if t else "") for k, n_, t in (("GPS", d["job_gps"], d["data_gps"]), ("stație totală", d["job_ts"], d["data_ts"])) if n_]
+    for i, (x, what, on) in enumerate(tools, 1):                  # aparatul nefolosit rămâne în listă, cu textul barat
+        end = "." if i >= len(tools) else ";"
+        li(*(_or(x.rstrip(";. "), what), end) if on else ((x.rstrip(";. ") + end, {"strike": True}),))
+    jobs = [f"nume JOB {k}: " + _said(n_, t) for k, n_, t in (("GPS", d["job_gps"], d["data_gps"]), ("stație totală", d["job_ts"], d["data_ts"])) if n_]
     if d["are_gps"]:
         w.p("Determinările cinematice s-au realizat prin metoda RTK, ", _or(d["corectii"].rstrip(". "), "serviciul de poziționare folosit"), ".", before=6, **body)
     if jobs:
         w.p((", ".join(jobs) + ".")[0].upper() + (", ".join(jobs) + ".")[1:], **body)
     sat = {p["n"] for p in d["gps"]["puncte"]} if d["gps"] else set()
     names = [s["n"] for s in d["ts"]["statii"]] if d["ts"] else []
-    base = [p for p in d["puncte"] if p["n"] in sat and (p["n"] in names or not names)]
+    base = [p for p in d["puncte"] if p["n"] in sat and p["n"] in names]      # punctele de detaliu nu se trec aici, doar stațiile folosite de stația totală
     more = [p for p in d["puncte"] if p["n"] in names and p["n"] not in sat]
-    for title, pts in (("Puncte de stație determinate GPS" if names else "Puncte determinate GPS", base), ("Puncte de stație determinate cu stația totală", more)):
-        if pts:
+    if d["are_ts"] and not d["ts"]:                               # carnetul stației totale lipsește, deci stațiile nu se știu
+        w.p(_or("", "punctele de stație"), **body)
+    elif d["gps"] or d["ts"]:
+        for title, pts in (("Puncte de stație determinate GPS", base), ("Puncte de stație determinate cu stația totală", more)):
             w.p(title, align="center", italic=True, under=True, before=8, after=4, line=1, keep=True)
-            w.table([["Nume Stație", "X(m)", "Y(m)", "Z(m)", "Cod"], *_rows(pts)], (2.4, 3, 3, 2.2, 2))
+            w.table([["Nume Stație", "X(m)", "Y(m)", "Z(m)", "Cod"], *(_rows(pts) or [["-"] * 5])], (2.4, 3, 3, 2.2, 2))
             w.p("", line=1)
     if d["statii"]:
         w.p(d["statii"], **body)
-    w.p(("Limitele imobilului măsurate în teren au fost verificate cu cele existente în Geoportalul ANCPI și în aplicația eTerra, nefiind constatate diferențe sau suprapuneri cu imobilele învecinate. " if d["verificat"] else "")
+    limits = "Limitele imobilului nu sunt materializate în teren; ele au fost verificate" if _unmarked(d["mentiuni_teren"]) else "Limitele imobilului măsurate în teren au fost verificate"
+    w.p((limits + " cu cele existente în Geoportalul ANCPI și în aplicația eTerra, nefiind constatate diferențe sau suprapuneri cu imobilele învecinate. " if d["verificat"] else "")
         + "Toate punctele de detaliu au primit coordonate în sistem de proiecție STEREO 70, cotă de referință Marea Neagră 1975, încadrându-se în toleranțele specificate prin ODG 600/2023."
         + (" Interioarele construcțiilor au fost măsurate cu distomatul electronic, planurile releveu nu au fost atașate prezentei documentații." if d["interior"] and not d["releveu"] else ""), **body)
     w.p("Calcule topografice", bold=True, before=6, keep=True, **body)
@@ -1520,6 +1698,7 @@ def cerere(d: dict) -> bytes:
     loc = m[1].strip() if (m := re.search(r"Loc\.\s*([^,]+)", d["adresa"])) else ""
     rest = ", ".join(x.strip() for x in d["adresa"].split(",") if not re.match(r"\s*(UAT|Loc\.|Jud\.)", x))
     st = re.match(r"(.*?)(?:[ ,]+Nr\.?\s*(.+))?$", rest)
+    st = ["", "–", m[1]] if (m := re.fullmatch(r"Parcela\s+(\S.*)", rest)) else st      # fără stradă: parcela are coloana ei
     w.p("IMOBILUL: UAT", _dots(uat, 40), bold=True, before=8, after=4)
     w.table([["Localitate", "Strada (Tarla)", "Număr (Parcelă)", "Bloc", "Scara", "Etaj", "Ap.", "Nr. CF / Nr. cad (IE)"], [loc, st[1], st[2] or "", "–", "–", "–", "–", d["ie"]]], (3, 4, 2.4, 1.3, 1.3, 1.3, 1.3, 3.4), size=9)
     w.p("ACTUL JURIDIC care justifică cererea, anexat în original sau în copie legalizată:", _dots("; ".join(_short(d["acte"])), 120), before=8, after=6)

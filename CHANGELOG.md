@@ -1,5 +1,16 @@
 # Noutăți eSurvey AI Hub
 
+## 0.17.0 — carnete GPS și schimbarea destinației
+- **Mai multe carnete GPS într-o lucrare:** se citesc toate și apar toate în memoriu, cu toate zilele în care s-a măsurat, iar carnetul Word le cuprinde pe toate. Până acum, din folder rămânea doar ultimul.
+- **Numerotare continuă:** când două carnete folosesc aceleași numere pentru puncte diferite, inventarul continuă numerotarea, în ordinea în care s-a măsurat. În carnete rămân numerele din teren, iar stațiile (S1, S2) nu se schimbă.
+- **Extravilan → intravilan:** Hub-ul vede schimbarea destinației și o trece în scop, în tipul lucrării și în cerere. Fără CP pornește de la ce scrie în extras și te avertizează dacă un act spune că terenul a trecut în intravilan. După recepție verifică dacă schimbarea a fost înscrisă.
+- **Actele:** se recunosc „H.C.L.” și „Adeverință”, cu primăria ca emitent.
+- **Memoriul:** stația totală și distomatul nefolosite rămân în listă, cu textul barat. În tabelele de stații intră doar stațiile folosite de stația totală; când nu sunt, rămâne un rând gol.
+- **Limite nematerializate:** memoriul spune că au fost verificate, nu măsurate. Împrejmuirea se ia din mențiunile parcelei din PAD.
+- **Verificări noi:** suprafața scrisă greșit în tabelul din PAD.dwg și numerele cadastrale din plan care diferă printr-o cifră de cele din acte.
+- **Vecinii:** se recunosc și drumurile de exploatare, canalele și parcelele („DE 99/4”, „HC 7”, „A 99/3”).
+- **Imobil fără stradă:** CP-ul are parcela la descriere și la numărul parcelei, cererea o are în coloana ei, iar adresa se scrie ca în PAD.
+
 ## 0.16.4 — clădiri fără acte
 - **La o clădire fără acte nu se trece valoarea de impozitare:** câmpul e închis, CP-ul nu o conține, iar verificarea nu mai spune că lipsește.
 - **Certificatul fiscal (issue #38):** o sumă se ia întreagă sau deloc. „12 345,67” se citește corect, iar una care se poate citi în două feluri se lasă pe seama ta.

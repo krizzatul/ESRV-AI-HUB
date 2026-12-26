@@ -77,6 +77,17 @@ def street(adresa: str) -> dict:
     return {"tip": code, "nume": m[1].strip(), "nr": (m[2] or "").strip()}
 
 
+def described(adresa: str) -> str:
+    """Adresa fără stradă, pentru câmpul de descriere: „Parcela A99/7/2”, „Lot 5, Cvartal 9”."""
+    return "" if street(adresa)["nume"] else plain(", ".join(x.strip() for x in adresa.split(",") if x.strip() and not re.match(r"\s*(UAT|Loc\.|Jud\.)", x)))
+
+
+def parcel(adresa: str) -> str:
+    """„Parcela A99/7/2” → „99/7/2”"""
+    m = re.search(r"\bparcela\s+(?:nr\.?\s*)?[a-z]{0,3}\s?(\d+(?:/\d+)*)\b", plain(adresa), re.I)
+    return m[1] if m and len(m[1]) <= 50 else ""
+
+
 def levels(regim: str) -> str:
     """P → 1, P+1E → 2, D+P+2E+M → 5; necunoscut → „”"""
     n = 0
@@ -162,16 +173,16 @@ def cpxml(d: dict) -> bytes:
                 rows.append(f"    <{k}>{escape(str(v))}</{k}>" if v != "" else f"    <{k} />")
         rows.append(f"  </{table}>")
 
-    def address(i, sup, sir, inside, kind, name, nr, block="", entry="", floor="", ap=""):
+    def address(i, sup, sir, inside, kind, name, nr, block="", entry="", floor="", ap="", text=""):
         row("Address", ("ADDRESSID", i), ("SIRSUP", sup), ("SIRUTA", sir), ("INTRAVILAN", inside), ("STREETTYPE", kind), ("STREETNAME", name), ("POSTALNUMBER", nr), ("BLOCK", block), ("ENTRY", entry),
-            ("FLOOR", floor), ("APNO", ap), ("ZIPCODE", ""), ("DESCRIPTION", ""), ("SECTION", ""))
+            ("FLOOR", floor), ("APNO", ap), ("ZIPCODE", ""), ("DESCRIPTION", text), ("SECTION", ""))
     yes = "true" if d["intravilan"] else "false"
     people, blds, s = d["persoane"], d["constructii"], street(d["adresa"])
     n = len(people)
     for i, p in enumerate(people, 1):
         address(i, p["sirsup"], p["siruta"], "true", (p["tip_strada"] or "STR") if p["strada"] else "", p["strada"], p["numar"], p["bloc"], p["scara"], p["etaj"], p["ap"])
     for i in range(n + 1, n + 2 + len(blds)):                      # terenul, apoi fiecare construcție, cu aceeași adresă
-        address(i, d["sirsup"], d["siruta"], yes, s["tip"] if s["nume"] else "", s["nume"], s["nr"])
+        address(i, d["sirsup"], d["siruta"], yes, s["tip"] if s["nume"] else None, s["nume"] or None, s["nr"], text=described(d["adresa"]))
     for i, b in enumerate(blds, 1):
         row("Building", ("BUILDINGID", i), ("LANDID", 1), ("ADDRESSID", n + 1 + i), ("BUILDNO", b["nr"]), ("MEASUREDAREA", whole(b["mp"])), ("TOTALAREA", whole(b["mp"] if abs(b["desf"] - b["mp"]) < 0.051 else b["desf"])), ("BUILDINGDESTINATION", b["cod"]),
             ("LEVELSNO", levels(b["regim"])), ("TAXVALUE", b["impozit"] or None if b["acte"] else None), ("NOTES", note(b)), ("ISLEGAL", "true" if b["acte"] else "false"), ("LEGALAREA", whole(b["mp_acte"]) if b["acte"] and b["mp_acte"] else None),
@@ -183,7 +194,7 @@ def cpxml(d: dict) -> bytes:
     legal = sum(int(whole(b["mp_acte"])) for b in blds if b["acte"] and b["mp_acte"])
     row("Land", ("LANDID", 1), ("PAPERCADNO", d["ie"]), ("PAPERLANDBOOKNO", d["ie"]), ("TOPONO", ""), ("ADDRESSID", n + 1), ("MEASUREDAREA", whole(d["mp"])), ("PARCELLEGALAREA", whole(d["mp_acte"])), ("ISNEW", "false"),
         ("FILEID", 1), ("BUILDINGLEGALAREA", legal or None))
-    row("Parcel", ("PARCELID", 1), ("LANDID", 1), ("NUMBER", 1), ("MEASUREDAREA", whole(d["mp"])), ("USECATEGORY", d["cat"]), ("INTRAVILAN", yes), ("TITLENO", ""), ("LANDPLOTNO", ""), ("PARCELNO", ""),
+    row("Parcel", ("PARCELID", 1), ("LANDID", 1), ("NUMBER", 1), ("MEASUREDAREA", whole(d["mp"])), ("USECATEGORY", d["cat"]), ("INTRAVILAN", yes), ("TITLENO", ""), ("LANDPLOTNO", ""), ("PARCELNO", parcel(d["adresa"])),
         ("NOTES", plain(d["mentiuni_teren"])), ("TOPONO", ""))
     for i, p in enumerate(people, 1):
         row("Person", ("PERSONID", i), ("ADDRESSID", i), ("FIRSTNAME", p["familie"]), ("ISPHYSICAL", "true" if p["fizica"] else "false"), ("LASTNAME", p["prenume"]), ("IDCODE", p["cnp"]), ("PREVIOUSLASTNAME", ""),
@@ -332,5 +343,6 @@ def dxf_ocpi(d: dict) -> bytes:
 
 def plan_name(adresa: str) -> str:
     """„UAT X, Loc. Z, Str. Y Nr. 4” → „Z, Str. Y Nr. 4”"""
+    adresa = re.sub(r"(?<=\d)/(?=\d)", "-", adresa)                # „Parcela A99/7/2” → „Parcela A99-7-2”
     s = ", ".join(x.strip().removeprefix("Loc. ") for x in adresa.split(",") if not re.match(r"\s*(UAT|Jud\.)", x))
     return re.sub(r'[\\/:*?"<>|\x00-\x1f]', " ", plain(s)).strip()[:120] or "imobil"

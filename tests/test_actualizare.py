@@ -104,6 +104,12 @@ def body(docx: bytes) -> str:
     return "\n".join("".join(re.findall(r"<w:t [^>]*>([^<]*)</w:t>", p)) for p in re.findall(r"<w:p>.*?</w:p>", x, re.S))
 
 
+def struck(docx: bytes) -> str:
+    """Textul barat din document."""
+    x = zipfile.ZipFile(io.BytesIO(docx)).read("word/document.xml").decode()
+    return "\n".join("".join(re.findall(r"<w:t [^>]*>([^<]*)</w:t>", r)) for r in re.findall(r"<w:r>.*?</w:r>", x, re.S) if "<w:strike/>" in r)
+
+
 def test_se_completeaza_singur_ce_e_in_fisiere(files):
     p = act.propose(files)
     assert p["vecini"] == {"N": "IE 1 (Drum)", "E": "IE 2", "S": "IE 3", "V": "IE 4"}
@@ -419,7 +425,7 @@ def test_constructie_cu_acte_adresa_si_categorie_noi(tmp_path, files):
     m = body(act.memoriu(d))
     assert "atât din măsurători, cât și din acte de 600 mp" in m and "supraf. constr. desf. = 100 mp, edificată în anul 2026. Deține certificat de performanță energetică." in m and "Fără acte" not in m
     assert "arabil → curți construcții" in {x["titlu"]: x for x in act.check(d)}["Categoria de folosință se schimbă"]["text"]
-    assert "distomat" not in m and "planurile releveu nu au fost atașate" in body(act.memoriu(act.build(got, {**f, "interior": True, "aparat_disto": "distomat"})))
+    assert "distomat" in struck(act.memoriu(d)) and "planurile releveu nu au fost atașate" in body(act.memoriu(act.build(got, {**f, "interior": True, "aparat_disto": "distomat"})))
     late = {**extras("200", "10/04/2026", ((3, 100.0),), old["imobil"][0]["suprafata"]), "rol": "dupa", "adresa": old["adresa"], "teren": [{"categorie": "arabil"}]}
     late["constructii"][0]["destinatie"] = "constructii de locuinte"
     r = {x["titlu"]: x["nivel"] for x in act.check(act.build([*got, late], f))}
@@ -504,20 +510,21 @@ def test_aparatura_dupa_foldere(tmp_path, files):
     """GPS dacă există Masuratori/GPS, stația totală dacă există Masuratori/TS, distomatul doar cu relevee atașate."""
     gps, ts, disto = "sistemul GPS South G1 cu SN", "stație totală South N6+", "Leica Disto D2"
 
-    def memo(got, **k):
-        return body(act.memoriu(act.build(got, form(got, **k))))
+    def memo(got, **k):                                           # (textul întreg, textul barat): aparatul nefolosit rămâne, barat
+        docx = act.memoriu(act.build(got, form(got, **k)))
+        return body(docx), struck(docx)
 
     def tree(*names):
         return {"tip": "dosar", "nume": "x", "lista": act.tree([{"path": "L/" + n} for n in names])}
     plain = [f for f in files if f["tip"] not in ("gps", "ts")]
-    m = memo(files)
-    assert gps in m and ts in m and disto not in m
-    m = memo([*plain, tree("Masuratori/GPS/P.jat")])
-    assert gps in m and "ROMPOS" in m and ts not in m and "Carnet măsurători GPS" not in m
-    m = memo([*plain, tree("Măsurători/TS/P.DAT")])
-    assert ts in m and gps not in m and "ROMPOS" not in m
+    m, off = memo(files)
+    assert gps in m and ts in m and disto in off and gps not in off and ts not in off
+    m, off = memo([*plain, tree("Masuratori/GPS/P.jat")])
+    assert gps in m and "ROMPOS" in m and ts in off and disto in off and "Carnet măsurători GPS" not in m
+    m, off = memo([*plain, tree("Măsurători/TS/P.DAT")])
+    assert ts in m and ts not in off and gps not in m and "ROMPOS" not in m
     got = [*files, tree("CP/a.cpxml", "Dosar/Releveu C3.pdf")]
-    assert act.propose(got)["releveu"] is True and disto in memo(got)
+    assert act.propose(got)["releveu"] is True and disto in memo(got)[0] and memo(got)[1] == ""
     assert act.propose([*files, tree("CP/a.cpxml", "Dosar/PAD.pdf")])["releveu"] is False
     assert "Masuratori/TS" in {x["titlu"] for x in act.check(act.build([*plain, tree("Masuratori/TS/P.DAT")], form(plain)))}
 
