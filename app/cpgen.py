@@ -330,7 +330,45 @@ def extract(src) -> str:
     return base64.b64encode(gzip.compress(_bytes(doc), 6)).decode()
 
 
+def undrawn(doc, points: list) -> list:
+    """Punctele măsurate care nu sunt în desen; același punct, determinat și cu GPS și cu stația totală, diferă cu cel mult 50 mm."""
+    near, names = set(), {}
+    for e in doc.modelspace().query("INSERT POINT"):
+        if e.dxf.layer == STRAT_PUNCTE:
+            q = e.dxf.insert if e.dxftype() == "INSERT" else e.dxf.location
+            near |= {(round(q.x * 100) + i, round(q.y * 100) + j) for i in (-1, 0, 1) for j in (-1, 0, 1)}
+            for a in getattr(e, "attribs", []):
+                if a.dxf.tag == "NOPNT":
+                    names.setdefault(a.dxf.text.strip().upper(), []).append((q.x, q.y))
+    return [p for p in points if (round(p["y"] * 100), round(p["x"] * 100)) not in near
+            and not any(math.dist((p["y"], p["x"]), q) <= 0.05 for q in names.get(p["n"].upper(), []))]
+
+
+def _points(doc, points: list) -> None:
+    """Punctele desenate ca în planurile făcute de mână: blocul „Point” cu număr, cotă și cod, plus numărul și codul scrise lângă el."""
+    ms, tags = doc.modelspace(), (("NOPNT", 0.0, "NoPnt="), ("COTE", -2.5, "Z="), ("COD", -5.0, "Cod="))
+    if "ARIAL" not in doc.styles:
+        doc.styles.add("ARIAL", font="arial.ttf")
+    if "Point" not in doc.blocks:
+        b = doc.blocks.new("Point")
+        b.add_point((0, 0), dxfattribs={"layer": "0"})
+        for tag, dy, ask in tags:
+            b.add_attdef(tag, (1.4, dy), height=1.5, dxfattribs={"layer": "0", "prompt": ask, "flags": 1})
+    layer = {"layer": STRAT_PUNCTE}
+    text = {**layer, "height": 0.36, "width": 0.85, "style": "ARIAL"}
+    for p in points:
+        x, y, n, cod = p["y"], p["x"], p["n"], p.get("cod") or ""
+        ins = ms.add_blockref("Point", (x, y), dxfattribs=layer)
+        for (tag, dy, _), v in zip(tags, (n, "" if p.get("z") is None else f"{p['z']:.3f}", cod)):
+            ins.add_attrib(tag, v, (x + 1.4, y + dy), dxfattribs={"layer": "0", "height": 1.5, "flags": 1})
+        ms.add_text(n, dxfattribs={**text, "insert": (x + 0.3, y - 0.18)})
+        if cod:
+            ms.add_text(cod, dxfattribs={**text, "insert": (x + 0.32, y - 0.78)})
+        ms.add_lwpolyline([(x + 0.055, y - 0.083), (x + 0.2, y - 0.3), (x + 0.4 + 0.24 * len(n), y - 0.3)], dxfattribs=layer)
+
+
 def dxf_ocpi(d: dict) -> bytes:
+    """Textele și punctele vin din PAD; punctele măsurate care nu sunt desenate acolo se iau din carnete, cu numerele din inventar."""
     import ezdxf
     with gzip.GzipFile(fileobj=io.BytesIO(base64.b64decode(d["planuri"]["pad"]["ocpi"], validate=True))) as z:
         raw = z.read(60 * 1024 ** 2 + 1)
@@ -338,6 +376,8 @@ def dxf_ocpi(d: dict) -> bytes:
         raise ValueError("DXF prea mare")
     doc = ezdxf.read(io.StringIO(raw.decode("utf-8", "replace") if b"AC1018" not in raw[:400] else raw.decode("cp1252", "replace")))
     _outlines(doc, d)
+    _points(doc, undrawn(doc, d["puncte"]))
+    doc.header["$PDMODE"], doc.header["$PDSIZE"] = 32, 0.16            # punctul se vede ca un cerculeț, ca în PAD
     return _bytes(doc)
 
 

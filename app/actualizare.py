@@ -1231,7 +1231,7 @@ def check(d: dict) -> list:
     elif d["gen_cp"] and not cpgen.street(d["adresa"])["nume"]:
         add("atentie", "Adresa din CP", "În adresă nu apare o stradă, deci în CP câmpurile străzii rămân goale. Dacă imobilul are adresă nouă, trece-o la „Adresa, cum apare în piese”.")
     if d["gen_dxf"] and not (d["planuri"].get("pad") or {}).get("ocpi"):
-        add("atentie", "DXF-ul pentru OCPI", "Nu se poate face fără PAD.dwg citit cu ODA File Converter: de acolo vin punctele și textele. DXF-ul pentru eTerra se face oricum.")
+        add("atentie", "DXF-ul pentru OCPI", "Nu se poate face fără PAD.dwg citit cu ODA File Converter: de acolo vin textele planului. DXF-ul pentru eTerra se face oricum.")
     if not d["verificat"]:
         add("atentie", "Verificarea în eTerra și Geoportal", "Nu ai bifat că ai făcut-o, deci memoriul nu afirmă că limitele se potrivesc cu ale vecinilor.")
     order = {"grav": 0, "atentie": 1, "info": 2, "bine": 3}

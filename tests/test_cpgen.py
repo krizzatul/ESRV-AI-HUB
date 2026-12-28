@@ -223,3 +223,26 @@ def test_valoarea_de_impozitare_doar_la_cladirile_cu_acte(made, legal):
     assert b.findtext("ISLEGAL") == str(legal).lower() and b.findtext("TAXVALUE") == ("12345" if legal else None)
     empty = {r["titlu"] for r in act.check(build(made, casa={"acte": legal, "mp_acte": "100", "impozit": ""}))}
     assert ("Valoarea de impozitare" in empty) is legal
+
+
+def test_punctele_masurate_ajung_in_dxf_ul_pentru_ocpi(made, tmp_path):
+    """0.18.4: PAD-ul poate fi fără punctele măsurate; în DXF ele vin din carnete, iar cele deja desenate nu se dublează."""
+    src = ezdxf.new("R2004", units=6)
+    src.layers.add(cpgen.STRAT_PUNCTE)
+    src.modelspace().add_mtext("Vecin", dxfattribs={"insert": (E0 - 3, N0), "layer": "Text"})
+
+    def pts(points):
+        d = {**build(made), "puncte": points}
+        d["planuri"] = {**d["planuri"], "pad": {"ocpi": cpgen.extract(src)}}
+        doc = ezdxf.read(io.StringIO(cpgen.dxf_ocpi(d).decode("utf-8", "replace")))
+        assert not doc.audit().errors
+        return doc, [{a.dxf.tag: a.dxf.text for a in e.attribs} for e in doc.modelspace().query("INSERT")]
+    m = [{"n": "S1", "x": N0 + 1, "y": E0 + 1, "z": 10.5, "cod": "ST"}, {"n": "2", "x": N0 + 5.1234, "y": E0 + 7, "z": None, "cod": ""}]
+    doc, got = pts(m)
+    assert got == [{"NOPNT": "S1", "COTE": "10.500", "COD": "ST"}, {"NOPNT": "2", "COTE": "", "COD": ""}]
+    at = [e for e in doc.modelspace() if e.dxf.layer == cpgen.STRAT_PUNCTE]
+    assert [e.dxftype() for e in at] == ["INSERT", "TEXT", "TEXT", "LWPOLYLINE", "INSERT", "TEXT", "LWPOLYLINE"]
+    assert tuple(at[4].dxf.insert)[:2] == pytest.approx((E0 + 7, N0 + 5.1234))                           # X e nordul, deci pe verticală
+    cpgen._points(src, [{**m[0], "x": N0 + 1.03}])                                                        # S1 e desenat cu determinarea GPS, la 3 cm
+    assert [p["NOPNT"] for p in pts(m)[1]] == ["S1", "2"] and [p["NOPNT"] for p in pts(m[:1])[1]] == ["S1"]
+    assert [p["n"] for p in cpgen.undrawn(src, [{**m[0], "x": N0 + 9}])] == ["S1"]                        # același număr, dar alt punct

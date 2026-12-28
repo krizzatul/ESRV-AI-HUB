@@ -1,5 +1,8 @@
 # Noutăți eSurvey AI Hub
 
+## 0.18.4 — punctele măsurate în DXF-ul pentru OCPI
+- **Stratul „Statii si elemente noi”** are toate punctele măsurate, și când ele nu sunt desenate în PAD: cele care lipsesc se iau din carnete, cu numărul, cota și codul din inventar, și se desenează la fel ca în PAD. Ce e deja desenat rămâne neschimbat.
+
 ## 0.18.3 — tabelele la capăt de pagină
 - **Tabelele** trec pe două pagini doar dacă fiecare pagină are cel puțin un rând de date. Titlul și capul de tabel nu mai rămân singure la sfârșitul paginii, în memoriu și în celelalte piese.
 - **Memoriul tehnic:** rândul „ANEXA NR. 15” din colțul din dreapta sus e scris mai mic, cu 9 puncte, la fel ca în cerere și în declarație.
