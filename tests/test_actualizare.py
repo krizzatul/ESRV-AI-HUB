@@ -384,7 +384,7 @@ def test_pdfurile_din_dosar(tmp_path, files):
     t = r["Lipsesc din „Cereri.pdf”"]["text"]
     assert "calculul analitic" in t and "cererea și declarația" in t and "actelor de identitate" in t and "carnetul GPS" not in t
     old = [*CERERI[:2], ["MEMORIU TEHNIC", "supraf. teren = 610 mp, supraf. corp C1 = 100.0 mp"], *CERERI[3:]]
-    t = dosar(tmp_path, files, None, old)[1]["Memoriul din „Cereri.pdf” diferă de plan"]["text"]
+    t = dosar(tmp_path, files, None, old)[1]["Memoriul din „Cereri.pdf” diferă de lucrare"]["text"]
     assert "610 mp" in t and "sunt C1, iar în plan C3" in t
     cas = [*PAD[:3], PAD[3].replace("CL", "CAS").replace("locuinta", "speciala")]
     assert "C3: destinația din CP față de PAD" in dosar(tmp_path, files, [cas])[1]

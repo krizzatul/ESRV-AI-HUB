@@ -1,5 +1,11 @@
 # Noutăți eSurvey AI Hub
 
+## 0.18.2 — ce rămâne scris din altă lucrare
+- **Memoriul din „Cereri si Anexe Lucrare.pdf”** se compară cu lucrarea: adresa, numărul cadastral, suprafața, proprietarii, actele cu datele lor, lucrările GPS și TS și zilele de măsurători. Ce a rămas din altă lucrare apare cu roșu, înainte de depunere.
+- **Numărul cadastral se verifică în fiecare act separat.** Dacă un act are numărul greșit, iar altul îl îndreaptă, Hub-ul spune care acte au rămas cu greșeala.
+- **Extrase din format vechi, cu adresa incompletă:** adresa se ia din PAD, iar Hub-ul te atenționează. Notarea adresei intră în scop doar dacă ai adeverința cu nomenclator stradal.
+- **Vecinii scriși cu nume** („vecin: …”) se recunosc în plan.
+
 ## 0.18.1 — ștampila pe inventare
 - **Inventarele de coordonate și calculul analitic** au ștampila cu semnătura pe fiecare pagină, în chenar, deasupra rândului „Sistem de proiecție utilizat”. Varianta provizorie rămâne fără ea. Tabelul punctelor măsurate e puțin mai îngust, ca ștampila să nu acopere codurile.
 
