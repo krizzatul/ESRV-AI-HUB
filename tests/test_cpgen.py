@@ -223,3 +223,33 @@ def test_valoarea_de_impozitare_doar_la_cladirile_cu_acte(made, legal):
     assert b.findtext("ISLEGAL") == str(legal).lower() and b.findtext("TAXVALUE") == ("12345" if legal else None)
     empty = {r["titlu"] for r in act.check(build(made, casa={"acte": legal, "mp_acte": "100", "impozit": ""}))}
     assert ("Valoarea de impozitare" in empty) is legal
+
+
+def test_punctele_masurate_nedesenate_in_pad(made):
+    """0.18.4: punctele din DXF-ul pentru OCPI sunt cele din PAD; ce lipsește de acolo se ia din carnete doar dacă omul spune da."""
+    def run(drawn, points, answer=""):
+        src = ezdxf.new("R2004", units=6)
+        src.layers.add(cpgen.STRAT_PUNCTE)
+        src.modelspace().add_mtext("Vecin", dxfattribs={"insert": (E0 - 3, N0), "layer": "Text"})
+        cpgen._points(src, drawn)
+        d = build(made, puncte_carnet=answer)
+        d = {**d, "puncte": points, "planuri": {**d["planuri"], "pad": {"nume": "PAD.dwg", "contururi": [], "ocpi": cpgen.extract(src)}}}
+        doc = ezdxf.read(io.StringIO(cpgen.dxf_ocpi(d).decode("utf-8", "replace")))
+        assert not doc.audit().errors
+        said = [(r["nivel"], r["text"]) for r in act.check(d) if r["titlu"] == act.POINTS]
+        return doc, [e.attribs[0].dxf.text for e in doc.modelspace().query("INSERT")], said[0] if said else ("", "")
+    a, b, c = {"n": "S1", "x": N0 + 1, "y": E0 + 1, "z": 10.5, "cod": "ST"}, {"n": "2", "x": N0 + 5.1234, "y": E0 + 7, "z": None, "cod": ""}, {"n": "3", "x": N0 + 9, "y": E0 + 7, "z": 1.0, "cod": "C"}
+    for answer, end in (("", "Alege dacă se iau din carnetele de teren."), ("nu", "Ai ales să rămână ca în PAD."), ("altceva", "Alege dacă se iau din carnetele de teren.")):
+        _, got, (level, text) = run([], [a, b], answer)
+        assert got == [] and level == "atentie" and text.startswith("Niciun punct măsurat nu e desenat în PAD, pe stratul „Masuratori”, deci") and text.endswith(end)
+    doc, got, (level, text) = run([], [a, b], "da")
+    assert got == ["S1", "2"] and level == "info" and "din carnetele de teren" in text
+    at = [e for e in doc.modelspace() if e.dxf.layer == cpgen.STRAT_PUNCTE]
+    assert [e.dxftype() for e in at] == ["INSERT", "TEXT", "TEXT", "LWPOLYLINE", "INSERT", "TEXT", "LWPOLYLINE"]
+    assert [[x.dxf.text for x in e.attribs] for e in at if e.dxftype() == "INSERT"] == [["S1", "10.500", "ST"], ["2", "", ""]]
+    assert tuple(at[4].dxf.insert)[:2] == pytest.approx((E0 + 7, N0 + 5.1234))                           # X e nordul, deci pe verticală
+    near = {**a, "x": N0 + 1.03}                                                                         # S1 e desenat cu determinarea GPS, la 3 cm
+    assert run([near, b, c], [a, b, c], "da")[1:] == (["S1", "2", "3"], ("", ""))
+    _, got, (level, text) = run([near, {**b, "x": N0 + 6}], [a, b, c], "da")
+    assert got == ["S1", "2", "2", "3"] and text.startswith("2 din 3 puncte măsurate nu sunt desenate în PAD (2, 3).")
+    assert run([], [])[2] == ("", "")

@@ -676,6 +676,7 @@ def _same_parcel(a: str, b: str) -> bool:
     return bool(x and y and x[2] == y[2] and (not x[1] or not y[1] or x[1] == y[1]) and (not s or not t or s[1] == t[1]) and not cpgen.street(a)["nume"] and not cpgen.street(b)["nume"])
 
 
+POINTS = "Punctele măsurate din DXF-ul pentru OCPI"             # pagina pune întrebarea la rezultatul cu acest titlu
 TIP = "Documentație de actualizare informații cadastrale"                     # ce anume se actualizează scrie la punctul 4 din memoriu
 PERSON = ("familie", "prenume", "cnp", "serie", "nrci", "loc", "tip_strada", "strada", "numar", "bloc", "scara", "etaj", "ap", "tel", "email")
 WHO = ("nume", "localitate", "strada", "nr", "serie", "nrci", "cnp", "tel", "email")
@@ -935,7 +936,7 @@ def build(files: list, form: dict) -> dict:
     v = form.get("vecini") if isinstance(form.get("vecini"), dict) else {}
     return {**d, **_used(d), "teren": land, "mp": abs(topo.area(land)), "arce": outlines[lands[0]].get("arce"), "nefolosite_contur": left, "din_afara": away, "constructii": blds, "vechi": old, "mp_acte": number(form.get("mp_acte")),
             "vecini": {k: ro(str(v.get(k) or ""))[:300] for k in "NSEV"}, "verificat": form.get("verificat") is True, "prezenta": form.get("prezenta") is True, "releveu": form.get("releveu") is True, "interior": form.get("interior") is True, "anexe": form.get("anexe") is True,
-            "persoane": people, "gen_cp": form.get("gen_cp") is True, "gen_dxf": form.get("gen_dxf") is True, "intravilan": form.get("intravilan") is not False, "cat": form.get("cat") if form.get("cat") in CATEG else "",
+            "persoane": people, "gen_cp": form.get("gen_cp") is True, "gen_dxf": form.get("gen_dxf") is True, "puncte_carnet": form.get("puncte_carnet") if form.get("puncte_carnet") in ("da", "nu") else "", "intravilan": form.get("intravilan") is not False, "cat": form.get("cat") if form.get("cat") in CATEG else "",
             "sirsup": place[0], "siruta": place[1],
             **{k: s(k) for k in ("nr_cp", "loc", "mentiuni_teren", "tip", "adresa", "ie", "imprejmuire", "job_gps", "job_ts", "data_gps", "data_ts", "aparat_gps", "aparat_ts", "aparat_disto", "corectii", "scara", "data", "executant", "autorizatie", "categorie", "ocpi", "bcpi", "contract", "data_contract",
                               "comunicare", "plata", "suma", "cod", "notarea", "radierea", *(f"c_{x}" for x in WHO))},
@@ -1232,6 +1233,14 @@ def check(d: dict) -> list:
         add("atentie", "Adresa din CP", "În adresă nu apare o stradă, deci în CP câmpurile străzii rămân goale. Dacă imobilul are adresă nouă, trece-o la „Adresa, cum apare în piese”.")
     if d["gen_dxf"] and not (d["planuri"].get("pad") or {}).get("ocpi"):
         add("atentie", "DXF-ul pentru OCPI", "Nu se poate face fără PAD.dwg citit cu ODA File Converter: de acolo vin punctele și textele. DXF-ul pentru eTerra se face oricum.")
+    elif d["gen_dxf"] and (no := cpgen.undrawn(d)):
+        n = len(no)
+        what = "Niciun punct măsurat nu e desenat în PAD" if n == len(d["puncte"]) else f"{n} din {len(d['puncte'])} puncte măsurate nu sunt desenate în PAD ({', '.join(p['n'] for p in no[:8])}{' …' if n > 8 else ''})"
+        if d["puncte_carnet"] == "da":
+            add("info", POINTS, f"{what}. În DXF intră din carnetele de teren, cu numerele din inventarul de coordonate.")
+        else:
+            add("atentie", POINTS, f"{what}, pe stratul „Masuratori”, deci {'lipsesc' if n > 1 else 'lipsește'} și din DXF. "
+                + ("Ai ales să rămână ca în PAD." if d["puncte_carnet"] else "Alege dacă se iau din carnetele de teren."))
     if not d["verificat"]:
         add("atentie", "Verificarea în eTerra și Geoportal", "Nu ai bifat că ai făcut-o, deci memoriul nu afirmă că limitele se potrivesc cu ale vecinilor.")
     order = {"grav": 0, "atentie": 1, "info": 2, "bine": 3}

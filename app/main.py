@@ -840,7 +840,7 @@ async def api_act_check(request: Request, s=Depends(require_user)):
     def work(files, form):
         d = actualizare.build(files, form)
         res = actualizare.check(d)
-        return {"rezultate": res, "oprite": actualizare.drafts(d, res), "scop": actualizare.scope(d), "bife": actualizare.ticks(d) + (["partea II, notarea: adresa"] if actualizare.new_address(d) else [])}
+        return {"rezultate": res, "puncte": next((r["text"] for r in res if r["titlu"] == actualizare.POINTS), ""), "oprite": actualizare.drafts(d, res), "scop": actualizare.scope(d), "bife": actualizare.ticks(d) + (["partea II, notarea: adresa"] if actualizare.new_address(d) else [])}
     return await _act(request, work)
 
 
