@@ -66,20 +66,22 @@ class Doc:
         self.body.append(f"<w:p><w:pPr>{pr}</w:pPr>{runs}</w:p>")
 
     def table(self, rows, widths, head=1, align="center", size=None, last="", grid=True):
-        """rows: liste de texte; head: câte rânduri de antet se repetă pe fiecare pagină; last: un rând unit la final."""
+        """rows: liste de texte; head: câte rânduri de antet se repetă pe fiecare pagină; last: un rând unit la final.
+        Tabelul trece pe două pagini doar cu cel puțin un rând de date pe fiecare: antetul stă cu primul rând, iar rândul final cu ultimul."""
         w = [round(x * 567) for x in widths]
         side = "".join(f'<w:{k} w:val="{"single" if grid else "nil"}" w:sz="4" w:space="0" w:color="auto"/>' for k in ("top", "left", "bottom", "right", "insideH", "insideV"))
         out = [f'<w:tbl><w:tblPr><w:tblW w:w="{sum(w)}" w:type="dxa"/><w:jc w:val="center"/><w:tblBorders>{side}</w:tblBorders><w:tblLayout w:type="fixed"/>'
                '<w:tblCellMar><w:left w:w="70" w:type="dxa"/><w:right w:w="70" w:type="dxa"/></w:tblCellMar></w:tblPr>'
                f'<w:tblGrid>{"".join(f"<w:gridCol w:w={chr(34)}{x}{chr(34)}/>" for x in w)}</w:tblGrid>']
 
-        def cell(text, width, bold, span=1, al=None):
+        def cell(text, width, bold, span=1, al=None, keep=False):
             jc = al or (align if isinstance(align, str) else "left")
             return (f'<w:tc><w:tcPr><w:tcW w:w="{width}" w:type="dxa"/>{f"<w:gridSpan w:val={chr(34)}{span}{chr(34)}/>" if span > 1 else ""}<w:vAlign w:val="center"/></w:tcPr>'
-                    f'<w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="240" w:lineRule="auto"/><w:ind w:left="0" w:firstLine="0"/><w:jc w:val="{jc}"/></w:pPr>{_run(text, bold=bold, size=size)}</w:p></w:tc>')
+                    f'<w:p><w:pPr>{"<w:keepNext/>" if keep else ""}<w:spacing w:before="0" w:after="0" w:line="240" w:lineRule="auto"/><w:ind w:left="0" w:firstLine="0"/><w:jc w:val="{jc}"/></w:pPr>{_run(text, bold=bold, size=size)}</w:p></w:tc>')
         for i, r in enumerate(rows):
             tr = '<w:trPr><w:cantSplit/>' + ("<w:tblHeader/>" if i < head else "") + "</w:trPr>"
-            out.append(f"<w:tr>{tr}" + "".join(cell(c, w[k], i < head, al=None if isinstance(align, str) or i < head else align[k]) for k, c in enumerate(r)) + "</w:tr>")
+            keep = i < min(head, len(rows) - 1) or bool(last) and i == len(rows) - 1
+            out.append(f"<w:tr>{tr}" + "".join(cell(c, w[k], i < head, keep=keep, al=None if isinstance(align, str) or i < head else align[k]) for k, c in enumerate(r)) + "</w:tr>")
         if last:
             out.append(f'<w:tr>{cell(last, sum(w), True, len(w), "left")}</w:tr>')
         self.body.append("".join(out) + "</w:tbl>")

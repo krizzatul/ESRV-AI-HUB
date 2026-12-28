@@ -1,5 +1,10 @@
 # Noutăți eSurvey AI Hub
 
+## 0.18.3 — tabelele la capăt de pagină
+- **Tabelele** trec pe două pagini doar dacă fiecare pagină are cel puțin un rând de date. Titlul și capul de tabel nu mai rămân singure la sfârșitul paginii, în memoriu și în celelalte piese.
+- **Memoriul tehnic:** rândul „ANEXA NR. 15” din colțul din dreapta sus e scris mai mic, cu 9 puncte, la fel ca în cerere și în declarație.
+- **Tipul lucrării**, la punctul 2 din memoriu, e „Documentație de actualizare informații cadastrale” la toate lucrările. Ce anume se actualizează e descris la punctul 4.
+
 ## 0.18.2 — ce rămâne scris din altă lucrare
 - **Memoriul din „Cereri si Anexe Lucrare.pdf”** se compară cu lucrarea: adresa, numărul cadastral, suprafața, proprietarii, actele cu datele lor, lucrările GPS și TS și zilele de măsurători. Ce a rămas din altă lucrare apare cu roșu, înainte de depunere.
 - **Numărul cadastral se verifică în fiecare act separat.** Dacă un act are numărul greșit, iar altul îl îndreaptă, Hub-ul spune care acte au rămas cu greșeala.

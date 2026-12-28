@@ -149,3 +149,24 @@ def test_toate_documentele_au_acelasi_font(files):
         assert "Times New Roman" in fonts and fonts <= {"Times New Roman", "Segoe UI Symbol"}
         other = [re.sub(r"<[^>]+>", "", r) for r in re.findall(r"<w:r>.*?</w:r>", part(b, "word/document.xml"), re.S) if "Segoe UI Symbol" in r]
         assert set("".join(other)) <= set("☐☒ ")                  # Times New Roman nu are căsuțele de bifat
+
+
+def test_numarul_anexei_e_scris_mic(files):
+    """„ANEXA NR. 13/14/15” doar spune ce anexă e documentul: 9 puncte (18 jumătăți) în toate trei."""
+    d = act.build(files, form(files))
+    for nr, b in (("13", act.cerere(d)), ("14", act.declaratie(d)), ("15", act.memoriu(d))):
+        run = next(r for r in re.findall(r"<w:r>.*?</w:r>", part(b, "word/document.xml"), re.S) if f"ANEXA NR. {nr}" in r)
+        assert '<w:sz w:val="18"/>' in run
+
+
+def test_tabelul_nu_se_rupe_fara_date():
+    """Antetul stă pe aceeași pagină cu primul rând de date, iar rândul final cu ultimul; restul se poate împărți."""
+    def kept(rows, **k):
+        w = word.Doc()
+        w.table(rows, (3, 3), **k)
+        return ["<w:keepNext/>" in r for r in re.findall(r"<w:tr>.*?</w:tr>", part(w.save(), "word/document.xml"), re.S)]
+    head, data = ["A", "B"], [["1", "2"]] * 3
+    assert kept([head, *data]) == [True, False, False, False]
+    assert kept([head, *data], last="S = 1 mp") == [True, False, False, True, False]
+    assert kept([head, *data[:1]], last="S = 1 mp") == [True, True, False]
+    assert kept([head]) == [False]                                  # fără date, antetul nu se leagă de ce urmează după tabel

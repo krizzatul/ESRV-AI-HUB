@@ -113,7 +113,7 @@ def test_schimbarea_destinatiei(tmp_path, files):
     assert act.scope(d) == "cu schimbarea destinației terenului din extravilan arabil în intravilan arabil" and not act.new_address(d)
     assert act.ticks(d) == ["actualizare informații cadastrale", "actualizare categorii de folosință / destinații"]
     m = body(act.memoriu(d))
-    assert "(schimbare destinație teren)." in m and "600 mp, nu este împrejmuit și are" in m
+    assert "Documentație de actualizare informații cadastrale." in m and "schimbarea destinației terenului" in m and "600 mp, nu este împrejmuit și are" in m
     assert "Limitele imobilului nu sunt materializate în teren; ele au fost verificate cu" in m and "măsurate în teren au fost" not in m
     late = {**got[0], "rol": "dupa", "cerere": "200"}
     assert {x["titlu"]: x["nivel"] for x in act.check(act.build([*got, late], p))}["Destinația din cartea funciară"] == "grav"

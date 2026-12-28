@@ -676,7 +676,7 @@ def _same_parcel(a: str, b: str) -> bool:
     return bool(x and y and x[2] == y[2] and (not x[1] or not y[1] or x[1] == y[1]) and (not s or not t or s[1] == t[1]) and not cpgen.street(a)["nume"] and not cpgen.street(b)["nume"])
 
 
-TIP, TIP_ZONA = "Documentație cadastrală de actualizare informații tehnice", "Documentație de actualizare informații cadastrale (schimbare destinație teren)"
+TIP = "Documentație de actualizare informații cadastrale"                     # ce anume se actualizează scrie la punctul 4 din memoriu
 PERSON = ("familie", "prenume", "cnp", "serie", "nrci", "loc", "tip_strada", "strada", "numar", "bloc", "scara", "etaj", "ap", "tel", "email")
 WHO = ("nume", "localitate", "strada", "nr", "serie", "nrci", "cnp", "tel", "email")
 
@@ -801,7 +801,7 @@ def propose(files: list) -> dict:
             "mp_acte": _legal(ex), "acte": "\n".join(acts), "persoane": people, "ocpi": ro((ex or {}).get("ocpi", "")), "bcpi": ro((ex or {}).get("birou", "")), **_who(people[0] if people else {}), "vechi": old, "contururi": outlines, "constructii": blds, "vecini": {k: ", ".join(v) for k, v in near.items()},
             "rol": d["plan"].get("rol", "") if plan else "", "job_gps": "; ".join(f["job"] for f in d["carnete"] if f["job"]), "job_ts": (ts or {}).get("job", ""), "data_gps": when_gps, "data_ts": (ts or {}).get("data", ""),
             **APARATE, **(use := _used(d)), "corectii": POZITIONARE + (f", având corecții de la stația permanentă virtuală {' și '.join(gps['retea'])}" if gps and gps.get("retea") else ""), "statii": _stations(ts), "fisiere": {k: d[k]["nume"] if d[k] else "" for k in ("ex", "dupa", "plan", "cp", "ts", "gps")},
-            "puncte": len(d["puncte"]), "scara": d["tabele"].get("scara") or "200", "releveu": use["relevee"], **EXECUTANT, "imprejmuire": _fence(said), "op": [] if zone else [OPS[-1]], "tip": TIP_ZONA if zone else TIP, "data": f"{date.today():%d.%m.%Y}"}
+            "puncte": len(d["puncte"]), "scara": d["tabele"].get("scara") or "200", "releveu": use["relevee"], **EXECUTANT, "imprejmuire": _fence(said), "op": [] if zone else [OPS[-1]], "tip": TIP, "data": f"{date.today():%d.%m.%Y}"}
 
 
 def _dia(s: str) -> str:
@@ -1702,7 +1702,7 @@ def memoriu(d: dict, stamp: bytes | None = None) -> bytes:
     w = word.Doc(line=1.5, stamp=stamp)
     b = {"bold": True}
     body = {"left": 0.63, "first": 0.63, "align": "both"}
-    w.p("ANEXA NR. 15", align="right")
+    w.p("ANEXA NR. 15", align="right", size=9)
     w.p("MEMORIU TEHNIC", align="center", bold=True, size=12, after=6)
 
     def h(title, *rest):
@@ -1711,7 +1711,7 @@ def memoriu(d: dict, stamp: bytes | None = None) -> bytes:
     def li(*t, left=2.5, before=0):
         w.p(*t, num="-", left=left, first=-0.63, align="both", before=before)
     h("Adresa imobilului: ", _or(d["adresa"], "adresa"), ".")
-    h("Tipul lucrării: ", (TIP_ZONA if d["tip"] in ("", TIP) and new_zone(d) else d["tip"] or TIP).rstrip(". ") + ".")
+    h("Tipul lucrării: ", (d["tip"] or TIP).rstrip(". ") + ".")
     h("Suprafața planului supus recepției: ", f"supraf. teren = {round(d['mp'])} mp" + "".join(f", supraf. corp C{x['nr']} = {mp1(x['mp'])} mp" for x in d["constructii"]) + ".")
     h("Scurtă prezentare a scopului întocmirii lucrării și a situației tehnice și juridice:")
     what = d["scop"] or scope(d)
