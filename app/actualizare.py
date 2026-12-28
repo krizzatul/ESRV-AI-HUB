@@ -1239,7 +1239,7 @@ def check(d: dict) -> list:
         if d["puncte_carnet"] == "da":
             add("info", POINTS, f"{what}. În DXF intră din carnetele de teren, cu numerele din inventarul de coordonate.")
         else:
-            add("atentie", POINTS, f"{what}, pe stratul „Masuratori” sau „Statii si elemente noi”, deci {'lipsesc' if n > 1 else 'lipsește'} și din DXF. "
+            add("atentie", POINTS, f"{what}, pe stratul „Masuratori”, deci {'lipsesc' if n > 1 else 'lipsește'} și din DXF. "
                 + ("Ai ales să rămână ca în PAD." if d["puncte_carnet"] else "Alege dacă se iau din carnetele de teren."))
     if not d["verificat"]:
         add("atentie", "Verificarea în eTerra și Geoportal", "Nu ai bifat că ai făcut-o, deci memoriul nu afirmă că limitele se potrivesc cu ale vecinilor.")

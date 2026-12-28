@@ -241,7 +241,7 @@ def test_punctele_masurate_nedesenate_in_pad(made):
     a, b, c = {"n": "S1", "x": N0 + 1, "y": E0 + 1, "z": 10.5, "cod": "ST"}, {"n": "2", "x": N0 + 5.1234, "y": E0 + 7, "z": None, "cod": ""}, {"n": "3", "x": N0 + 9, "y": E0 + 7, "z": 1.0, "cod": "C"}
     for answer, end in (("", "Alege dacă se iau din carnetele de teren."), ("nu", "Ai ales să rămână ca în PAD."), ("altceva", "Alege dacă se iau din carnetele de teren.")):
         _, got, (level, text) = run([], [a, b], answer)
-        assert got == [] and level == "atentie" and text.startswith("Niciun punct măsurat nu e desenat în PAD, pe stratul") and text.endswith(end)
+        assert got == [] and level == "atentie" and text.startswith("Niciun punct măsurat nu e desenat în PAD, pe stratul „Masuratori”, deci") and text.endswith(end)
     doc, got, (level, text) = run([], [a, b], "da")
     assert got == ["S1", "2"] and level == "info" and "din carnetele de teren" in text
     at = [e for e in doc.modelspace() if e.dxf.layer == cpgen.STRAT_PUNCTE]
