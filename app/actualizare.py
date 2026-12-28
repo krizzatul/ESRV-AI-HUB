@@ -188,8 +188,8 @@ def _spot(e) -> dict:
 
 
 def _neighbour(t: str) -> bool:
-    """Textul din plan poate fi al unui vecin: „IE 100”, „DE 99/4”, „HC 12”, „A 99/3”."""
-    return bool(re.search(r"\bIE\b|\bnr\.? ?cad|\bstr|drum|alee|canal|teren|domeniu|proprietat|\blot|cvartal|parcel", t, re.I)
+    """Textul din plan poate fi al unui vecin: „IE 100”, „DE 99/4”, „HC 12”, „A 99/3”, „vecin: Popescu Ion”."""
+    return bool(re.search(r"\bIE\b|\bvecin|\bnr\.? ?cad|\bstr|drum|alee|canal|teren|domeniu|proprietat|\blot|cvartal|parcel", t, re.I)
                 or re.search(r"\b(?:D[EeCcJjNn]|H[CcBbRr]|HCN|Hcn|CCN|C[Nn])\s?\d", t) or re.fullmatch(r"\s*(?:[AVPFLN]|V[Nn]|C[Cc]|L[Vv])\s?\d+(?:/\d+)+\s*", t))
 
 
@@ -460,7 +460,16 @@ def _cereri(path: Path) -> dict:
         out.append(k or "altele")
         full += t + " " if k == "memoriu" else ""
     m = re.search(r"supraf\. teren = (\d+(?:[.,]\d+)?) ?mp", full)
-    return {"tip": "cereri", "pagini": out, "teren": topo._num(m[1]) if m else None, "corpuri": [[int(n), topo._num(v)] for n, v in re.findall(r"supraf\. corp c(\d+) = (\d+(?:[.,]\d+)?)", full)][:60]}
+    jobs = full[full.find("nume job"):] if "nume job" in full else ""
+    jobs = re.split(r"puncte de statie|s-a stationat|limitele imobilului|in urma consultarii", jobs)[0]
+    gps, _, ts = jobs.partition("nume job statie")
+    acts = m2[1] if (m2 := re.search(r"situatia juridica a imobilului ?:(.*?)descrierea generala", full)) else ""
+
+    def one(rx):
+        return m[1].strip() if (m := re.search(rx, full)) else ""
+    memo = {"adresa": one(r"adresa imobilului ?: ?(.{3,200}?)\.? ?(?:2\.)? ?tipul lucrarii"), "ie": one(r"\(ie\) nr\. ?(\d+)"), "proprietari": one(r"in proprietate de (.{3,1500}?)\.? situatia juridica"),
+            "acte": [list(x) for x in re.findall(r"\bnr\. ?(\S+) din (\d\d\.\d\d\.\d{4})", acts)][:MAX_ITEMS], "gps": gps[:1500], "ts": ts[:1500]} if full else None
+    return {"tip": "cereri", "memoriu": memo, "pagini": out, "teren": topo._num(m[1]) if m else None, "corpuri": [[int(n), topo._num(v)] for n, v in re.findall(r"supraf\. corp c(\d+) = (\d+(?:[.,]\d+)?)", full)][:60]}
 
 
 def read(path: Path, name: str, rol: str = "") -> dict:
@@ -655,6 +664,11 @@ def _same_street(a: str, b: str) -> bool:
     return x <= y
 
 
+def _bare(adr: str) -> bool:
+    """Adresa se oprește la localitate, ca în cărțile funciare din format vechi."""
+    return not "".join(x for x in adr.split(",") if not re.match(r"\s*(UAT|Loc\.|Jud\.)", x, re.I)).strip()
+
+
 def _same_parcel(a: str, b: str) -> bool:
     """Aceeași parcelă, fără stradă: „Parcela A99/7/2” și „Sola 12, Parcela A 99/7/2”. Tarlaua contează doar dacă o au amândouă."""
     x, y = (re.search(r"\bparcela\s+(?:nr\.?\s*)?([a-z]{0,3})\s?(\d+(?:/\d+)*)(?![\d/])", _key(v)) for v in (a, b))
@@ -758,7 +772,7 @@ def propose(files: list) -> dict:
         adr = ", ".join([*re.findall(r"(?:UAT|Loc\.) [^,]+", adr), f"{kind} {ro(t['strada_nume'])}" + (f" Nr. {t['strada_nr']}" if t["strada_nr"] else "")])
     if not cp and (new := d["tabele"].get("adresa")) and not _same_street(new.partition(", ")[2], adr):
         adr = ", ".join([*re.findall(r"UAT [^,]+", adr), new])
-    elif (new := d["tabele"].get("adresa")) and _same_parcel(new, adr):      # aceeași parcelă, scrisă ca în PAD
+    elif (new := d["tabele"].get("adresa")) and (_same_parcel(new, adr) or _bare(adr)):      # aceeași parcelă, scrisă ca în PAD
         adr = ", ".join([*re.findall(r"UAT [^,]+", adr), new])
     soil = (d["tabele"].get("teren") or [{}])[0]             # parcela din tabelul A al PAD-ului
     said = soil.get("note", "") or t.get("mentiuni", "")          # mențiunile parcelei din PAD; CP-ul doar când PAD-ul nu le are
@@ -956,9 +970,11 @@ def scope(d: dict) -> str:
 
 
 def new_address(d: dict) -> bool:
-    """Strada și numărul din piese nu sunt cele din extrasul inițial."""
+    """Strada și numărul din piese nu sunt cele din extrasul inițial. Un extras fără adresă completă nu înseamnă o adresă nouă: se notează doar cu adeverința de nomenclator."""
     street = ", ".join(x for x in d["adresa"].split(",") if not re.match(r"\s*(UAT|Loc\.|Jud\.)", x))
-    return bool(d["ex"] and street.strip() and not _same_street(street, d["ex"]["adresa"]))
+    if not d["ex"] or not street.strip() or _same_street(street, d["ex"]["adresa"]):
+        return False
+    return not _bare(d["ex"]["adresa"]) or any("nomenclat" in _key(a) for a in d["acte"])
 
 
 def _zone(ex: dict | None) -> str:
@@ -1136,6 +1152,13 @@ def check(d: dict) -> list:
         add("info", "Destinația terenului se schimbă", z + ".")
     elif _zone(ex) == "NU" and (said := [a for a in d["acte_pdf"] if a.get("intravilan") and d["ie"] in (a.get("cad") or [])]):
         add("atentie", "Extravilan sau intravilan", f"În extras terenul e în extravilan, dar {_and([a['nr'] + ' / ' + a['data'] for a in said])} spune că IE {d['ie']} a trecut în intravilan. Dacă asta se cere, bifează „Terenul este în intravilan”.")
+    if (ex := d["ex"]) and _bare(ex["adresa"]):
+        old = [f"{w} {ex[k]}" for k, w in (("cf_vechi", "nr. CF vechi"), ("cad_vechi", "nr. cadastral vechi")) if ex.get(k)]
+        have = ", ".join(x.strip() for x in d["adresa"].split(",") if not re.match(r"\s*UAT", x)) if not _bare(d["adresa"]) else ""
+        noted = new_address(d)
+        add("info" if noted else "atentie", "Adresa incompletă în cartea funciară", f"În extras scrie doar „{re.sub(r'^Jud[.][^,]*, *', '', ro(ex['adresa'])) or '–'}”" + (f" (format vechi: {', '.join(old)})" if old else "") + ". "
+            + (f"În piese e „{have}”. " if have else "Completează adresa din PAD. ") + ("Notarea adresei e în scop, pentru că ai adeverința cu nomenclator stradal." if noted else
+            "Scopul nu cuprinde notarea adresei. Dacă vrei s-o notezi cu această lucrare, scrie tu scopul și completează câmpul „notarea” din cerere."))
     _numbers(d, add)
     _acts(d, add)
     _field(d, add)
@@ -1219,12 +1242,24 @@ def _numbers(d: dict, add) -> None:
     """Numerele cadastrale din plan față de cele din acte: unul care diferă printr-o singură cifră poate fi scris greșit."""
     ours = {"imobilul": [d["ie"]]} | {f"vecinul de la {n}": re.findall(r"(?<!\d)\d{5,6}(?!\d)", " ".join(re.findall(r"\bIE\b[\s.:]*(?:nr\.?\s*)?(\d{5,6})(?!\d)", d["vecini"][k], re.I))) for k, n in (("N", "nord"), ("S", "sud"), ("E", "est"), ("V", "vest"))}
     known, near, far = {n for l in ours.values() for n in l}, [], []
+
+    def twins(n, nums):
+        return sorted(x for x in nums if x not in known and len(x) == len(n) and sum(p != q for p, q in zip(x, n)) == 1)
+    # imobilul se caută în fiecare act: un act de îndreptare nu le repară neapărat și pe celelalte
+    right, wrong = [a for a in d["acte_pdf"] if d["ie"] in (a.get("cad") or [])], {}
+    for a in d["acte_pdf"]:
+        if a not in right and d["ie"]:
+            for x in twins(d["ie"], a.get("cad") or []):
+                wrong.setdefault(x, []).append(f"{a['nr']} / {a['data']}")
+    if right and (wrong := {x: v for x, v in wrong.items() if abs(int(x) - int(d["ie"])) >= 100}):
+        add("atentie", "Numărul cadastral din acte", "; ".join(f"în {_and(v)} apare {x}, nu {d['ie']}" for x, v in wrong.items()).capitalize() + f". Numărul corect e în {_and([a['nr'] + ' / ' + a['data'] for a in right])}. "
+            "Dacă acela e un act de îndreptare, verifică dacă le acoperă și pe celelalte; altfel OCPI poate cere completări, iar emitentul poate da actul corectat.")
     said = {n for a in d["acte_pdf"] for n in a.get("cad") or []}
     for who, l in ours.items():
         for n in l:
             if not n or n in said:
                 continue
-            for x in sorted(x for x in said - known if len(x) == len(n) and sum(p != q for p, q in zip(x, n)) == 1):
+            for x in twins(n, said):
                 where = _and([f"{a['nr']} / {a['data']}" for a in d["acte_pdf"] if x in (a.get("cad") or [])])
                 (near if abs(int(x) - int(n)) < 100 else far).append(f"{who} e {n}, iar în {where} apare {x}")
     for level, l in (("atentie", far), ("info", near)):           # numerele apropiate sunt de obicei parcele din aceeași dezmembrare
@@ -1472,8 +1507,44 @@ def _pdfs(d: dict, add) -> None:
     if his and his.keys() != mine.keys():
         bad.append(f"construcțiile sunt {', '.join(f'C{n}' for n in sorted(his))}, iar în plan {', '.join(f'C{n}' for n in sorted(mine)) or 'niciuna'}")
     bad += [f"C{n} are {mp1(his[n])} mp, iar în plan {mine[n]:.1f} mp" for n in sorted(his.keys() & mine.keys()) if his[n] is not None and abs(his[n] - mine[n]) > 0.51]
+    bad += _memo(d, c.get("memoriu") or {})
     if bad:
-        add("grav", f"Memoriul din „{name}” diferă de plan", "; ".join(bad) + ".", INFO)
+        text = "; ".join(bad)
+        add("grav", f"Memoriul din „{name}” diferă de lucrare", text[0].upper() + text[1:] + ". Corectează memoriul și refă PDF-ul.", INFO)
+    elif c.get("memoriu") and c["memoriu"]["ie"]:
+        add("bine", f"Memoriul din „{name}”", "Adresa, numărul cadastral, suprafața, proprietarii, actele și datele măsurătorilor sunt cele din lucrare.")
+
+
+def _memo(d: dict, m: dict) -> list:
+    """Ce scrie altfel memoriul din dosar: textele copiate dintr-o lucrare asemănătoare rămân ușor cu datele ei."""
+    bad = []
+    if (a := m.get("adresa")) and not _bare(d["adresa"]) and not (_same_parcel(a, d["adresa"]) or _same_street(a, d["adresa"]) or _same_street(d["adresa"], a)):
+        bad.append(f"adresa e „{a}”, iar aici „{d['adresa']}”")
+    if m.get("ie") and d["ie"] and m["ie"] != d["ie"]:
+        bad.append(f"numărul cadastral e {m['ie']}, iar aici {d['ie']}")
+    if m.get("proprietari"):
+        words = buletin._words(m["proprietari"])
+        bad += [f"proprietarul {n} lipsește" for p in d["persoane"] if (n := f"{p['familie']} {p['prenume']}".strip()) and not buletin._words(n) <= words]
+
+    def key(nr):
+        return _key(nr).strip().lstrip("0")
+    his, mine = {}, {}
+    for nr, day in m.get("acte") or []:
+        his.setdefault(key(nr), []).append(day)
+    for x in map(cpgen.deed, d["acte"]):
+        if x["nr"] and x["data"]:
+            mine.setdefault(key(x["nr"]), []).append(".".join(reversed(x["data"].split("-"))))
+    if his and mine:
+        bad += [f"actul nr. {n} lipsește" for n in mine if n not in his] + [f"actul nr. {n} / {_and(v)} nu e în lucrare" for n, v in his.items() if n not in mine]
+        bad += [f"actul nr. {n} are data {_and(his[n])}, iar aici {_and(v)}" for n, v in mine.items() if n in his and set(his[n]) != set(v)]
+    for k, logs, names, dates, what in (("gps", d["carnete"], d["job_gps"], d["data_gps"], "GPS"), ("ts", [d["ts"]] if d["ts"] else [], d["job_ts"], d["data_ts"], "stației totale")):
+        text = m.get(k) or ""
+        have, want = (sorted({_fmt(x) for x in map(_day, re.findall(r"\d{1,2}[./-]\d{1,2}[./-]\d{4}", t)) if x}, key=_day) for t in (text, dates))
+        if logs and text and have and want and have != want:
+            bad.append(f"data măsurătorilor {what} e {_and(have)}, iar după carnete e {_said(names, dates)}")
+        if logs and text and (lost := [n for n in (x.strip() for x in names.split(";")) if n and _key(n) not in text]):
+            bad.append(f"lucrarea {what} {_and([f'„{x}”' for x in lost])} nu apare")
+    return bad
 
 
 def _stamp(s) -> datetime | None:
