@@ -1,7 +1,9 @@
 # Noutăți eSurvey AI Hub
 
 ## 0.18.4 — punctele măsurate în DXF-ul pentru OCPI
-- **Stratul „Statii si elemente noi”** are toate punctele măsurate, și când ele nu sunt desenate în PAD: cele care lipsesc se iau din carnete, cu numărul, cota și codul din inventar, și se desenează la fel ca în PAD. Ce e deja desenat rămâne neschimbat.
+- **Stratul „Statii si elemente noi”** ia punctele din PAD. Dacă punctele măsurate nu sunt desenate acolo, toate sau doar o parte, Hub-ul te întreabă la verificare dacă le ia din carnetele de teren. Înainte, stratul ieșea gol fără niciun mesaj.
+- **Punctele luate din carnete** au numărul, cota și codul din inventarul de coordonate și sunt desenate la fel ca în PAD. Cele deja desenate nu se dublează.
+- Dacă ceri piesele înainte să răspunzi, Hub-ul te duce la întrebare, iar arhiva pornește singură după răspuns.
 
 ## 0.18.3 — tabelele la capăt de pagină
 - **Tabelele** trec pe două pagini doar dacă fiecare pagină are cel puțin un rând de date. Titlul și capul de tabel nu mai rămân singure la sfârșitul paginii, în memoriu și în celelalte piese.

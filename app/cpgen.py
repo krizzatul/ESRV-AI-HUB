@@ -330,17 +330,26 @@ def extract(src) -> str:
     return base64.b64encode(gzip.compress(_bytes(doc), 6)).decode()
 
 
-def undrawn(doc, points: list) -> list:
-    """Punctele măsurate care nu sunt în desen; același punct, determinat și cu GPS și cu stația totală, diferă cu cel mult 50 mm."""
+def _ocpi(d: dict):
+    import ezdxf
+    with gzip.GzipFile(fileobj=io.BytesIO(base64.b64decode(d["planuri"]["pad"]["ocpi"], validate=True))) as z:
+        raw = z.read(60 * 1024 ** 2 + 1)
+    if len(raw) > 60 * 1024 ** 2:
+        raise ValueError("DXF prea mare")
+    return ezdxf.read(io.StringIO(raw.decode("utf-8", "replace") if b"AC1018" not in raw[:400] else raw.decode("cp1252", "replace")))
+
+
+def undrawn(d: dict) -> list:
+    """Punctele măsurate care nu sunt desenate în PAD; același punct, determinat și cu GPS și cu stația totală, diferă cu cel mult 50 mm."""
     near, names = set(), {}
-    for e in doc.modelspace().query("INSERT POINT"):
+    for e in _ocpi(d).modelspace().query("INSERT POINT"):
         if e.dxf.layer == STRAT_PUNCTE:
             q = e.dxf.insert if e.dxftype() == "INSERT" else e.dxf.location
             near |= {(round(q.x * 100) + i, round(q.y * 100) + j) for i in (-1, 0, 1) for j in (-1, 0, 1)}
             for a in getattr(e, "attribs", []):
                 if a.dxf.tag == "NOPNT":
                     names.setdefault(a.dxf.text.strip().upper(), []).append((q.x, q.y))
-    return [p for p in points if (round(p["y"] * 100), round(p["x"] * 100)) not in near
+    return [p for p in d["puncte"] if (round(p["y"] * 100), round(p["x"] * 100)) not in near
             and not any(math.dist((p["y"], p["x"]), q) <= 0.05 for q in names.get(p["n"].upper(), []))]
 
 
@@ -368,15 +377,11 @@ def _points(doc, points: list) -> None:
 
 
 def dxf_ocpi(d: dict) -> bytes:
-    """Textele și punctele vin din PAD; punctele măsurate care nu sunt desenate acolo se iau din carnete, cu numerele din inventar."""
-    import ezdxf
-    with gzip.GzipFile(fileobj=io.BytesIO(base64.b64decode(d["planuri"]["pad"]["ocpi"], validate=True))) as z:
-        raw = z.read(60 * 1024 ** 2 + 1)
-    if len(raw) > 60 * 1024 ** 2:
-        raise ValueError("DXF prea mare")
-    doc = ezdxf.read(io.StringIO(raw.decode("utf-8", "replace") if b"AC1018" not in raw[:400] else raw.decode("cp1252", "replace")))
+    """Punctele și textele sunt cele din PAD, neschimbate. Punctele măsurate care lipsesc de acolo se iau din carnete doar dacă omul a spus da."""
+    doc = _ocpi(d)
     _outlines(doc, d)
-    _points(doc, undrawn(doc, d["puncte"]))
+    if d["puncte_carnet"] == "da":
+        _points(doc, undrawn(d))
     doc.header["$PDMODE"], doc.header["$PDSIZE"] = 32, 0.16            # punctul se vede ca un cerculeț, ca în PAD
     return _bytes(doc)
 

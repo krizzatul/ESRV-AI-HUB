@@ -547,3 +547,30 @@ def test_pagina_stampilei(site):                                   # 0.18.0
     site.page.click("#stDel")
     site.page.wait_for_selector("text=Nu e încărcată nicio ștampilă.")
     assert state["sent"][-1] == b""
+
+
+def test_intrebarea_despre_punctele_din_carnete(site):             # 0.18.4
+    real, sent = site.answer, []
+
+    def answer(path, body):
+        if path.endswith(("/verifica", "/zip")):
+            sent.append((path.rsplit("/", 1)[-1], body["date"]["puncte_carnet"]))
+        r = real(path, body)
+        return {**r, "puncte": "2 din 3 <b>puncte</b> lipsesc."} if path.endswith("/verifica") else r
+    site.answer = answer
+    site.proposals.append({**proposal([]), "gen_dxf": True})
+    site.page.evaluate("() => { actNew(); U.files = [{ tip: 'plan', nume: 'p' }]; actPropose(); }")
+    site.page.wait_for_selector("#actPts")
+    assert "2 din 3 <b>puncte</b> lipsesc." in site.page.inner_text("#actPts")
+    site.page.click("#actZip")                                     # fără răspuns, arhiva așteaptă
+    site.page.wait_for_timeout(150)
+    assert sent == [("verifica", "")]
+    site.page.click("text=Da, ia-le din carnete")
+    site.page.wait_for_selector("#actPts [data-pts=da][aria-pressed=true]")
+    assert sent == [("verifica", ""), ("zip", "da"), ("verifica", "da")]
+    site.page.click("text=Nu, rămâne ca în PAD")                   # răspunsul se poate schimba, fără să pornească altă arhivă
+    site.page.wait_for_selector("#actPts [data-pts=nu][aria-pressed=true]")
+    assert sent[3:] == [("verifica", "nu")]
+    site.open([])                                                  # altă lucrare: întrebarea se pune din nou
+    site.page.wait_for_timeout(150)
+    assert sent[-1] == ("verifica", "")
