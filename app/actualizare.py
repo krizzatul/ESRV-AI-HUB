@@ -1702,7 +1702,7 @@ def memoriu(d: dict, stamp: bytes | None = None) -> bytes:
     w = word.Doc(line=1.5, stamp=stamp)
     b = {"bold": True}
     body = {"left": 0.63, "first": 0.63, "align": "both"}
-    w.p("ANEXA NR. 15", align="right")
+    w.p("ANEXA NR. 15", align="right", size=9)
     w.p("MEMORIU TEHNIC", align="center", bold=True, size=12, after=6)
 
     def h(title, *rest):
