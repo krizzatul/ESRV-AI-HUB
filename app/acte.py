@@ -372,6 +372,8 @@ def _picture(image: str, prompt: str) -> tuple:
     if not model:
         raise ollama.OllamaError("Pe server nu e descărcat modelul care citește scanările. Completează de mână.")
     try:
+        if len(image) > PAGE_BYTES * 4 // 3 + 4:
+            raise ValueError
         raw = base64.b64decode(image, validate=True)
         if len(raw) > PAGE_BYTES:
             raise ValueError

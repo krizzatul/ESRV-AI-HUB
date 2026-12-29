@@ -9,7 +9,7 @@ from cryptography import x509
 from app import tlscert
 from app.config import CONFIG
 
-IPS = ["192.168.50.101", "169.254.1.5", "82.76.238.113"]
+IPS = ["192.168.50.101", "169.254.1.5", "8.8.4.4"]
 
 
 @pytest.fixture
@@ -52,7 +52,7 @@ def test_ip_si_nume_acceptate(dosar, monkeypatch, host):
     for name in ("hub.esurvey.ro", "192.168.50.101", "localhost"):
         _handshake(dosar, name)
     with pytest.raises(ssl.SSLCertVerificationError):
-        _handshake(dosar, "82.76.238.113")
+        _handshake(dosar, "8.8.4.4")
 
 
 def test_certificatul_vechi_e_refacut_o_singura_data(dosar, monkeypatch):

@@ -161,8 +161,8 @@ def test_ruta_localitatilor(user):
 
 
 def test_valoarea_de_impozitare_se_rotunjeste_in_sus():
-    got = {s: cpgen.tax(s) for s in ("45.538,12", "45538.01", "45.538,00", "45.538", "45538", "125.350,99 lei", "", "abc", "0")}
-    assert list(got.values()) == ["45539", "45539", "45538", "45538", "45538", "125351", "", "", ""]
+    got = {s: cpgen.tax(s) for s in ("61.204,37", "61204.01", "61.204,00", "61.204", "61204", "125.350,99 lei", "", "abc", "0")}
+    assert list(got.values()) == ["61205", "61205", "61204", "61204", "61204", "125351", "", "", ""]
 
 
 def test_punctele_gps_si_ale_statiei():

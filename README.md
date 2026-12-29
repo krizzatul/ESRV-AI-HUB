@@ -22,7 +22,7 @@ serverul BLADE, alături de Server Manager, și folosește modelele AI locale di
 
 Ollama trebuie să fie deja instalat și pornit din **Server Manager → eSurvey AI Hub**, cu cel puțin un model de conversație.
 
-1. Pune codul pe server în `C:\eSurveyAIHub`, din arhivă sau direct din repository-ul privat
+1. Pune codul pe server în `C:\eSurveyAIHub`, din arhivă sau direct din repository
    [krizzatul/ESRV-AI-HUB](https://github.com/krizzatul/ESRV-AI-HUB):
    ```powershell
    git clone https://github.com/krizzatul/ESRV-AI-HUB.git C:\eSurveyAIHub

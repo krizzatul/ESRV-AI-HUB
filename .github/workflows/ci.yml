@@ -1,7 +1,6 @@
 name: CI
-# Depozitul e privat, deci minutele GitHub Actions sunt limitate (issue #49). Aici rulează doar ce nu se poate proba altfel: testele pe
-# Windows, o singură dată, înainte de publicare; după îmbinare se verifică faptul că pe main a ajuns exact codul testat.
-# Testele pe Linux și bandit se rulează local, înainte de PR: python -m pytest -q tests ; bandit -q -r app -lll -iii
+# Testele rulează pe Windows, ca pe server, o singură dată, înainte de publicare; după îmbinare se verifică faptul că pe main a ajuns
+# exact codul testat. Testele pe Linux și bandit se rulează local, înainte de PR: python -m pytest -q tests ; bandit -q -r app -lll -iii
 on:
   pull_request:
   workflow_dispatch:
