@@ -38,7 +38,22 @@ def _digits(s: str) -> str:
 def mrz(t: str) -> dict:
     """Rândurile optice: ce trece de cifrele de control."""
     out, lines = {}, [re.sub(r"[^A-Z0-9<]", "", acte._ro(x).upper().translate(str.maketrans("ĂÂÎȘȚ«‹", "AAIST<<"))) for x in t.splitlines()]
-    for x in lines:
+    for i, x in enumerate(lines):
+        if m := re.match(r"[I1L]DR[O0]U([A-Z0-9]{2})([A-Z0-9]{7})([A-Z0-9])([A-Z0-9]{13})<", x):      # cardul nou: trei rânduri, cu CNP-ul în primul
+            serie, no, cnp = m[1].translate(str.maketrans("0158", "OISB")), _digits(m[2]), _digits(m[4])
+            if no.isdigit() and _sum(serie + no) == _digits(m[3]):
+                out["serie"], out["nrci"] = serie, no
+            if cpgen.cnp_ok(cnp):
+                out["cnp"] = cnp
+            rest = [y for y in lines[i + 1:] if y][:2]
+            if rest and (m := re.match(r"[A-Z0-9]{7}[MF]([A-Z0-9]{6})([A-Z0-9])R[O0]U", rest[0])) and _digits(m[1]).isdigit() and _sum(_digits(m[1])) == _digits(m[2]):
+                try:
+                    out["expira"] = date(2000 + int(_digits(m[1])[:2]), int(_digits(m[1])[2:4]), int(_digits(m[1])[4:])).isoformat()
+                except ValueError:
+                    pass
+            if len(rest) > 1 and (m := re.fullmatch(r"([A-Z]+(?:<[A-Z]+)*)<<([A-Z]+(?:<[A-Z]+)*)<*", rest[1])):
+                out["familie"], out["prenume"] = m[1].replace("<", " "), m[2].replace("<", " ")
+            continue
         if m := re.match(r"[I1L]DR[O0]U([A-Z<]+?)<<([A-Z<]*)", x):
             a, b = m[1].strip("<").replace("<", " "), re.split(r"<<", m[2].strip("<"))[0].replace("<", " ")
             if a:
@@ -74,10 +89,8 @@ def _after(t: str, label: str, stop: str = r"\n") -> str:
 def _printed(t: str) -> dict:
     """Câmpurile scrise pe act sau în fișa făcută de RO CEI Reader."""
     out = {}
-    fam = _after(t, r"(?:nume(?:le)?\s+de\s+familie|nume\s*/\s*nom[^\n:|]*|nume)")
-    pre = _after(t, r"(?:prenume(?:le)?\s*/[^\n:|]*|prenume(?:le)?)")
-    for k, v in (("familie", fam), ("prenume", pre)):
-        if re.fullmatch(rf"{_L}+(?:[ -]{_L}+){{0,4}}", v):
+    for k, labels in (("familie", (r"nume(?:le)?\s+de\s+familie", r"nume\s*/\s*(?:nom|surname)[^\n:|]*", "nume")), ("prenume", (r"prenume(?:le)?\s*/[^\n:|]*", r"prenume(?:le)?"))):
+        if v := next((v for x in labels if re.fullmatch(rf"{_L}+(?:[ -]{_L}+){{0,4}}", v := _after(t, x))), ""):      # cardul nou și fișa lui au etichete diferite
             out[k] = v
     if m := re.search(r"(?i)\bCNP\W{0,3}((?:\d[ ]?){13})(?!\d)", t):
         n = m[1].replace(" ", "")
