@@ -1,5 +1,11 @@
 # Noutăți eSurvey AI Hub
 
+## 0.19.1 — adresa din toate cele trei feluri de buletine
+- **Cardul electronic**, cu adresa pe fișa din RO CEI Reader: decuparea imaginii nu mai taie rândurile lungi. Înainte, din „Domiciliu” rămânea doar începutul.
+- **Cardul nou cu adresa pe verso:** se citesc CNP-ul și numărul documentului, iar rândurile optice de pe spate se verifică și când nu conțin CNP-ul.
+- **Buletinul vechi**, cu adresa pe față, se citește ca înainte.
+- Umbra de la marginea foii nu mai micșorează buletinul în imaginea dată modelului.
+
 ## 0.19.0 — mai multe carnete de stație totală
 - **Toate carnetele stației totale** intră în memoriu, în inventar și în „Carnet TS”, în ordinea în care s-a măsurat. Înainte se folosea doar primul.
 - **Numerele punctelor sunt cele din PAD**, când punctele sunt desenate acolo. O stație cu un nume deja folosit devine S1-2. Carnetele rămân ca în teren.
