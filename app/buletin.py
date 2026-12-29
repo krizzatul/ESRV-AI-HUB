@@ -39,8 +39,9 @@ def mrz(t: str) -> dict:
     """Rândurile optice: ce trece de cifrele de control."""
     out, lines = {}, [re.sub(r"[^A-Z0-9<]", "", acte._ro(x).upper().translate(str.maketrans("ĂÂÎȘȚ«‹", "AAIST<<"))) for x in t.splitlines()]
     for i, x in enumerate(lines):
-        if m := re.match(r"[I1L]DR[O0]U([A-Z0-9]{2})([A-Z0-9]{7})([A-Z0-9])([A-Z0-9]{13})<", x):      # cardul nou: trei rânduri, cu CNP-ul în primul
-            serie, no, cnp = m[1].translate(str.maketrans("0158", "OISB")), _digits(m[2]), _digits(m[4])
+        # cardul nou: trei rânduri; cel electronic are în primul și CNP-ul. La buletinul vechi, în locul numărului e numele
+        if (m := re.match(r"[I1L]DR[O0]U([A-Z0-9]{2})([A-Z0-9]{7})([A-Z0-9])(?:([A-Z0-9]{13})<|<)", x)) and sum(c.isdigit() for c in m[2]) >= 4:
+            serie, no, cnp = m[1].translate(str.maketrans("0158", "OISB")), _digits(m[2]), _digits(m[4] or "")
             if no.isdigit() and _sum(serie + no) == _digits(m[3]):
                 out["serie"], out["nrci"] = serie, no
             if cpgen.cnp_ok(cnp):
@@ -96,9 +97,14 @@ def _printed(t: str) -> dict:
         n = m[1].replace(" ", "")
         if cpgen.cnp_ok(n):
             out["cnp"] = n
+    rows = [x for x in t.splitlines() if "<" not in x and "«" not in x]
+    if "cnp" not in out and len(l := {n for x in rows for n in re.findall(r"(?<!\d)\d{13}(?!\d)", x) if cpgen.cnp_ok(n)}) == 1:      # „CNP / PIN”, cu valoarea pe alt rând
+        out["cnp"] = l.pop()
     m = re.search(r"(?i)\bseri[ae]\W{0,3}([A-Z]{2})\W{0,3}(?:nr\W{0,3}|num[ăa]r\W{0,3})(\d{6,7})\b", t) or re.search(r"(?i)num[ăa]r(?:ul)?\s+(?:de\s+)?document\w*\W{0,4}([A-Z]{2})\s?(\d{6,7})\b", t)
     if m:
         out["serie"], out["nrci"] = m[1].upper(), m[2]
+    elif re.search(r"(?i)\bnr\.?\s*document|document\s+no", t) and len(l := {x for y in rows for x in re.findall(r"\b([A-Z]{2})\s?(\d{7})\b", y)}) == 1:      # cardul nou: „Nr. document / Document no.”
+        out["serie"], out["nrci"] = l.pop()
     return out
 
 
@@ -157,7 +163,7 @@ def _nice(s: str) -> str:
 
 def recognise(pages: list, owner: str = "") -> dict:
     """Datele din textul actului. „semne”: ce trebuie privit de om."""
-    t = "\n".join(acte._ro(p) for p in pages if p and p.strip())
+    t = re.sub(r"</?[a-z][^<>\n]{0,60}>", " ", "\n".join(acte._ro(p) for p in pages if p and p.strip()))      # fără marcajele de tabel puse de model
     opt, seen, marks = mrz(t), _printed(t), []
     out = {k: "" for k in FIELDS} | {"expira": opt.get("expira", "")}
     for k, what in (("cnp", "CNP-ul"), ("serie", "seria"), ("nrci", "numărul")):
@@ -192,15 +198,63 @@ def complete(r: dict) -> bool:
     return all(r.get(k) for k in ("familie", "prenume", "cnp", "serie", "nrci", "loc"))
 
 
-def _card(pic):
-    """Doar partea scrisă a paginii: buletinul ocupă un colț al foii A4, iar literele lui sunt mici."""
+def _blobs(dark) -> tuple:
+    """(bucățile scrise ale paginii, ca chenare; liniile și marginile foii, ca liste de pătrățele). Cuvintele de pe același rând sunt o singură bucată."""
     import numpy as np
-    a = np.asarray(pic.convert("L")) < 225
+    k = max(8, max(dark.shape) // 200)                            # pătrățelele în care se judecă pagina, cam cât o literă
+    h, w = dark.shape[0] // k, dark.shape[1] // k
+    ink = dark[:h * k, :w * k].reshape(h, k, w, k).mean(axis=(1, 3)) > 0.05
+    near = ink.copy()
+    for i in range(1, 4):
+        near[:, i:] |= ink[:, :-i]
+        near[:, :-i] |= ink[:, i:]
+    seen, text, lines = np.zeros_like(near), [], []
+    for y, x in zip(*np.nonzero(near)):
+        if seen[y, x]:
+            continue
+        stack, cells = [(int(y), int(x))], []
+        seen[y, x] = True
+        while stack:
+            r, c = stack.pop()
+            if ink[r, c]:
+                cells.append((r, c))
+            for r2, c2 in ((r - 1, c), (r + 1, c), (r, c - 1), (r, c + 1)):
+                if 0 <= r2 < h and 0 <= c2 < w and near[r2, c2] and not seen[r2, c2]:
+                    seen[r2, c2] = True
+                    stack.append((r2, c2))
+        rs, cs = [r for r, _ in cells], [c for _, c in cells]
+        p = (min(cs) * k, min(rs) * k, (max(cs) + 1) * k, (max(rs) + 1) * k)
+        wide, high = (p[2] - p[0]) // k, (p[3] - p[1]) // k
+        spot = dark[p[1]:p[3], p[0]:p[2]]
+        thin = min(wide, high) <= 3 and spot.mean(axis=1 if wide > high else 0).max() > 0.85      # o linie e plină pe toată lungimea, un rând de text niciodată
+        if max(wide, high) >= 20 and (thin or len(cells) < 0.15 * wide * high):
+            lines += [(r * k, c * k, k) for r, c in cells]
+        else:
+            text.append(p)
+    return text, lines
+
+
+def _card(pic):
+    """Doar partea scrisă a paginii: buletinul ocupă un colț al foii A4, iar literele lui sunt mici. Un rând de text nu se taie niciodată."""
+    import numpy as np
+    a = np.array(pic.convert("L")) < 225
+    e = max(pic.size) // 100                                      # umbra de la marginea foii nu e a buletinului
+    a[:e], a[-e:], a[:, :e], a[:, -e:] = False, False, False, False
+    parts, lines = _blobs(a)
+    for r, c, k in lines:
+        a[r:r + k, c:c + k] = False
     rows, cols = np.flatnonzero(a.mean(axis=1) > 0.04), np.flatnonzero(a.mean(axis=0) > 0.03)
     if len(rows) < 40 or len(cols) < 40:
         return pic
+    box, more = (int(cols[0]), int(rows[0]), int(cols[-1]) + 1, int(rows[-1]) + 1), True
+    while more:                                                   # un singur rând lung, ca domiciliul, nu se vede în media coloanei
+        more = False
+        for p in parts:
+            wide = (min(box[0], p[0]), min(box[1], p[1]), max(box[2], p[2]), max(box[3], p[3]))
+            if wide != box and p[0] < box[2] and p[2] > box[0] and p[1] < box[3] and p[3] > box[1]:
+                box, more = wide, True
     m = max(pic.size) // 60
-    return pic.crop((max(0, int(cols[0]) - m), max(0, int(rows[0]) - m), min(pic.width, int(cols[-1]) + m), min(pic.height, int(rows[-1]) + m)))
+    return pic.crop((max(0, box[0] - m), max(0, box[1] - m), min(pic.width, box[2] + m), min(pic.height, box[3] + m)))
 
 
 def read(path: Path, name: str) -> dict:
