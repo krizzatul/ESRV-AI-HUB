@@ -26,7 +26,7 @@ async function actSend(url, file) {
 }
 function actAdd(d) {
   if (d.tip === "gol") return;
-  const one = ["plan", "cp", "ts", "atasamente", "dosar", "padpdf", "cereri"].includes(d.tip);              // cel nou îl înlocuiește pe cel vechi de același fel
+  const one = ["plan", "cp", "atasamente", "dosar", "padpdf", "cereri"].includes(d.tip);              // cel nou îl înlocuiește pe cel vechi de același fel
   U.files = U.files.filter((x) => (one ? x.tip !== d.tip || (x.rol || "plan") !== (d.rol || "plan") : !(x.tip === d.tip && (x.nume === d.nume && (x.job ?? "") === (d.job ?? "") || (d.tip === "extras" && x.cerere === d.cerere)))));
   U.files.push(d);
 }
@@ -132,7 +132,7 @@ async function actScan(a, lot) {
     let r;
     try { r = await post(`/api/actualizare/${a.tip === "ci" ? "buletin" : "act"}`, { pagina: a.pagini[i], poz: i, texte: a.texte, persoana: a.persoana, baza: base(i) }); } catch (e) {
       if (lot !== U.lot) return;
-      if (!e.status || ACT_DOWN.includes(e.status)) { if (fisc()) a.impozit = []; U.scanErr = e.message; U.scanStop = true; return false; }
+      if (!e.status || ACT_DOWN.includes(e.status)) { if (fisc()) a.impozit = a.cladiri = []; U.scanErr = e.message; U.scanStop = true; return false; }
       a.motiv = e.message; a.rele.add(i); continue;                        // doar pagina asta are ceva
     }
     if (lot !== U.lot) return;
@@ -144,7 +144,7 @@ async function actScan(a, lot) {
   const some = a.texte.some((t) => t?.trim()), cut = fisc() && a.omise > 0, odd = fisc() && a.indoiala, whole = !a.rele.size && !cut && !odd;
   if (cut) a.motiv ||= `Actul are ${a.pagini.length + a.omise} pagini și am citit doar ${a.pagini.length}. Verifică tu valorile.`;
   if (odd) a.motiv ||= odd;
-  if (fisc() && !whole) a.impozit = [];                                    // poate lipsi tocmai valoarea altei clădiri
+  if (fisc() && !whole) a.impozit = a.cladiri = [];                                    // poate lipsi tocmai valoarea altei clădiri
   a.stare = !some ? "necitit" : whole ? "citit" : "partial";               // „parțial” și când felul și emitentul s-au găsit: restul paginii nu s-a văzut
   if (!some && !a.motiv) a.motiv = "Modelul nu a găsit text în pagini.";
   a.scris = a.tip === "act" && !(full() && whole) ? a.texte.filter(Boolean).join("\n\n").trim() : "";       // doar în pagină, ca omul să vadă ce a ieșit
@@ -205,14 +205,17 @@ async function actFill() {                                                 // co
   if (!box) return;
   const was = box.value, lot = U.lot, mine = U.touched.has("a:acte"), sent = U.files.filter((f) => f.tip === "act" && f.stare !== "scanat" && !(mine && f.pus));      // un act deja trecut nu se mai trece peste ce a schimbat omul
   try {
-    const r = await post("/api/actualizare/acte", { randuri: was.split("\n"), acte: actSlim().filter((f) => f.tip === "act" && sent.some((x) => x.nume === f.nume)), unif: !mine });
+    const rows = () => [...document.querySelectorAll("#actB tr[data-b]")].filter((x) => x.querySelector("[data-k=acte]").checked);
+    const blds = rows().map((x) => ({ nr: x.querySelector("[data-k=nr]").value, mp: x.querySelector("[data-k=desf]").value.replace(",", "."), mentiuni: x.querySelector("[data-k=mentiuni]").value }));
+    const r = await post("/api/actualizare/acte", { constructii: blds, randuri: was.split("\n"), acte: actSlim().filter((f) => f.tip === "act" && sent.some((x) => x.nume === f.nume)), unif: !mine });
     if (lot !== U.lot) return;
     if (!box.isConnected || box.value !== was || document.activeElement === box || $("#actKinds").contains(document.activeElement)) { U.fillLater = true; return; }
     U.fillLater = false;
     for (const f of sent) if (f.stare === "citit" || f.fel && f.emitent) f.pus = true;           // cele necitite se mai pot completa după reluare
     box.value = r.randuri.join("\n"); actKinds();
-    const tax = document.querySelectorAll("#actB [data-k=impozit]"), legal = [...document.querySelectorAll("#actB tr[data-b]")].filter((x) => x.querySelector("[data-k=acte]").checked);
+    const tax = document.querySelectorAll("#actB [data-k=impozit]"), legal = rows();
     if (r.impozit && tax.length && legal.length === 1 && !U.touched.has("b:")) { const i = legal[0].querySelector("[data-k=impozit]"); if (!i.value) i.value = r.impozit; }
+    if (r.impozite && !U.touched.has("b:")) for (const x of legal) { const i = x.querySelector("[data-k=impozit]"), v = r.impozite[x.querySelector("[data-k=nr]").value]; if (v && !i.value) i.value = v; }
     actCheck();
   } catch { /* rândurile se pot completa de mână */ }
 }
@@ -288,7 +291,7 @@ function actForm() {
     <datalist id="actLocs"></datalist><h4>Proprietarii</h4><div id="ciScan" aria-live="polite">${actCiHtml()}</div><div id="actPers">${(p.persoane || []).map(actPers).join("")}</div>
     <p><button id="actAddP">Adaugă o persoană</button></p></div>
     <h3>Măsurătorile</h3>
-    <div class="agrid">${has("gps") ? actIn("job_gps", "Lucrarea din GPS (mai multe: despărțite prin „;”)") + actIn("data_gps", "Data măsurătorilor GPS, în aceeași ordine") : ""}${has("ts") ? actIn("job_ts", "Lucrarea din stația totală") + actIn("data_ts", "Data măsurătorilor cu stația totală") : ""}</div>
+    <div class="agrid">${has("gps") ? actIn("job_gps", "Lucrarea din GPS (mai multe: despărțite prin „;”)") + actIn("data_gps", "Data măsurătorilor GPS, în aceeași ordine") : ""}${has("ts") ? actIn("job_ts", "Lucrarea din stația totală (mai multe: despărțite prin „;”)") + actIn("data_ts", "Data măsurătorilor cu stația totală, în aceeași ordine") : ""}</div>
     ${p.are_gps ? actIn("aparat_gps", "GPS-ul: model, serie, precizie") + actIn("corectii", "Corecțiile RTK", "utilizând serviciul de poziționare în timp real ROMPOS…") : ""}
     ${p.are_ts ? actIn("aparat_ts", "Stația totală: model, serie, precizie") : ""}
     ${has("ts") ? actArea("statii", "Descrierea stațiilor, în ordinea din carnet", 4) : ""}

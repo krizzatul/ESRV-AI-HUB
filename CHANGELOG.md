@@ -1,5 +1,16 @@
 # Noutăți eSurvey AI Hub
 
+## 0.19.0 — mai multe carnete de stație totală
+- **Toate carnetele stației totale** intră în memoriu, în inventar și în „Carnet TS”, în ordinea în care s-a măsurat. Înainte se folosea doar primul.
+- **Numerele punctelor sunt cele din PAD**, când punctele sunt desenate acolo. O stație cu un nume deja folosit devine S1-2. Carnetele rămân ca în teren.
+- **Carnetul GPS fără nicio legătură cu PAD-ul** nu mai intră în dosar, iar Hub-ul îți spune. Tot el te atenționează când stațiile nu au carnet GPS.
+- **Data GPS** nu mai e înlocuită cu cea a stației totale când numele lucrării o confirmă.
+- **Suprafața:** „modificarea suprafeței imobilului” apare doar dacă se schimbă suprafața măsurată din cartea funciară.
+- **Împrejmuirea** se ia din mențiunile PAD-ului: „împrejmuit pe toate laturile” sau „împrejmuit parțial”.
+- **Actele:** emitentul se recunoaște și din antetul „COMUNA …”, auditorul din certificatul energetic, iar valorile de impozitare ajung singure la clădirea lor, după anul construirii sau suprafață.
+- **Atenționări noi:** certificate fiscale ieșite din termen și date scrise imposibil în acte.
+- **Buletinele noi** se citesc și din rândurile optice de pe spate, cu cifrele de control verificate.
+
 ## 0.18.5 — citirea fișierelor, la rând
 - **Fișierele și paginile scanate** de la documentații și extrase se citesc câteva deodată, iar restul așteaptă la rând, ca Hub-ul să răspundă repede și când lucrează mai mulți. Numărul se schimbă din `config.json`: `read_parallel` (4) și `scan_parallel` (2).
 - Numele fișierelor încărcate nu mai apar în adresa cererii.

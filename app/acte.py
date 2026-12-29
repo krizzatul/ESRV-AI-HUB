@@ -203,13 +203,18 @@ def issuer(fel: str, t: str) -> str:
         if m := re.search(rf"(?m)^\W*(?i:consiliul\s+jude[țt]ean)\s+({_W}(?:[ -]{_W})?)", "\n".join(t.splitlines()[:15])):
             return "Consiliul Județean " + _title(m[1])
         x = _council(t) or _town(t, True) if fel == "H.C.L." else _town(t, fel == "Adeverință")      # o adeverință poate fi dată de oricine: contează antetul
+        if not x and fel not in ("H.C.L.", "Adeverință"):         # antetul „ROMÂNIA / JUDEȚUL … / COMUNA …”, fără cuvântul „Primăria”
+            x = _one([_title(m[1].strip()) for y in t.splitlines()[:8] if (m := re.fullmatch(r"(?i)\W*(?:comuna|ora[șs]ul|municipiul)[ \t]+([^\W\d_][^\n,;:()]{1,40}?)\W*", y)) and _flat(m[1].strip()).replace("-", " ") in _units()])
         return f"Primăria Loc. {x}" if x else ""
     if fel in NOTAR:
         return _notary(t)
     if fel in INSTANTA:
         return _one([_title(m[0]) for m in re.finditer(rf"\b(?i:judec[ăa]toria|tribunalul|curtea\s+de\s+apel)[ \t]+{_W}", "\n".join(t.splitlines()[:20]))])
     if fel in ("Act de constatare", "Certificat de performanță energetică"):
-        return _engineer(t)
+        if who := _engineer(t):
+            return who
+        m = re.search(r"_\d\d\.\d\d\.\d{4}_([A-Z]+(?:_[A-Z]+\.?){1,3})_[A-Z]{2}_\d+_\d+_CPE\b", re.sub(r"_+", "_", t)) if fel != "Act de constatare" else None      # codul din josul certificatului: nr_data_NUME_seria_nr_CPE
+        return "Auditor energetic " + _title(m[1].replace("_", " ")) if m else ""
     if fel == POLITA:                                             # brokerul, niciodată PAID; doi intermediari diferiți: alege omul
         found = [*re.finditer(_BY, t), *re.finditer(rf"(?i)\bdistribuit[ăa]?\s+de\s+{_FIRM}\s*\.?\s*prin\b", t)]
         return _one([_title(m[1].strip(" .,–-")) + (" S.A." if "A" in m[2].upper() else " S.R.L.") for m in found if not re.search(r"pool\W*ul|dezastre|\bpaid\b", _flat(m[1]))])
@@ -318,6 +323,13 @@ def recognise(pages: list) -> dict:
         return {"fel": "", "emitent": "", "impozit": []}
     fel, t = "" if first is None else kind(pages[0]), "\n".join(pages)
     out = {"fel": fel, "emitent": issuer(fel, t) if fel else "", "impozit": tax_values(fel, t)}
+    if fel == FISCAL:
+        low = _mend(_flat(t))
+        out["cladiri"] = fiscal.buildings(low)
+        if m := re.search(r"valabilitate\w*\W{0,3}(?:este\s+)?(?:de\s+)?(\d{1,3})\s+(?:de\s+)?zile", low):
+            out["valabil"] = int(m[1])
+    if odd := list(dict.fromkeys(re.findall(r"(?<![\d.])\d{1,2}\.\d{1,2}\.\d{1,2}\.(?:19|20)\d\d(?!\d)", t))):      # „05.12.04.2024”
+        out["date_rele"] = odd[:5]
     if cad := cadastral(t):                                       # doar când actul le are
         out |= {"cad": cad, "intravilan": bool(_INSIDE.search(re.sub(r"\s+", " ", _flat(t))))}
     return out

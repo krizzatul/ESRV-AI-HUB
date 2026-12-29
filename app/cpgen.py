@@ -339,6 +339,16 @@ def _ocpi(d: dict):
     return ezdxf.read(io.StringIO(raw.decode("utf-8", "replace") if b"AC1018" not in raw[:400] else raw.decode("cp1252", "replace")))
 
 
+def measured(doc) -> list:
+    """Punctele măsurate desenate în PAD, cu numerele lor, în ordinea din desen."""
+    out = []
+    for e in doc.modelspace().query("INSERT"):
+        tags = {a.dxf.tag: a.dxf.text.strip() for a in e.attribs}
+        if e.dxf.layer in ("Masuratori", STRAT_PUNCTE) and tags.get("NOPNT"):
+            out.append({"n": tags["NOPNT"][:20], "x": round(e.dxf.insert.y, 4), "y": round(e.dxf.insert.x, 4)})
+    return out
+
+
 def undrawn(d: dict) -> list:
     """Punctele măsurate care nu sunt desenate în PAD; același punct, determinat și cu GPS și cu stația totală, diferă cu cel mult 50 mm."""
     near, names = set(), {}

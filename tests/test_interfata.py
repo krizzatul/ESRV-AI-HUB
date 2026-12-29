@@ -523,7 +523,7 @@ def test_mai_multe_carnete_gps_raman(site):                        # 0.17.0
     got = site.page.evaluate("""() => { actNew();
       for (const [tip, nume, job] of [["gps", "a.rw5", "A"], ["gps", "b.rw5", "B"], ["gps", "a.rw5", "A"], ["cp", "1.cpxml"], ["cp", "2.cpxml"], ["ts", "x_600.txt", "X"], ["ts", "y_600.txt", "Y"]]) actAdd({ tip, nume, job });
       return U.files.map((f) => f.nume).sort(); }""")
-    assert got == ["2.cpxml", "a.rw5", "b.rw5", "y_600.txt"] and site.errors == []
+    assert got == ["2.cpxml", "a.rw5", "b.rw5", "x_600.txt", "y_600.txt"] and site.errors == []      # 0.19.0: și carnetele stației totale rămân toate
 
 
 def test_pagina_stampilei(site):                                   # 0.18.0
@@ -574,3 +574,21 @@ def test_intrebarea_despre_punctele_din_carnete(site):             # 0.18.4
     site.open([])                                                  # altă lucrare: întrebarea se pune din nou
     site.page.wait_for_timeout(150)
     assert sent[-1] == ("verifica", "")
+
+
+def test_valorile_de_impozitare_pe_cladiri(site):                  # 0.19.0
+    real, sent = site.answer, []
+
+    def answer(path, body):
+        r = real(path, body)
+        if path.endswith("/acte"):
+            sent.append(body["constructii"])
+            return {**r, "impozite": {"1": "61.204,37", "2": "90.000,00"}}
+        return r
+    site.answer = answer
+    b = {"contur": 0, "destinatie": "", "cod": "CL", "regim": "P", "desf": 49.8, "mp_acte": "", "acte": True, "impozit": ""}
+    site.proposals.append({**proposal([]), "constructii": [{**b, "nr": 1, "mentiuni": "edificată în anul 2021"}, {**b, "nr": 2, "desf": 80.4, "mentiuni": "", "impozit": "5"}]})
+    site.page.evaluate("() => { actNew(); U.files = [{ tip: 'plan', nume: 'p' }]; return actPropose(); }")
+    site.page.evaluate("() => actFill()")
+    assert sent[-1] == [{"nr": "1", "mp": "49.8", "mentiuni": "edificată în anul 2021"}, {"nr": "2", "mp": "80.4", "mentiuni": ""}]
+    assert site.page.eval_on_selector_all("#actB [data-k=impozit]", "l => l.map((x) => x.value)") == ["61.204,37", "5"] and site.errors == []      # ce e completat nu se schimbă

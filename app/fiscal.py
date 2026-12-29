@@ -14,6 +14,8 @@ _LABEL = re.compile(rf"""(?P<before>[^\n|:;]{{0,40}})\b(?P<word>valoare|valoarea
 _VALUE = re.compile(rf"(?:\s*[:=]\s*|[ \t]*\|?[ \t]*)(?P<n>{AMOUNT})(?!(?!{_LEI})[a-z])(?![ \t]*\|[ \t]*\d)(?!\s*(?:mp|m2)\b)(?!\s*(?:{_LEI})?\s*[;,+/][ \t]*\d)(?![ \t]*{_LEI}[ \t]+\d)")
 _OTHER = re.compile(r"teren|mijlo|auto|vehicul|utilaj|remorc|nav")
 
+# modelul ITL 011: fiecare clădire e un rând „Impozit cladiri DETALII: … An cladire: 2020, … TOTAL valoarea impozabila: 1.000,00 lei”
+_ENTRY = re.compile(r"\bimpozit\s+(?:pe\s+)?cladiri\s+detalii\b|\b(?:cladiri|terenuri|teren|mijloace\w*|alte\s+taxe|impozit)\b[^\n:]{0,40}(?:din\s+care|detalii)|\balte\s+taxe\b")
 _NUMBER = re.compile(rf"(?<![\w.,/-])({AMOUNT})(?![\w/-]|\s*(?:mp|m2)\b)")
 _NOT_MONEY = re.compile(r"\b(?:nr|numar|numarul|art|alin|legea|lege|an|anul|cod|cui|cif|tel|telefon|fax|lot|parcela|din|data)\W*$")       # ce urmează nu e o sumă
 _BUILDING = re.compile(r"\b(?:c\s?\d{1,2}\b|(?:cladir\w*|constructi\w*|corp\w*)\s*(?:nr\.?\s*)?c?\s?\d{1,2}\b)")
@@ -34,15 +36,17 @@ def _cents(s: str) -> int:
 
 def parse(low: str) -> tuple:
     """(valorile clădirilor, totalurile, dacă a rămas o rubrică fără sumă sigură, textul rămas)."""
-    ones, totals, odd, rest, at = [], [], False, [], 0
+    ones, totals, odd, rest, at, heads = [], [], False, [], 0, [*_ENTRY.finditer(low)]
     for m in _LABEL.finditer(low):
         what = m["what"] or ""
         if _OTHER.match(what):
             continue
         end, ours = m.end(), what.startswith("cladir")
+        head = next((h[0] for h in reversed(heads) if h.end() <= m.start("word")), "")
+        one = not what and "total" in m[0] and bool(re.match(r"impozit\s+(?:pe\s+)?cladiri", head))
         v = _VALUE.match(low, end)
-        if v and ours:
-            total = "total" in m[0]                               # „total valoare…”, „valoare totală…”, „subtotal…”
+        if v and (ours or one):
+            total = "total" in m[0] and not one                               # „total valoare…”, „valoare totală…”, „subtotal…”
             (totals if total else ones).append(re.sub(_GAP, " ", v["n"]))
             rest.append(low[at:m.start("word")])
             at = v.end()
@@ -111,6 +115,32 @@ def add_picture(base: str, low_base: str, low: str) -> tuple:
     if loose or odd:
         return text, "Într-o imagine din pagină apar valori pe care nu le-am putut lega sigur de o clădire" + (f" ({', '.join(loose[:5])})" if loose else "") + "." + CHECK
     return text, ""
+
+
+def buildings(low: str) -> list:
+    """Clădirile din rândurile „Impozit cladiri DETALII”: [{an, mp, val}], doar cele cu o singură valoare."""
+    heads, out = [*_ENTRY.finditer(low)], []
+    for h, nxt in zip(heads, [*heads[1:], None]):
+        if not re.match(r"impozit\s+(?:pe\s+)?cladiri", h[0]):
+            continue
+        part = low[h.start():nxt.start() if nxt else None]
+        vals = parse(part)[0]
+        an, mp = re.search(r"\ban\s+cladire\W{0,3}((?:19|20)\d\d)\b", part), re.search(r"desfasurata\s*(?:\(\s*total\s*\))?\W{0,3}(\d+(?:[.,]\d{1,2})?)\b", part)
+        if len(vals) == 1:
+            out.append({"an": an[1] if an else "", "mp": float(mp[1].replace(",", ".")) if mp else None, "val": vals[0]})
+    return out
+
+
+def assign(blds: list, acts: list) -> dict:
+    """{numărul construcției: valoarea}, când anul construirii sau suprafața leagă o clădire din certificat de una singură din plan, și invers."""
+    said = {(c["an"], c["mp"], money(c["val"])): c for a in acts for c in a.get("cladiri") or []}
+
+    def fits(b, c):
+        years = set(re.findall(r"\b(?:19|20)\d\d\b", str(b.get("mentiuni") or "")))
+        same = c["mp"] is not None and abs(c["mp"] - float(b.get("mp") or 0)) <= 0.5
+        return c["an"] in years if c["an"] and years else same
+    links = [(b["nr"], k) for b in blds for k, c in said.items() if fits(b, c)]
+    return {n: said[k]["val"] for n, k in links if sum(x == n for x, _ in links) == 1 and sum(y == k for _, y in links) == 1}
 
 
 def single(acts: list) -> str:
