@@ -1,5 +1,10 @@
 # Noutăți eSurvey AI Hub
 
+## 0.18.5 — citirea fișierelor, la rând
+- **Fișierele și paginile scanate** de la documentații și extrase se citesc câteva deodată, iar restul așteaptă la rând, ca Hub-ul să răspundă repede și când lucrează mai mulți. Numărul se schimbă din `config.json`: `read_parallel` (4) și `scan_parallel` (2).
+- Numele fișierelor încărcate nu mai apar în adresa cererii.
+- Îmbunătățiri mici de siguranță la primirea cererilor.
+
 ## 0.18.4 — punctele măsurate în DXF-ul pentru OCPI
 - **Stratul „Statii si elemente noi”** ia punctele din PAD, de pe stratul „Masuratori”. Dacă punctele măsurate nu sunt desenate acolo, toate sau doar o parte, Hub-ul te întreabă la verificare dacă le ia din carnetele de teren. Înainte, stratul ieșea gol fără niciun mesaj.
 - **Punctele luate din carnete** au numărul, cota și codul din inventarul de coordonate și sunt desenate la fel ca în PAD. Cele deja desenate nu se dublează.

@@ -245,7 +245,9 @@ async function runUploads() {
 function sendFile(u) {      // XMLHttpRequest, pentru că fetch nu arată cât s-a trimis
   return new Promise((res, rej) => {
     const x = new XMLHttpRequest();
-    x.open("POST", "/api/docs/upload?" + new URLSearchParams({ cid: u.cid, name: u.f.name, folder: u.folder }));
+    x.open("POST", "/api/docs/upload?" + new URLSearchParams({ cid: u.cid }));
+    x.setRequestHeader("x-fisier", encodeURIComponent(u.f.name));               // numele nu stau în adresă, unde ajung în istorice și jurnale
+    x.setRequestHeader("x-dosar", encodeURIComponent(u.folder || ""));
     x.setRequestHeader("x-hub-request", "1");
     x.setRequestHeader("Content-Type", "application/octet-stream");
     x.upload.addEventListener("progress", (e) => { u.pct = e.total ? Math.round(e.loaded / e.total * 100) : 0; paintUp(); });

@@ -9,7 +9,7 @@ from starlette.concurrency import run_in_threadpool
 
 from . import archive, attach, auth, docindex, docs, docsearch
 from .auth import audit, require_user
-from .web import _body, _err
+from .web import _body, _err, sent_name
 
 router = APIRouter()
 UPLOAD_PATH = "/api/docs/upload"
@@ -85,8 +85,9 @@ async def api_folder(cid: str, request: Request, s=Depends(require_user)):
 
 
 @router.post(UPLOAD_PATH)
-async def api_upload(request: Request, cid: str, name: str, folder: str = "", s=Depends(require_user)):
+async def api_upload(request: Request, cid: str, name: str = "", folder: str = "", s=Depends(require_user)):
     """Corpul cererii e chiar fișierul. Se scrie pe disc pe măsură ce sosește, cu limita verificată pe parcurs."""
+    folder, name = sent_name(request, folder, "x-dosar"), sent_name(request, name)
     folder, name, ext = await run_in_threadpool(_do, docs.check_upload, s["user"], cid, folder, name)
     tmp_dir = docs.FILES_DIR / "_primire"
     tmp_dir.mkdir(parents=True, exist_ok=True)
@@ -152,7 +153,7 @@ ARCHIVE_PATH = ATTACH_PATH + "/arhiva"
 async def _receive(request: Request, name: str, s: dict, check, add):
     """Corpul cererii e fișierul: se scrie pe disc pe măsură ce sosește, cu limita verificată pe parcurs."""
     cl = request.headers.get("content-length", "")
-    name, ext, limit = await run_in_threadpool(_do, check, name, int(cl) if cl.isdigit() else 0)
+    name, ext, limit = await run_in_threadpool(_do, check, sent_name(request, name), int(cl) if cl.isdigit() else 0)
     tmp_dir = docs.FILES_DIR / "_primire"
     tmp_dir.mkdir(parents=True, exist_ok=True)
     _old_parts(tmp_dir)
@@ -170,14 +171,14 @@ async def _receive(request: Request, name: str, s: dict, check, add):
 
 
 @router.post(ATTACH_PATH)
-async def api_attach(request: Request, name: str, s=Depends(require_user)):
+async def api_attach(request: Request, name: str = "", s=Depends(require_user)):
     r = await _receive(request, name, s, attach.check, attach.add)
     audit(s["user"], "fișier atașat în chat", r["name"], s["ip_now"])
     return r
 
 
 @router.post(ARCHIVE_PATH)
-async def api_archive(request: Request, name: str, s=Depends(require_user)):
+async def api_archive(request: Request, name: str = "", s=Depends(require_user)):
     """Desface arhiva și întoarce cuprinsul; nimic nu e atașat până nu se alege."""
     return await _receive(request, name, s, archive.check, archive.open_)
 

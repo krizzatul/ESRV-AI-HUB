@@ -18,7 +18,7 @@ const ACT_KIND = { extras: "extras CF", dupa: "extras de după avizare", incheie
 const actKept = () => { try { return JSON.parse(localStorage.getItem("hub.actualizare") || "{}"); } catch { return {}; } };
 
 async function actSend(url, file) {
-  const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/octet-stream", "x-hub-request": "1" }, body: file });
+  const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/octet-stream", "x-hub-request": "1", "x-fisier": encodeURIComponent(file.name) }, body: file });
   if (r.status === 401) { location.href = "/login"; throw new Error("Sesiunea a expirat."); }
   const d = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(d.detail || `Eroare ${r.status}`);
@@ -53,7 +53,7 @@ async function actFolder(l) {                                              // [{
   for (const c of r.alese) {
     const f = at.get(c.path);
     try {
-      const d = f && await actSend(`/api/actualizare/fisier?name=${encodeURIComponent(f.name)}&rol=${c.rol}`, f);
+      const d = f && await actSend(`/api/actualizare/fisier?rol=${c.rol}`, f);
       if (lot !== U.lot) return;
       if (d) actAdd(d);
     } catch (e) { if (lot !== U.lot) return; toast(`${f.name}: ${e.message}`, true); }
@@ -68,11 +68,11 @@ async function actRead(list) {
   for (const [i, f] of files.entries()) {
     try {
       if (/\.(zip|rar)$/i.test(f.name)) {
-        const pick = ++U.pick, d = await actSend("/api/actualizare/arhiva?name=" + encodeURIComponent(f.name), f);
+        const pick = ++U.pick, d = await actSend("/api/actualizare/arhiva", f);
         if (lot !== U.lot || pick !== U.pick) return actBusy(lot, i - files.length);
         lot = actNew(); U.files = d.fisiere; actBusy(lot, files.length - i);
       } else {
-        const d = await actSend("/api/actualizare/fisier?name=" + encodeURIComponent(f.name), f);
+        const d = await actSend("/api/actualizare/fisier", f);
         if (lot !== U.lot) return;
         actAdd(d);
       }

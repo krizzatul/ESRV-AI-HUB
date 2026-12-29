@@ -58,6 +58,9 @@ DEFAULT_CONFIG = {
     "ocr_model": "qwen3-vl:8b-instruct",
     # contextul folosit când conversația are fișiere atașate (imaginile și planurile cer mai mult loc)
     "attach_context": 16384,
+    # câte fișiere, respectiv pagini scanate, se citesc deodată la documentații și extrase; restul așteaptă la rând
+    "read_parallel": 4,
+    "scan_parallel": 2,
     # unde stau documentele și baza lor; „” = data\. Se schimbă din Server Manager → eSurvey AI Hub → Stocare, care le și mută.
     "docs_dir": "",
     "system_prompt": DEFAULT_SYSTEM_PROMPT,

@@ -12,7 +12,7 @@ def _c(ip):
 
 
 def test_doar_retea_locala(users):
-    for ip in ("82.76.238.113", "8.8.8.8", "2001:db8::5"):
+    for ip in ("8.8.4.4", "8.8.8.8", "2001:db8::5"):
         assert _c(ip).get("/login").status_code == 403
         assert _c(ip).get("/api/health").status_code == 403
     assert _c("192.168.50.31").get("/login").status_code == 200

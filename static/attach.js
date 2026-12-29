@@ -45,7 +45,8 @@ function attachFiles(files) {
     const x = { key: Math.random().toString(36).slice(2), name: f.name || "imagine.png", size: f.size, st: "up", pct: 0 };
     A.items.push(x);
     const h = (x.xhr = new XMLHttpRequest());       // arată cât s-a trimis; fetch nu poate
-    h.open("POST", `/api/attach${zip ? "/arhiva" : ""}?` + new URLSearchParams({ name: x.name }));
+    h.open("POST", `/api/attach${zip ? "/arhiva" : ""}`);
+    h.setRequestHeader("x-fisier", encodeURIComponent(x.name));
     h.setRequestHeader("x-hub-request", "1");
     h.setRequestHeader("Content-Type", "application/octet-stream");
     h.upload.addEventListener("progress", (e) => { x.pct = e.total ? Math.floor((e.loaded / e.total) * 100) : 0; paintAtts(); });

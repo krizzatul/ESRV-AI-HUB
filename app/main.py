@@ -24,12 +24,9 @@ from . import acte, actualizare, archive, attach, auth, backup, backuproutes, bu
 from .auth import (SESSION_COOKIE, audit, client_ip, external, get_session, require_admin, require_user)
 from .config import (BASE_DIR, CONFIG, CONFIG_FILE, DATA_DIR, DEFAULT_SYSTEM_PROMPT, STATIC_DIR, VERSION, load_config, read_json, resolve_path,
                      save_config)
-from .web import _body, _err
+from .web import _MB, BODY_LIMIT, LOGIN_LIMIT, READ, SCAN, _body, _err, read_body, sent_name
 
 app = FastAPI(title="eSurvey AI Hub", docs_url=None, redoc_url=None, openapi_url=None)
-
-_MB = 1024 * 1024
-BODY_LIMIT = 16 * _MB
 
 
 def lan_ok(ip: str) -> bool:
@@ -173,7 +170,7 @@ def ca_cert():
 
 @app.post("/api/login")
 async def api_login(request: Request):
-    d = await _body(request)
+    d = await _body(request, LOGIN_LIMIT)
     ip = client_ip(request)
     username, ext = auth.canonical(str(d.get("username", ""))), external(request)
     # conturile se blochează separat din internet: cine le ghicește parola de afară nu le poate închide în birou
@@ -635,10 +632,11 @@ def _read_extras(data: bytes) -> dict:
 
 @app.post("/api/cf")
 async def api_cf(request: Request, s=Depends(require_user)):
-    data = await request.body()
+    data = await read_body(request)
     if not data[:1024].lstrip().startswith(b"%PDF-"):
         _err(ValueError("Alege un extras de carte funciară în format PDF."))
-    r = await run_in_threadpool(_read_extras, data)
+    async with READ.turn(s["user"]):
+        r = await run_in_threadpool(_read_extras, data)
     if r.get("error"):
         _err(ValueError(r["error"]))
     audit(s["user"], "extras CF citit", f"CF {r['cf']} {r['uat']}", s["ip_now"])
@@ -688,16 +686,17 @@ async def _receive_act(request: Request, tmp: Path, limit: int):
 
 
 @app.post(ACT_PATH + "/fisier")
-async def api_act_file(request: Request, name: str, rol: str = "", s=Depends(require_user)):
+async def api_act_file(request: Request, name: str = "", rol: str = "", s=Depends(require_user)):
     """Un fișier al lucrării: se citește și se șterge. Datele rămân în pagina utilizatorului, nu pe server."""
-    name = re.sub(r"[\x00-\x1f]", " ", name)[-200:]
+    name = re.sub(r"[\x00-\x1f]", " ", sent_name(request, name))[-200:]
     if Path(name).suffix.lower() not in actualizare.EXT or rol not in actualizare.ROLES:
         _err(ValueError("Alege extrasul CF (PDF), planul (DXF sau DWG), CP-ul (.cpxml) sau măsurătorile (.rw5, .crd, .txt, .csv, .dat)."))
     work = Path(tempfile.mkdtemp(dir=DATA_DIR, prefix="_act"))
     try:
         tmp = work / ("fisier" + Path(name).suffix.lower())
         await _receive_act(request, tmp, ACT_FILE)
-        r = await run_in_threadpool(_read_act, tmp, name, rol)
+        async with READ.turn(s["user"]):
+            r = await run_in_threadpool(_read_act, tmp, name, rol)
     finally:
         await run_in_threadpool(shutil.rmtree, work, True)
     if r.get("error"):
@@ -731,16 +730,17 @@ def _act_archive(tmp: Path, work: Path, name: str) -> list:
 
 
 @app.post(ACT_PATH + "/arhiva")
-async def api_act_archive(request: Request, name: str, s=Depends(require_user)):
+async def api_act_archive(request: Request, name: str = "", s=Depends(require_user)):
     cl = request.headers.get("content-length", "")
     try:
-        name, ext, limit = await run_in_threadpool(archive.check, name, int(cl) if cl.isdigit() else 0)
+        name, ext, limit = await run_in_threadpool(archive.check, sent_name(request, name), int(cl) if cl.isdigit() else 0)
     except docs.DocError as e:
         _err(e)
     work = await run_in_threadpool(archive.workdir)
     try:
         await _receive_act(request, work / ("arhiva" + ext), limit)
-        return {"fisiere": await run_in_threadpool(_act_archive, work / ("arhiva" + ext), work, name)}
+        async with READ.turn(s["user"]):
+            return {"fisiere": await run_in_threadpool(_act_archive, work / ("arhiva" + ext), work, name)}
     except (docs.DocError, actualizare.ActError) as e:
         _err(e)
     finally:
@@ -786,7 +786,8 @@ async def api_act_scan(request: Request, s=Depends(require_user)):
     if not isinstance(base, str) or len(base) > 20000:
         _err(ValueError("Date incomplete."))
     try:
-        return await run_in_threadpool(acte.ocr, d["pagina"], before, at, base)
+        async with SCAN.turn(s["user"]):
+            return await run_in_threadpool(acte.ocr, d["pagina"], before, at, base)
     except (ValueError, ollama.OllamaError) as e:
         _err(e, 503 if isinstance(e, ollama.OllamaError) else 400)
 
@@ -811,7 +812,8 @@ async def api_act_card(request: Request, s=Depends(require_user)):
     before = d.get("texte") or []
     at = _scan_place(d, before, buletin.PAGES)
     try:
-        r = await run_in_threadpool(buletin.ocr, d["pagina"], before, str(d.get("persoana") or "")[:200], at)
+        async with SCAN.turn(s["user"]):
+            r = await run_in_threadpool(buletin.ocr, d["pagina"], before, str(d.get("persoana") or "")[:200], at)
         return {**r, "gata": buletin.complete(r)}
     except (ValueError, ollama.OllamaError) as e:
         _err(e, 503 if isinstance(e, ollama.OllamaError) else 400)
