@@ -129,8 +129,13 @@ def _heading(name: str, rx: str, t: str):
     return None
 
 
+# ștampila de înregistrare, citită pe același rând cu titlul: „INTRARE Nr. 100 PROCES - VERBAL DE RECEPȚIE”
+_STAMP = re.compile(r"(?m)^[^\n]{0,80}?\b(?:intrare|iesire)\b(?:[^\w\n]|_|\d|\b(?:intrare|iesire|nr|zi|ziua|luna|an|anul)\b)*")
+
+
 def kind(first: str) -> str:
     t, best = re.sub(r"[ \t]*\|[ \t]*", "\n", _mend(_flat(first))), None        # într-un tabel, titlul poate începe o celulă, nu un rând
+    t = _STAMP.sub("\n", t[:1500]) + t[1500:]
     if re.search(FEL[0][1], t[:800]):
         return FEL[0][0]
     for name, rx in FEL:
@@ -359,6 +364,15 @@ def bodies(fel: str, t: str) -> list:
     return [x for x in out if all(y["nr"] != x["nr"] or y == x for y in out)][:50]        # același număr cu două suprafețe: nu se ghicește
 
 
+def homes(t: str) -> list:
+    """Adresele la bloc din act: [{numar, bloc, ap}]. Domiciliul solicitantului apare în autorizație și în certificatul fiscal, deci se poate compara cu buletinul."""
+    v, out = r"\.?\s*([0-9A-Z][0-9A-Z/-]{0,7})\b", []
+    for m in re.finditer(rf"(?i)\bnr{v}\W{{1,3}}bl(?:oc)?{v}(?:\W{{1,3}}sc(?:ara)?{v})?(?:\W{{1,3}}et(?:aj)?{v})?(?:\W{{1,3}}ap{v})?", t):
+        if (x := {"numar": m[1].upper(), "bloc": m[2].upper(), "ap": (m[5] or "").upper()}) not in out:
+            out.append(x)
+    return out[:20]
+
+
 def legal_areas(blds: list, acts: list) -> dict:
     """{numărul construcției: suprafața la sol din certificatul de edificare}. Fără număr în act, doar când e o singură construcție și un singur certificat."""
     said: dict = {}
@@ -388,6 +402,8 @@ def recognise(pages: list) -> dict:
         out["date_rele"] = odd[:5]
     if cites := citations(fel, t):
         out["citate"] = cites
+    if addr := homes(t):
+        out["adrese"] = addr
     if blds := bodies(fel, t):
         out["corpuri"] = blds
     if fel == EDIFICARE and re.search(r"\bexpertiz", _flat(t)):

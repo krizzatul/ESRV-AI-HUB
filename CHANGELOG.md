@@ -1,5 +1,10 @@
 # Noutăți eSurvey AI Hub
 
+## 0.19.3 — titlul de lângă ștampilă și blocul cu literă
+- **Actele cu ștampila de înregistrare lângă titlu** se recunosc și când modelul le citește pe același rând, ca la procesele-verbale de recepție.
+- **Blocul din buletin** se compară cu aceeași adresă din autorizație și din certificatul fiscal: „I7” citit „17” e semnalat.
+- **Memoriul tehnic:** distanța dintre cele două tabele cu puncte de stație e mai mică.
+
 ## 0.19.2 — actele comparate între ele
 - **Proprietarul scris în mai multe feluri** în extras, cu și fără cratimă, e o singură persoană, deci buletinul i se potrivește. În piese și în CP, numele se scrie fără cratimă.
 - **Data măsurătorilor** e cea din numele fișierului. Ceasul aparatului, care se resetează fără baterie, apare doar ca informare.
