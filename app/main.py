@@ -800,7 +800,7 @@ async def api_act_fill(request: Request, s=Depends(require_user)):
     if not isinstance(lines, list) or not isinstance(acts, list) or not isinstance(blds, list) or len(blds) > actualizare.MAX_ITEMS or len(lines) > 2 * actualizare.MAX_ITEMS or len(acts) > actualizare.MAX_ITEMS:
         _err(ValueError("Date incomplete."))
     try:
-        return {"randuri": acte.fill([str(x)[:600] for x in lines], acts, d.get("unif") is True), "impozit": fiscal.single(acts), "impozite": fiscal.assign(blds, acts)}
+        return {"randuri": acte.fill([str(x)[:600] for x in lines], acts, d.get("unif") is True), "impozit": fiscal.single(acts), "impozite": fiscal.assign(blds, acts), "suprafete": acte.legal_areas(blds, acts)}
     except (KeyError, TypeError, AttributeError, ValueError):
         _err(ValueError("Date incomplete."))
 

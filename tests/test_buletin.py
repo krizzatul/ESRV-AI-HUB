@@ -25,7 +25,7 @@ def card(home="Jud.CT Sat.Tuzla (Com.Tuzla)\nStr.Florilor nr.12B bl.T6 sc.A et.2
 
 def test_buletinul_clasic():
     r = b.recognise([card()], "Ana Maria Popeșcușcu")
-    assert {k: r[k] for k in b.FIELDS} == {"familie": "Popeșcușcu", "prenume": "Ana-Maria", "cnp": cnp("290010199999"), "serie": "XX", "nrci": "123456", "loc": "Tuzla (jud. Constanta)",
+    assert {k: r[k] for k in b.FIELDS} == {"familie": "Popeșcușcu", "prenume": "Ana Maria", "cnp": cnp("290010199999"), "serie": "XX", "nrci": "123456", "loc": "Tuzla (jud. Constanta)",
                                           "tip_strada": "STR", "strada": "Florilor", "numar": "12B", "bloc": "T6", "scara": "A", "etaj": "2", "ap": "10"}
     assert r["semne"] == [] and r["expira"] == "2034-01-01" and b.complete(r)
 
@@ -155,7 +155,7 @@ def test_cele_trei_feluri_de_buletine():
     front = f"ROMÂNIA CARTE DE IDENTITATE\nNume /Surname\nEXEMPLU\nPrenume / Given names\nANA-MARIA\nData nașterii / Date of birth\n01 01 1980\nCNP / PIN\n{cnp}\nNr. document / Document no.   Data expirării / Date of expiry\nCI1234567   01 12 2035\n"
     back = "Data emiterii / Date of issue\n02 12 2025\nAutoritatea emitentă / Issuing authority\nSPCEP S6 compart. nr.1\n"
     home = "Domiciliu / Address\nMun.București Sec.6\nȘos.Exemplului nr.12-14 bl.C7\nsc.3 et.2 ap.50\n00012345\n"
-    want = {"familie": "Exemplu", "prenume": "Ana-Maria", "cnp": cnp, "serie": "CI", "nrci": "1234567", "loc": "Bucuresti Sectorul 6", "tip_strada": "SOS", "strada": "Exemplului", "numar": "12-14", "bloc": "C7", "scara": "3", "etaj": "2", "ap": "50"}
+    want = {"familie": "Exemplu", "prenume": "Ana Maria", "cnp": cnp, "serie": "CI", "nrci": "1234567", "loc": "Bucuresti Sectorul 6", "tip_strada": "SOS", "strada": "Exemplului", "numar": "12-14", "bloc": "C7", "scara": "3", "etaj": "2", "ap": "50"}
     r = b.recognise([front + back + home + _mrz("CI1234567", "800101", "F", "351201", "EXEMPLU<<ANA<MARIA")], "Exemplu Ana Maria")
     assert {k: r[k] for k in want} == want and r["semne"] == [] and r["expira"] == "2035-12-01" and b.complete(r)
     r = b.recognise([front + back + home], "Exemplu Ana Maria")                      # fără rândurile optice se citește tot, dar se spune că nu e verificat

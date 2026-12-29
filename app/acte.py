@@ -6,6 +6,7 @@ import base64
 import io
 import re
 import unicodedata
+from datetime import date
 from functools import lru_cache
 from pathlib import Path
 
@@ -14,6 +15,7 @@ from . import fiscal, localitati
 NAME = re.compile(r"(\d+)-(\d\d)(\d\d)(\d{4})\.pdf", re.I)       # „număr-ZZLLAAAA.pdf”
 PAGES, TEXT_PAGES, PAGE_BYTES = 20, 60, 4 * 1024 ** 2          # pagini scanate, respectiv cu text, la un act
 FISCAL = "Certificat de atestare fiscală"
+EDIFICARE, EXPERTIZA = "Certificat de atestare a edificării construcției", "Raport de expertiză tehnică"
 _S = r"[\s\W_]+"
 # titlul actului, căutat la început de rând, fără diacritice; câștigă primul din pagină
 FEL = (
@@ -30,6 +32,7 @@ FEL = (
     ("Autorizație de construire", rf"autorizatie{_S}de{_S}construire"),
     ("Autorizație de desființare", rf"autorizatie{_S}de{_S}desfiintare"),
     ("Act de constatare", rf"act{_S}de{_S}constatare"),
+    ("Raport de expertiză tehnică", rf"(?:(?:raport(?:ul)?|referat(?:ul)?){_S}(?:de{_S})?)?expertiza{_S}tehnica"),
     ("Poliță de asigurare obligatorie", rf"(?:polita{_S}de{_S}asigurare{_S}obligatorie|asigurarea{_S}obligatorie{_S}a{_S}locuinte(?:i|lor))"),
     ("Contract de vânzare", rf"contract{_S}de{_S}vanzare"),
     ("Contract de donație", rf"contract{_S}de{_S}donatie"),
@@ -210,10 +213,10 @@ def issuer(fel: str, t: str) -> str:
         return _notary(t)
     if fel in INSTANTA:
         return _one([_title(m[0]) for m in re.finditer(rf"\b(?i:judec[ăa]toria|tribunalul|curtea\s+de\s+apel)[ \t]+{_W}", "\n".join(t.splitlines()[:20]))])
-    if fel in ("Act de constatare", "Certificat de performanță energetică"):
+    if fel in ("Act de constatare", "Certificat de performanță energetică", EXPERTIZA):
         if who := _engineer(t):
             return who
-        m = re.search(r"_\d\d\.\d\d\.\d{4}_([A-Z]+(?:_[A-Z]+\.?){1,3})_[A-Z]{2}_\d+_\d+_CPE\b", re.sub(r"_+", "_", t)) if fel != "Act de constatare" else None      # codul din josul certificatului: nr_data_NUME_seria_nr_CPE
+        m = re.search(r"_\d\d\.\d\d\.\d{4}_([A-Z]+(?:_[A-Z]+\.?){1,3})_[A-Z]{2}_\d+_\d+_CPE\b", re.sub(r"_+", "_", t)) if fel == "Certificat de performanță energetică" else None      # codul din josul certificatului: nr_data_NUME_seria_nr_CPE
         return "Auditor energetic " + _title(m[1].replace("_", " ")) if m else ""
     if fel == POLITA:                                             # brokerul, niciodată PAID; doi intermediari diferiți: alege omul
         found = [*re.finditer(_BY, t), *re.finditer(rf"(?i)\bdistribuit[ăa]?\s+de\s+{_FIRM}\s*\.?\s*prin\b", t)]
@@ -314,6 +317,59 @@ def cadastral(t: str) -> list:
     return list(out)[:200]
 
 
+_MONTHS = ("ianuarie", "februarie", "martie", "aprilie", "mai", "iunie", "iulie", "august", "septembrie", "octombrie", "noiembrie", "decembrie")
+_DATE = rf"(\d{{1,2}})(?:\s?[./-]\s?(\d{{1,2}})\s?[./-]\s?|\s+({'|'.join(_MONTHS)})\s+)((?:19|20)\d\d)(?!\d)"
+CITED = {"Autorizație de construire": r"autorizati\w*\W+de\W+construire", "Proces verbal de recepție la terminarea lucrărilor": r"proces\w*\W+verbal\w*\W+de\W+receptie(?:\W+la\W+terminare\w*(?:\W+lucrarilor)?)?",
+         EDIFICARE: r"certificat\w*\W+de\W+(?:atestare\W+a\W+)?edificar\w+(?:\W+constructi\w+)?"}
+
+
+def citations(fel: str, t: str) -> list:
+    """Actele pomenite în alt act, cu număr și dată: [{fel, nr, data}]. Între număr și dată nu poate fi alt act, alt număr sau un termen de valabilitate."""
+    flat, out = _flat(t), []
+    for name, rx in CITED.items():
+        if name == fel:                                           # propriul titlu sau, la o modificare, autorizația dinainte
+            continue
+        for m in re.finditer(rf"{rx}\W*(?:nr|numar\w*)\W*(\d{{1,6}})(?!\d)((?:(?!valabil|proces|certificat|contract|autorizat|\bnr\b)\D){{0,120}}?){_DATE}", flat):
+            try:
+                day = date(int(m[6]), int(m[4]) if m[4] else _MONTHS.index(m[5]) + 1, int(m[3]))
+            except ValueError:
+                continue
+            if (x := {"fel": name, "nr": m[1].lstrip("0") or "0", "data": f"{day:%d.%m.%Y}"}) not in out:
+                out.append(x)
+    return out[:20]
+
+
+def bodies(fel: str, t: str) -> list:
+    """Construcțiile descrise în certificatul de edificare sau în adeverință: [{nr, sol, desf}], în mp. „nr” lipsește dacă actul nu spune care e."""
+    flat, out = _flat(t), []
+    num = r"(\d{1,5}(?:[.,]\d{1,2})?)(?!\d|[.,]\d)"
+
+    def v(s):
+        return float(s.replace(",", "."))
+    if fel == EDIFICARE:
+        found, at, every = [*re.finditer(rf"construita\s+la\s+sol\W{{0,5}}(?:de\W+)?{num}\s*(?:mp|m2|m²)", flat)], 0, set(re.findall(r"\bc\s?(\d{1,2})\b", flat))
+        for m, nxt in zip(found, [*found[1:], None]):
+            head = re.findall(r"(?m)^\W*c\s?(\d{1,2})\b", flat[at:m.start()])
+            n = head[-1] if head else next(iter(every)) if len(every) == 1 else None
+            whole = re.search(rf"desfasurata\W{{0,5}}(?:de\W+)?{num}\s*(?:mp|m2|m²)", flat[m.end():nxt.start() if nxt else None])
+            out.append({"nr": int(n) if n else None, "sol": v(m[1]), "desf": v(whole[1]) if whole else None})
+            at = m.end()
+    elif fel == "Adeverință":
+        out = [{"nr": int(m[1]), "sol": v(m[2]), "desf": None} for m in re.finditer(rf"\bc\s?(\d{{1,2}})\W{{1,4}}(?:[a-z]+\W+){{1,4}}?in\W+suprafata\W+(?:construita\W+)?(?:la\W+sol\W+)?de\W+{num}\s*(?:mp|m2|m²)", flat)]
+    return [x for x in out if all(y["nr"] != x["nr"] or y == x for y in out)][:50]        # același număr cu două suprafețe: nu se ghicește
+
+
+def legal_areas(blds: list, acts: list) -> dict:
+    """{numărul construcției: suprafața la sol din certificatul de edificare}. Fără număr în act, doar când e o singură construcție și un singur certificat."""
+    said: dict = {}
+    for a in acts:
+        for c in (a.get("corpuri") or []) if a.get("fel") == EDIFICARE else []:
+            said.setdefault(c["nr"], set()).add(c["sol"])
+    if len(blds) == 1 and set(said) == {None}:
+        said = {int(blds[0]["nr"]): said[None]}
+    return {int(b["nr"]): f"{next(iter(said[int(b['nr'])])):g}" for b in blds if len(said.get(int(b["nr"]), ())) == 1}
+
+
 def recognise(pages: list) -> dict:
     """Din paginile actului, în ordinea lor; None = pagină necitită. Fără prima pagină nu se ghicește felul din celelalte."""
     first = next((p for p in pages if p is None or p.strip()), "")
@@ -330,6 +386,12 @@ def recognise(pages: list) -> dict:
             out["valabil"] = int(m[1])
     if odd := list(dict.fromkeys(re.findall(r"(?<![\d.])\d{1,2}\.\d{1,2}\.\d{1,2}\.(?:19|20)\d\d(?!\d)", t))):      # „05.12.04.2024”
         out["date_rele"] = odd[:5]
+    if cites := citations(fel, t):
+        out["citate"] = cites
+    if blds := bodies(fel, t):
+        out["corpuri"] = blds
+    if fel == EDIFICARE and re.search(r"\bexpertiz", _flat(t)):
+        out["expertiza"] = True
     if cad := cadastral(t):                                       # doar când actul le are
         out |= {"cad": cad, "intravilan": bool(_INSIDE.search(re.sub(r"\s+", " ", _flat(t))))}
     return out

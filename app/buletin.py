@@ -161,6 +161,11 @@ def _nice(s: str) -> str:
     return re.sub(rf"{_L}+", lambda m: m[0][:1].upper() + m[0][1:].lower(), s)
 
 
+def plain(name: str) -> str:
+    """Numele fără cratimă, cum se scrie în acte: „Ana-Maria” și „Ana -Maria” sunt „Ana Maria”."""
+    return re.sub(r"\s+", " ", re.sub(r"\s*[-\u2010-\u2015]\s*", " ", name)).strip()
+
+
 def recognise(pages: list, owner: str = "") -> dict:
     """Datele din textul actului. „semne”: ce trebuie privit de om."""
     t = re.sub(r"</?[a-z][^<>\n]{0,60}>", " ", "\n".join(acte._ro(p) for p in pages if p and p.strip()))      # fără marcajele de tabel puse de model
@@ -183,7 +188,7 @@ def recognise(pages: list, owner: str = "") -> dict:
             parts = [w for w in re.findall(rf"{_L}+", acte._ro(owner)) if _flat(w) in _words(out[k])]
             if a and {_flat(w) for w in parts} == _words(a):
                 out[k] = " ".join(sorted(parts, key=lambda w: a.lower().split().index(_flat(w)) if _flat(w) in a.lower().split() else 9))
-        out[k] = _nice(out[k])
+        out[k] = plain(_nice(out[k]))
     if owner and out["familie"] and len(_words(owner) & _words(out["familie"] + " " + out["prenume"])) < min(2, len(_words(owner))):
         marks.append("numele de pe act nu e cel din numele fișierului")
     if not out["familie"] and owner:

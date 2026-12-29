@@ -39,15 +39,35 @@ def named_day(job: str) -> date | None:
         return None
 
 
+def named(f: dict) -> date | None:
+    """Data din numele fișierului (XY120527.rw5, XY120527_600.TXT) sau, dacă fișierul are alt nume, din cel al lucrării."""
+    stem = re.sub(r"[-_](?:300|600)$", "", re.sub(r"\.\w{1,4}$", "", str(f.get("nume") or "").strip()))
+    return named_day(stem) or named_day(str(f.get("job") or ""))
+
+
+def device_days(f: dict) -> list:
+    """Zilele după ceasul aparatului, care se resetează când rămâne fără baterie."""
+    return f.get("zile") or ([f["data"]] if f.get("data") else [])
+
+
+def days(f: dict) -> list:
+    """Zilele în care s-a măsurat. Hotărăște data din nume; ceasul aparatului contează când numele nu are dată sau când o confirmă."""
+    seen, j = device_days(f), named(f)
+    return seen if j is None or f"{j:%d.%m.%Y}" in seen else [f"{j:%d.%m.%Y}"]
+
+
+def first_day(f: dict) -> str:
+    """Prima zi, ca text care se poate sorta; un carnet fără dată rămâne la urmă."""
+    try:
+        return min(datetime.strptime(x, "%d.%m.%Y") for x in days(f)).strftime("%Y-%m-%d")
+    except ValueError:
+        return "9999"
+
+
 def in_order(books: list) -> list:
     """Carnetele stației totale în ordinea măsurării; același carnet copiat de două ori se ia o dată."""
-    def when(f):
-        try:
-            return datetime.strptime(f.get("data") or "", "%d.%m.%Y")
-        except ValueError:
-            return datetime.max
     out = []
-    for f in sorted(books, key=when):
+    for f in sorted(books, key=first_day):
         if not f.get("linii") or all(f["linii"] != g.get("linii") for g in out):
             out.append(f)
     return out

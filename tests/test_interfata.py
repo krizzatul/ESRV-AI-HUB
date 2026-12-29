@@ -583,7 +583,7 @@ def test_valorile_de_impozitare_pe_cladiri(site):                  # 0.19.0
         r = real(path, body)
         if path.endswith("/acte"):
             sent.append(body["constructii"])
-            return {**r, "impozite": {"1": "61.204,37", "2": "90.000,00"}}
+            return {**r, "impozite": {"1": "61.204,37", "2": "90.000,00"}, "suprafete": {"1": "50.2"}}
         return r
     site.answer = answer
     b = {"contur": 0, "destinatie": "", "cod": "CL", "regim": "P", "desf": 49.8, "mp_acte": "", "acte": True, "impozit": ""}
@@ -592,3 +592,4 @@ def test_valorile_de_impozitare_pe_cladiri(site):                  # 0.19.0
     site.page.evaluate("() => actFill()")
     assert sent[-1] == [{"nr": "1", "mp": "49.8", "mentiuni": "edificată în anul 2021"}, {"nr": "2", "mp": "80.4", "mentiuni": ""}]
     assert site.page.eval_on_selector_all("#actB [data-k=impozit]", "l => l.map((x) => x.value)") == ["61.204,37", "5"] and site.errors == []      # ce e completat nu se schimbă
+    assert site.page.eval_on_selector_all("#actB [data-k=mp_acte]", "l => l.map((x) => x.value)") == ["50.2", ""]      # 0.19.2: din certificatul de edificare
