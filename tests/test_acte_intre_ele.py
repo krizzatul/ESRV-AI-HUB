@@ -3,7 +3,7 @@ import copy
 
 import pytest
 
-from app import acte, carnete, extras, fiscal
+from app import acte, buletin, carnete, extras, fiscal
 from app import actualizare as act
 from .test_actualizare import body, files, form  # noqa: F401
 
@@ -110,6 +110,34 @@ def test_doua_anexe_din_acelasi_an():
     assert [(x["an"], x["mp"]) for x in c] == [("2026", 60.0), ("2026", 7.6)]
     blds = [{"nr": 1, "mp": 60.1, "mentiuni": "edificată în anul 2026"}, {"nr": 2, "mp": 7.6, "mentiuni": "edificată în anul 2026"}]
     assert fiscal.assign(blds, [{"cladiri": c}]) == {1: "20.000,10", 2: "3.000,20"}
+
+
+@pytest.mark.parametrize("row", ["INTRARE Nr. 100 PROCES - VERBAL DE RECEPȚIE\nIESIRE Zi 15 Luna 12 An 2026", "INTRARE Nr. 100\nIESIRE Zi 15 Luna 12 An 2026 PROCES - VERBAL DE RECEPȚIE",
+                                 "PRIMARIA COMUNEI TUZLA INTRARE/IESIRE Nr. __100__ PROCES - VERBAL DE RECEPȚIE", "INTRARE | Nr. 100 | PROCES - VERBAL DE RECEPȚIE"])
+def test_titlul_pe_randul_stampilei(row):                          # 0.19.3
+    r = acte.recognise([f"Conform Anexei nr. 2 privind aprobarea Regulamentului de recepție a lucrărilor\nINVESTITOR: X\n\n{row}\nNr. din 01.02.2026\n"
+                        "2. Lucrările au fost executate în baza Autorizației de construire nr. 21, eliberată de\nPRIMARIA TUZLA\nla data de 05.02.2025"])
+    assert (r["fel"], r["emitent"]) == ("Proces verbal de recepție la terminarea lucrărilor", "Primăria Loc. Tuzla") and r["citate"][0]["data"] == "05.02.2025"
+
+
+def test_stampila_nu_face_titlu_dintr_o_fraza():
+    assert acte.recognise(["CERERE\nINTRARE Nr. 100 din 01.02.2026\nVă rog să eliberați copia după autorizatie de construire"])["fel"] == ""
+
+
+def test_blocul_cu_litera(files):                                 # noqa: F811  0.19.3: „I7” citit „17”
+    text = "COMUNA TEST\nAUTORIZAȚIE DE CONSTRUIRE\nNr. 21 din 05 februarie 2025\nUrmare cererii adresate de X, cu domiciliul în str. LUNGĂ nr. 40, bl. i7, sc. 2,\net. 3, ap. 90, telefon"
+    a = paper("21", "05.02.2025", text)
+    assert a["adrese"] == [{"numar": "40", "bloc": "I7", "ap": "90"}]
+    who = {**dict.fromkeys(act.PERSON, ""), "familie": "Popescu", "prenume": "Ion", "nume": "POPESCU ION", "fizica": True, "numar": "40", "ap": "90"}
+    t = "Blocul de la Popescu Ion"
+    r = titles([*files, a], persoane=[{**who, "bloc": "17"}])[t]
+    assert r["nivel"] == "atentie" and r["text"].startswith("Aici e 17, dar I7 în Autorizație de construire nr. 21.")
+    assert t not in titles([*files, a], persoane=[{**who, "bloc": "I7"}]) and t not in titles([*files, a], persoane=[{**who, "bloc": "17", "ap": "12"}])
+    card = {"tip": "ci", "nume": "CI Popescu Ion.pdf", "persoana": "Popescu Ion", "stare": "citit", "familie": "Popescu", "prenume": "Ion", "numar": "40", "bloc": "17", "ap": "90", "semne": []}
+    r = titles([*files, card], persoane=[{**who, "bloc": "17"}])[t]
+    assert r["nivel"] == "info" and "I7" in r["text"]                # fără alt act, doar o informare
+    assert buletin.differences({**who, "bloc": "I7"}, card) == ([], []) and buletin.differences({**who, "bloc": "18"}, card)[1]      # după corectură nu mai e o nepotrivire
+    assert t not in titles([*files, card, paper("21", "05.02.2025", text.replace("i7", "17"))], persoane=[{**who, "bloc": "17"}])
 
 
 # ------------------------------------------------------------ numele

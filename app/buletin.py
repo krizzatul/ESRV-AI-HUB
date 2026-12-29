@@ -14,7 +14,7 @@ NAME = re.compile(r"ci[\s_.-]+(\S.*)\.pdf", re.I)                 # „CI Nume P
 FIELDS = ("familie", "prenume", "cnp", "serie", "nrci", "loc", "tip_strada", "strada", "numar", "bloc", "scara", "etaj", "ap")
 PAGES = 2
 PROMPT = ("Imaginea este copia unui act de identitate românesc. Transcrie tot textul vizibil, rând cu rând, exact cum apare: seria și numărul, CNP, numele, prenumele, locul nașterii, domiciliul complet, "
-          "emitentul și valabilitatea. Transcrie la final, caracter cu caracter, și cele două rânduri de jos care conțin semnul <. Păstrează diacriticele și prescurtările (Jud., Mun., Sat., Str., nr., bl., sc., et., ap.). "
+          "emitentul și valabilitatea. La adresă, blocul și scara pot avea litere: deosebește litera I (liniuță sus și jos) de cifra 1 (cârlig sus, în stânga) și litera O de cifra 0. Transcrie la final, caracter cu caracter, și cele două rânduri de jos care conțin semnul <. Păstrează diacriticele și prescurtările (Jud., Mun., Sat., Str., nr., bl., sc., et., ap.). "
           "Nu ghici ce nu se vede și nu adăuga explicații. Dacă imaginea nu conține text, răspunde doar: [fără text]")
 JUDETE = dict(x.split(":") for x in (
     "AB:Alba AR:Arad AG:Arges BC:Bacau BH:Bihor BN:Bistrita-Nasaud BT:Botosani BV:Brasov BR:Braila BZ:Buzau CS:Caras-Severin CL:Calarasi CJ:Cluj CT:Constanta CV:Covasna DB:Dambovita DJ:Dolj GL:Galati GR:Giurgiu "
@@ -333,9 +333,13 @@ def cut(person: dict, card: dict) -> bool:
     return len(a) == 6 and bool(re.fullmatch(r"\d{7}", b)) and b.startswith(a)
 
 
+SHAPE = str.maketrans("ILOSBZ", "110582")                          # litere care seamănă cu cifre: „I7” citit „17”
+
+
 def differences(person: dict, card: dict) -> tuple:
     """(ce nu se potrivește la identitate, ce nu se potrivește la domiciliu); se spune doar câmpul, nu și valoarea."""
-    odd = [k for k in _WHAT if card.get(k) and _words(str(person.get(k) or "")) != _words(card[k]) and not (k == "nrci" and cut(person, card))]
+    odd = [k for k in _WHAT if card.get(k) and _words(str(person.get(k) or "")) != _words(card[k]) and not (k == "nrci" and cut(person, card))
+           and not (k in ("bloc", "scara") and str(person.get(k) or "").strip().upper().translate(SHAPE) == card[k].translate(SHAPE))]      # omul a corectat litera
     who = ["numele"] if name_gap(person, card) == "alt nume" else []
     return who + [_WHAT[k] for k in odd if k in ("cnp", "serie", "nrci")], [_WHAT[k] for k in odd if k not in ("cnp", "serie", "nrci")]
 

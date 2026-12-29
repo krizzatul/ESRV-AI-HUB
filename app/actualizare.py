@@ -1223,6 +1223,7 @@ def check(d: dict) -> list:
     _numbers(d, add)
     _papers(d, add)
     _cross(d, add)
+    _blocks(d, add)
     _acts(d, add)
     _field(d, add)
     _files(d, add)
@@ -1316,6 +1317,24 @@ def _closes(p: list, n: str) -> float | None:
     i = next(i for i, q in enumerate(p) if q["n"] == n)
     a, b, o = p[i - 1], p[(i + 1) % 4], p[(i + 2) % 4]
     return topo.dist(p[i], {"x": a["x"] + b["x"] - o["x"], "y": a["y"] + b["y"] - o["y"]})
+
+
+def _blocks(d: dict, add) -> None:
+    """Blocul „I7” citit „17”: se compară cu aceeași adresă din celelalte acte. Nu se schimbă nimic singur; hotărăște omul, cu buletinul în față."""
+    for p in d["persoane"]:
+        mine = {k: str(p.get(k) or "").strip().upper() for k in ("numar", "bloc", "ap")}
+        if not mine["bloc"] or not mine["numar"]:
+            continue
+        who = f"{p.get('familie') or ''} {p.get('prenume') or ''}".strip()
+        same = [(a, h["bloc"]) for a in d["acte_pdf"] for h in a.get("adrese") or [] if h["numar"] == mine["numar"] and h["ap"] == mine["ap"] and h["bloc"].translate(buletin.SHAPE) == mine["bloc"].translate(buletin.SHAPE)]
+        other: dict = {}
+        for a, b in same:
+            if b != mine["bloc"]:
+                other.setdefault(b, []).append(f"{a.get('fel') or 'actul'} nr. {a['nr']}")
+        if other:
+            add("atentie", f"Blocul de la {who}", f"Aici e {mine['bloc']}, dar " + ", ".join(f"{b} în {_and(l)}" for b, l in other.items()) + ". Litera I seamănă cu cifra 1, iar O cu 0: compară cu buletinul.")
+        elif not same and re.fullmatch(r"1\d{1,2}", mine["bloc"]) and any(c.get("bloc") == mine["bloc"] and c.get("numar") == mine["numar"] for c in d["buletine"]):
+            add("info", f"Blocul de la {who}", f"Din buletin s-a citit {mine['bloc']}. Poate fi și I{mine['bloc'][1:]}, fiindcă litera I seamănă cu cifra 1: compară cu buletinul.")
 
 
 def _cross(d: dict, add) -> None:
@@ -1905,10 +1924,10 @@ def memoriu(d: dict, stamp: bytes | None = None) -> bytes:
     if d["are_ts"] and not d["ts"]:                               # carnetul stației totale lipsește, deci stațiile nu se știu
         w.p(_or("", "punctele de stație"), **body)
     elif d["gps"] or d["ts"]:
-        for title, pts in (("Puncte de stație determinate GPS", base), ("Puncte de stație determinate cu stația totală", more)):
-            w.p(title, align="center", italic=True, under=True, before=8, after=4, line=1, keep=True)
+        for title, pts, gap in (("Puncte de stație determinate GPS", base, 8), ("Puncte de stație determinate cu stația totală", more, 12)):      # titlul al doilea desparte tabelele, fără rând gol
+            w.p(title, align="center", italic=True, under=True, before=gap, after=4, line=1, keep=True)
             w.table([["Nume Stație", "X(m)", "Y(m)", "Z(m)", "Cod"], *(_rows(pts) or [["-"] * 5])], (2.4, 3, 3, 2.2, 2))
-            w.p("", line=1)
+        w.p("", line=1)
     if d["statii"]:
         w.p(d["statii"], **body)
     limits = "Limitele imobilului nu sunt materializate în teren; ele au fost verificate" if _unmarked(d["mentiuni_teren"]) else "Limitele imobilului măsurate în teren au fost verificate"
