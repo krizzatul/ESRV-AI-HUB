@@ -125,22 +125,30 @@ def buildings(low: str) -> list:
             continue
         part = low[h.start():nxt.start() if nxt else None]
         vals = parse(part)[0]
-        an, mp = re.search(r"\ban\s+cladire\W{0,3}((?:19|20)\d\d)\b", part), re.search(r"desfasurata\s*(?:\(\s*total\s*\))?\W{0,3}(\d+(?:[.,]\d{1,2})?)\b", part)
+        an, mp = re.search(r"\ban\s+(?:cladire|anexa)\W{0,3}((?:19|20)\d\d)\b", part), re.search(r"desfasurata\s*(?:\(\s*total\s*\))?\W{0,3}(\d+(?:[.,]\d{1,2})?)\b", part)
         if len(vals) == 1:
             out.append({"an": an[1] if an else "", "mp": float(mp[1].replace(",", ".")) if mp else None, "val": vals[0]})
     return out
 
 
-def assign(blds: list, acts: list) -> dict:
-    """{numărul construcției: valoarea}, când anul construirii sau suprafața leagă o clădire din certificat de una singură din plan, și invers."""
+def linked(blds: list, acts: list) -> dict:
+    """{numărul construcției: clădirea din certificat}, când o leagă de una singură din plan, și invers, anul și suprafața împreună sau, dacă nu ajung, doar una din ele."""
     said = {(c["an"], c["mp"], money(c["val"])): c for a in acts for c in a.get("cladiri") or []}
 
-    def fits(b, c):
+    def fits(b, c, both):
         years = set(re.findall(r"\b(?:19|20)\d\d\b", str(b.get("mentiuni") or "")))
         same = c["mp"] is not None and abs(c["mp"] - float(b.get("mp") or 0)) <= 0.5
-        return c["an"] in years if c["an"] and years else same
-    links = [(b["nr"], k) for b in blds for k, c in said.items() if fits(b, c)]
-    return {n: said[k]["val"] for n, k in links if sum(x == n for x, _ in links) == 1 and sum(y == k for _, y in links) == 1}
+        return (c["an"] in years and (same or not both)) if c["an"] and years else same
+    out: dict = {}
+    for both in (True, False):                                    # două anexe din același an se deosebesc după suprafață
+        links = [(b["nr"], k) for b in blds for k, c in said.items() if b["nr"] not in out and k not in out.values() and fits(b, c, both)]
+        out |= {n: k for n, k in links if sum(x == n for x, _ in links) == 1 and sum(y == k for _, y in links) == 1}
+    return {n: said[k] for n, k in out.items()}
+
+
+def assign(blds: list, acts: list) -> dict:
+    """{numărul construcției: valoarea de impozitare}."""
+    return {n: c["val"] for n, c in linked(blds, acts).items()}
 
 
 def single(acts: list) -> str:

@@ -1,5 +1,15 @@
 # Noutăți eSurvey AI Hub
 
+## 0.19.2 — actele comparate între ele
+- **Proprietarul scris în mai multe feluri** în extras, cu și fără cratimă, e o singură persoană, deci buletinul i se potrivește. În piese și în CP, numele se scrie fără cratimă.
+- **Data măsurătorilor** e cea din numele fișierului. Ceasul aparatului, care se resetează fără baterie, apare doar ca informare.
+- **Suprafața din acte a construcțiilor** se ia din certificatul de edificare. Suprafețele din certificat, din adeverință și din certificatul fiscal se compară cu planul.
+- **Autorizația și procesul-verbal** citate în alte acte se compară între ele: aceeași autorizație cu două date e semnalată. Ele nu sunt obligatorii în dosar.
+- **Expertiza tehnică** se recunoaște și e cerută, împreună cu certificatul de edificare, când construcția a fost atestată în baza ei.
+- **Colțul nemăsurat** al unei clădiri dreptunghiulare, care se potrivește cu celelalte trei, e doar o informare.
+- Două anexe din același an își primesc fiecare valoarea de impozitare, după suprafață.
+- La extras nu mai apare „cotele însumează 2, nu 1/1” după o alipire a acelorași proprietari.
+
 ## 0.19.1 — adresa din toate cele trei feluri de buletine
 - **Cardul electronic**, cu adresa pe fișa din RO CEI Reader: decuparea imaginii nu mai taie rândurile lungi. Înainte, din „Domiciliu” rămânea doar începutul.
 - **Cardul nou cu adresa pe verso:** se citesc CNP-ul și numărul documentului, iar rândurile optice de pe spate se verifică și când nu conțin CNP-ul.

@@ -320,16 +320,19 @@ def owners(d: dict) -> list:
 def warnings(d: dict) -> list:
     out, own = [], owners(d)
     try:
-        shares = defaultdict(Fraction)                           # terenul (A1) și construcțiile (A1.1) au fiecare cotele lor
+        shares, once = defaultdict(Fraction), defaultdict(set)    # terenul (A1) și construcțiile (A1.1) au fiecare cotele lor
         for e in own:
+            who = frozenset(" ".join(re.findall(r"\w+", p["nume"].upper())) for p in e["persoane"])
             for ref in re.findall(r"A\d+(?:\.\d+)*", e.get("ref") or "") or [""]:
                 shares[ref] += Fraction(e["cota"]) if e["cota"] else 0
+                once[ref].add((who or e["nr"], e["cota"]))
         if not own:
             out.append("Nu apare niciun proprietar pentru tot imobilul.")
         elif any(not e["cota"] for e in own):
             out.append("La o înscriere de proprietate nu apare cota.")
         else:
-            out += [f"Cotele de proprietate{f' pentru {k}' if len(shares) > 1 else ''} însumează {v}, nu 1/1." for k, v in shares.items() if v != 1]
+            out += [f"Cotele de proprietate{f' pentru {k}' if len(shares) > 1 else ''} însumează {v}, nu 1/1." for k, v in shares.items()
+                    if v != 1 and sum(Fraction(c) for _, c in once[k]) != 1]      # după o alipire, aceiași proprietari apar cu aceeași cotă la fiecare parcelă dinainte
     except (ValueError, ZeroDivisionError):
         out.append("O cotă de proprietate nu a putut fi citită.")
     s = d["imobil"][0]["suprafata"]

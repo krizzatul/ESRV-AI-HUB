@@ -215,7 +215,7 @@ async function actFill() {                                                 // co
     box.value = r.randuri.join("\n"); actKinds();
     const tax = document.querySelectorAll("#actB [data-k=impozit]"), legal = rows();
     if (r.impozit && tax.length && legal.length === 1 && !U.touched.has("b:")) { const i = legal[0].querySelector("[data-k=impozit]"); if (!i.value) i.value = r.impozit; }
-    if (r.impozite && !U.touched.has("b:")) for (const x of legal) { const i = x.querySelector("[data-k=impozit]"), v = r.impozite[x.querySelector("[data-k=nr]").value]; if (v && !i.value) i.value = v; }
+    if (!U.touched.has("b:")) for (const [k, by] of [["impozit", r.impozite], ["mp_acte", r.suprafete]]) for (const x of legal) { const i = x.querySelector(`[data-k=${k}]`), v = by?.[x.querySelector("[data-k=nr]").value]; if (v && !i.value) i.value = v; }
     actCheck();
   } catch { /* rândurile se pot completa de mână */ }
 }
@@ -315,7 +315,7 @@ function actForm() {
   actKinds();
 }
 // CP-ul nu spune ce fel de act e fiecare: pentru rândurile „Act nr. …” se alege din listă
-const ACT_DOCS = ["Autorizație de construire", "Certificat de atestare a edificării construcției", "Proces verbal de recepție la terminarea lucrărilor", "Certificat de performanță energetică", "Certificat de nomenclatură stradală", "Adeverință cu nomenclator stradal", "Adeverință", "H.C.L.", "Certificat de atestare fiscală", "Act de constatare", "Poliță de asigurare obligatorie", "Certificat de urbanism", "Declarație notarială", "Contract de vânzare", "Hotărâre judecătorească", "Certificat de grefă", "Certificat de moștenitor", "Titlu de proprietate"];
+const ACT_DOCS = ["Autorizație de construire", "Certificat de atestare a edificării construcției", "Proces verbal de recepție la terminarea lucrărilor", "Raport de expertiză tehnică", "Certificat de performanță energetică", "Certificat de nomenclatură stradală", "Adeverință cu nomenclator stradal", "Adeverință", "H.C.L.", "Certificat de atestare fiscală", "Act de constatare", "Poliță de asigurare obligatorie", "Certificat de urbanism", "Declarație notarială", "Contract de vânzare", "Hotărâre judecătorească", "Certificat de grefă", "Certificat de moștenitor", "Titlu de proprietate"];
 function actKinds() {
   const l = $("#a_acte").value.split("\n").map((t, i) => [t.trim(), i, /^Act( notarial)? nr/.test(t), !/\bdin\s+[\d./-]+\s*[–-]\s*\S/.test(t)]).filter(([t, , a, b]) => t && (a || b));
   $("#actKinds").innerHTML = l.length ? `<p class="muted">Completează ce lipsește la actele de mai jos:</p>${l.map(([t, i, kind, who]) => `<div class="form-row two"><label for="${kind ? "k" : "e"}_${i}">${esc(t)}</label><span>${kind ? `<select id="k_${i}" data-line="${i}"><option value="">alege felul…</option>${ACT_DOCS.map((x) => `<option>${x}</option>`).join("")}</select>` : ""}${who ? `<input id="e_${i}" data-who="${i}" placeholder="emitentul: Primăria…, B.I.N. …" aria-label="Emitentul pentru ${esc(t)}">` : ""}</span></div>`).join("")}` : "";

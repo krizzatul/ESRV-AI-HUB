@@ -219,8 +219,8 @@ def test_cardul_nou_cu_doua_fete():
     k = buletin._sum
     back = f"IDROUMB1234567{k('MB1234567')}{cnp}<<\n800101{k('800101')}F351201{k('351201')}ROU<<<<<<<<<<<5\nEXEMPLU<<ANA<MARIA<<<<<<<<<<<"
     r = buletin.recognise([front, "Nume de familie: EXEMPLU\nPrenume: ANA-MARIA\nNumăr document: MB1234567"], "Exemplu Ana Maria")
-    assert (r["familie"], r["prenume"], r["nrci"]) == ("Exemplu", "Ana-Maria", "1234567") and r["semne"]
+    assert (r["familie"], r["prenume"], r["nrci"]) == ("Exemplu", "Ana Maria", "1234567") and r["semne"]
     r = buletin.recognise([front + "\n" + back], "Exemplu Ana Maria")
-    assert (r["familie"], r["prenume"], r["serie"], r["nrci"], r["cnp"], r["expira"], r["semne"]) == ("Exemplu", "Ana-Maria", "MB", "1234567", cnp, "2035-12-01", [])
+    assert (r["familie"], r["prenume"], r["serie"], r["nrci"], r["cnp"], r["expira"], r["semne"]) == ("Exemplu", "Ana Maria", "MB", "1234567", cnp, "2035-12-01", [])
     bad = buletin.mrz(back.replace("MB1234567", "MB1234568", 1))
     assert "nrci" not in bad and re.fullmatch(r"\d{13}", bad["cnp"])

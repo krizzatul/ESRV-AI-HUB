@@ -150,7 +150,8 @@ def test_nepotrivirile_se_gasesc(tmp_path, files, monkeypatch):
     files[3] = act.read(tmp_path / "u.txt", "u.txt")
     r = results(files)
     assert r["Vizele recalculate"]["nivel"] == "grav" and "40 mm" in r["Vizele recalculate"]["text"]
-    assert "15.03.2026" in r["Data măsurătorilor stației totale"]["text"] and "01.04.2026" in r["Data măsurătorilor stației totale"]["text"]
+    r = r["Ceasul stației totale"]                                # data din nume e cea bună, oricare ar fi ceasul aparatului
+    assert r["nivel"] == "info" and "15.03.2026" in r["text"] and "01.04.2026" in r["text"]
     k = form(base)
     k["constructii"][0].update(destinatie="construcție spațiu comercial", acte=True)
     r = {x["titlu"]: x for x in act.check(act.build(base, k))}
