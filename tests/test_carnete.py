@@ -213,7 +213,7 @@ def test_parcela_in_cp(tmp_path, files):
     assert "<DESCRIPTION>Parcela A99/7/2</DESCRIPTION>" in x and "<PARCELNO>99/7/2</PARCELNO>" in x
     assert "Parcela A99/7/2" in {r["titlu"]: r for r in act.check(d)}["Adresa din CP"]["text"]
     street = cpgen.cpxml({**d, "adresa": "UAT TEST, Loc. Test, Str. Lungă Nr. 7"}).decode("utf-8")
-    assert "<PARCELNO />" in street and "Parcela" not in street and "<STREETNAME>Lungă</STREETNAME>" in street
+    assert "<PARCELNO />" in street and "Parcela" not in street and "<STREETNAME>Lunga</STREETNAME>" in street
     assert re.search(r"–\nA99/7/2\n", body(act.cerere(d)))
     assert cpgen.plan_name(d["adresa"]) == "Test, Parcela A99-7-2"
 

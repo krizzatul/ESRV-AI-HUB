@@ -101,6 +101,13 @@ def levels(regim: str) -> str:
     return str(n) if n else ""
 
 
+def parcels(d: dict) -> list:
+    """Parcelele din tabelul A al PAD-ului, când sunt mai multe. Mențiunea comună se poate corecta în pagină; cele diferite rămân ca în PAD."""
+    rows = (d.get("tabele") or {}).get("teren") or []
+    same = len({r.get("note", "") for r in rows}) == 1
+    return [{"nr": i, "cat": r["cat"], "mp": r.get("mp"), "mentiuni": d.get("mentiuni_teren") or r.get("note", "") if same else r.get("note", "")} for i, r in enumerate(rows, 1)] if len(rows) > 1 else []
+
+
 def missing(d: dict) -> list:
     """Ce împiedică scrierea CP-ului. Câmpurile sunt cele îngroșate (obligatorii) din programul ANCPI."""
     out = []
@@ -176,7 +183,7 @@ def cpxml(d: dict) -> bytes:
         rows.append(f"  </{table}>")
 
     def address(i, sup, sir, inside, kind, name, nr, block="", entry="", floor="", ap="", text=""):
-        row("Address", ("ADDRESSID", i), ("SIRSUP", sup), ("SIRUTA", sir), ("INTRAVILAN", inside), ("STREETTYPE", kind), ("STREETNAME", name), ("POSTALNUMBER", nr), ("BLOCK", block), ("ENTRY", entry),
+        row("Address", ("ADDRESSID", i), ("SIRSUP", sup), ("SIRUTA", sir), ("INTRAVILAN", inside), ("STREETTYPE", kind), ("STREETNAME", plain(name) if name else name), ("POSTALNUMBER", nr), ("BLOCK", block), ("ENTRY", entry),
             ("FLOOR", floor), ("APNO", ap), ("ZIPCODE", ""), ("DESCRIPTION", text), ("SECTION", ""))
     yes = "true" if d["intravilan"] else "false"
     people, blds, s = d["persoane"], d["constructii"], street(d["adresa"])
@@ -196,8 +203,9 @@ def cpxml(d: dict) -> bytes:
     legal = sum(int(whole(b["mp_acte"])) for b in blds if b["acte"] and b["mp_acte"])
     row("Land", ("LANDID", 1), ("PAPERCADNO", d["ie"]), ("PAPERLANDBOOKNO", d["ie"]), ("TOPONO", ""), ("ADDRESSID", n + 1), ("MEASUREDAREA", whole(d["mp"])), ("PARCELLEGALAREA", whole(d["mp_acte"])), ("ISNEW", "false"),
         ("FILEID", 1), ("BUILDINGLEGALAREA", legal or None))
-    row("Parcel", ("PARCELID", 1), ("LANDID", 1), ("NUMBER", 1), ("MEASUREDAREA", whole(d["mp"])), ("USECATEGORY", d["cat"]), ("INTRAVILAN", yes), ("TITLENO", ""), ("LANDPLOTNO", ""), ("PARCELNO", parcel(d["adresa"])),
-        ("NOTES", plain(d["mentiuni_teren"])), ("TOPONO", ""))
+    for p in parcels(d) or [{"nr": 1, "cat": d["cat"], "mp": d["mp"], "mentiuni": d["mentiuni_teren"]}]:
+        row("Parcel", ("PARCELID", p["nr"]), ("LANDID", 1), ("NUMBER", p["nr"]), ("MEASUREDAREA", whole(p["mp"])), ("USECATEGORY", p["cat"]), ("INTRAVILAN", yes), ("TITLENO", ""), ("LANDPLOTNO", ""), ("PARCELNO", parcel(d["adresa"])),
+            ("NOTES", plain(p["mentiuni"])), ("TOPONO", ""))
     for i, p in enumerate(people, 1):
         row("Person", ("PERSONID", i), ("ADDRESSID", i), ("FIRSTNAME", p["familie"]), ("ISPHYSICAL", "true" if p["fizica"] else "false"), ("LASTNAME", p["prenume"]), ("IDCODE", p["cnp"]), ("PREVIOUSLASTNAME", ""),
             ("FATHERINITIAL", ""), ("CITIZENSHIPCOUNTRY", "RO"), ("IDCARDTYPE", "CI" if p["fizica"] else ""), ("IDCARDSERIALNO", p["serie"]), ("IDCARDNUMBER", p["nrci"][:6] if re.fullmatch(r"\d{7}", p["nrci"]) else p["nrci"]), ("PHONE", p["tel"]), ("EMAIL", p["email"]), ("FILEID", 1))
@@ -287,7 +295,14 @@ def sheet(src) -> dict | None:
     def number(s):
         return float(s.replace(",", ".")) if re.fullmatch(r"\d+(?:[.,]\d+)?", s) else None
     b = [{"nr": int(r[0][1:]), "destinatie": r[1].upper(), "mp": number(r[2]), "note": " ".join(r[3:])[:1000]} for r in rows(r"C\d{1,3}", "Cod") if len(r) > 2 and number(r[2])]
-    a = [{"cat": r[1].upper(), "note": " ".join(r[3:])[:1000]} for r in rows(r"\d{1,2}", r"Nr\. ?parcela") if len(r) > 2 and number(r[2])]
+    a = [{"cat": r[1].upper(), "mp": number(r[2]), "note": " ".join(r[3:])[:1000]} for r in rows(r"\d{1,2}", r"Nr\. ?parcela") if len(r) > 2 and number(r[2])]
+    if len(a) > 1 and not any(r["note"] for r in a):              # celula de mențiuni e unită: textul stă între rânduri și e al tuturor parcelelor
+        top = next(i for i in items if re.fullmatch(r"Nr\. ?parcela", i[2], re.I))
+        at = [y for x, y, s in items if abs(x - top[0]) < 6 and y < top[1] and re.fullmatch(r"\d{1,2}", s)]
+        area = next((x for x, y, s in items if re.match(r"Suprafata \(mp\)", s, re.I) and abs(y - top[1]) < 2), None)
+        common = [s for x, y, s in items if at and area and x > area + 1 and min(at) < y < max(at)]
+        if len(common) == 1:
+            a = [{**r, "note": common[0][:1000]} for r in a]
     text = " ".join(s for _, _, s in items)
     place = next((s for _, _, s in items if re.match(r"Loc\. .+, .+", s)), "")
 

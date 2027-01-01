@@ -108,6 +108,15 @@ def test_memoriul_fara_grafica(blind, files):  # noqa: F811
     assert "au fost exportate" in s and "reprezentare grafică" not in s
 
 
+def test_scopul_cuprinde_introducerea_grafica(blind, files):  # noqa: F811
+    what = "introducere grafică în aplicația eTerra"
+    d = act.build(blind, form(blind))
+    assert act.scope(d).endswith(" și " + what) and what in text(blind)                                    # 0.19.6
+    bare = {**d, "constructii": [], "vechi": [], "mp": act._legal(d["ex"]), "adresa": ""}
+    assert act.scope({**bare, "cat": "", "intravilan": True, "ex": {**d["ex"], "teren": []}}) == "cu " + what
+    assert what not in act.scope(act.build(files, form(files)))
+
+
 def test_suprafata_din_acte_nu_schimba_scopul(blind):
     """Suprafața din actul de proprietate diferă de cea înscrisă, dar terenul are deja suprafața din cartea funciară."""
     d = act.build(blind, form(blind))

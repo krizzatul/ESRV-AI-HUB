@@ -118,6 +118,7 @@ def test_dxf_urile_din_pad(tmp_path, made):
 
 def test_fara_cp_actele_si_persoanele_se_propun(made):
     p = act.propose([*made, {"tip": "dosar", "nume": "x", "lista": [{"rel": "Dosar/55-02032020.pdf"}, {"rel": "Dosar/PAD.pdf"}, {"rel": "Dosar/100-01032026.pdf"}]}])
+    assert not any("CP" in r["titlu"] and r["nivel"] == "info" for r in act.check(build(made)))      # 0.19.6: CP-ul se face în Hub, deci lipsa lui nu se semnalează
     assert p["gen_cp"] and p["gen_dxf"] and "Act nr. 55 din 02.03.2020" in p["acte"].split("\n")
     assert all(set(act.PERSON) <= set(q) for q in p["persoane"])
 
@@ -195,7 +196,7 @@ def test_plansa_pad_ocpi(tmp_path, made, twist):
     doc = sheet_doc(tmp_path, twist)
     s = cpgen.sheet(doc)
     assert s["constructii"] == [{"nr": 3, "destinatie": "CL", "mp": 100.0, "note": "Constructie locuinta (P+1E), supraf. constr. desf. = 180.5 mp, cu balcon. Fara acte."}]
-    assert s["teren"] == [{"cat": "CC", "note": "Gard."}] and s["adresa"] == "Loc. Test, Str. Noua Nr. 9" and s["scara"] == "500"
+    assert s["teren"] == [{"cat": "CC", "mp": 600.0, "note": "Gard."}] and s["adresa"] == "Loc. Test, Str. Noua Nr. 9" and s["scara"] == "500"
     pad = dxf(tmp_path / "q.dxf") | {"rol": "pad", "ocpi": cpgen.extract(doc), "tabele": s}
     p = act.propose([made[0], pad])
     assert p["constructii"][0]["desf"] == 180.5 and p["constructii"][0]["acte"] is False and p["scara"] == "500" and "Str. Noua Nr. 9" in p["adresa"]

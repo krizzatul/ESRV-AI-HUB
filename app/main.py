@@ -690,7 +690,7 @@ async def api_act_file(request: Request, name: str = "", rol: str = "", s=Depend
     """Un fișier al lucrării: se citește și se șterge. Datele rămân în pagina utilizatorului, nu pe server."""
     name = re.sub(r"[\x00-\x1f]", " ", sent_name(request, name))[-200:]
     if Path(name).suffix.lower() not in actualizare.EXT or rol not in actualizare.ROLES:
-        _err(ValueError("Alege extrasul CF (PDF), planul (DXF sau DWG), CP-ul (.cpxml) sau măsurătorile (.rw5, .crd, .txt, .csv, .dat)."))
+        _err(ValueError("Alege extrasul CF (PDF), planul (DXF sau DWG) sau măsurătorile (.rw5, .crd, .txt, .csv, .dat)."))
     work = Path(tempfile.mkdtemp(dir=DATA_DIR, prefix="_act"))
     try:
         tmp = work / ("fisier" + Path(name).suffix.lower())
