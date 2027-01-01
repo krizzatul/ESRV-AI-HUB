@@ -254,7 +254,7 @@ const actContur = (c, i) => `${c.eticheta ? esc(c.eticheta) + ", " : ""}${esc(c.
 function actForm() {
   const p = U.p, has = (k) => !!p.fisiere[k];
   if (!p.contururi.length) {
-    $("#actForm").innerHTML = `<div class="notice warnl">Mai trebuie planul (DXF sau DWG) ori CP-ul, ca să am conturul terenului.</div>`; $("#actOut").innerHTML = ""; return;
+    $("#actForm").innerHTML = `<div class="notice warnl">Mai trebuie planul (DXF sau DWG), ca să am conturul terenului.</div>`; $("#actOut").innerHTML = ""; return;
   }
   const land = p.contururi.findIndex((c) => c.rol === "teren");
   const opt = (sel, skip) => p.contururi.map((c, i) => i === skip ? "" : `<option value="${i}" ${i === sel ? "selected" : ""}>${actContur(c, i)}</option>`).join("");
@@ -306,7 +306,7 @@ function actForm() {
     <fieldset><legend>Bife în plus în cerere</legend><small>Cele care reies din lucrare apar singure la verificare.</small>${["modificarea limitei de proprietate", "repoziționare", "alte informații tehnice cu privire la imobil"].map((x) => actTick("op", x, x)).join("")}</fieldset>
     ${actBox("anexe", "Fă și cererea (Anexa 13) și declarația (Anexa 14) în Word")}
     <div id="actAnexe" ${p.anexe ? "" : "hidden"}>
-    <p class="muted">Ce rămâne gol apare cu puncte, de completat de mână. Verifică datele cu actul de identitate: vin din CP.</p>
+    <p class="muted">Ce rămâne gol apare cu puncte, de completat de mână. Verifică datele cu actul de identitate.</p>
     ${p.persoane?.length ? `<div class="form-row"><label for="actWho">Cine semnează</label><select id="actWho">${p.persoane.map((o, i) => `<option value="${i}" ${o.nume === p.c_nume ? "selected" : ""}>${esc(o.nume)}${o.fizica ? "" : " (firmă: trece reprezentantul)"}</option>`).join("")}</select></div>` : ""}
     <div class="agrid four">${[["c_nume", "Numele"], ["c_localitate", "Localitatea"], ["c_strada", "Strada"], ["c_nr", "Numărul"], ["c_serie", "Seria CI"], ["c_nrci", "Numărul CI"], ["c_cnp", "CNP"], ["c_tel", "Telefon"], ["c_email", "E-mail"], ["ocpi", "OCPI"], ["bcpi", "BCPI"], ["contract", "Contract nr."], ["data_contract", "Data contractului"], ["plata", "Plata (chitanță, card)"], ["suma", "Suma"], ["cod", "Cod serviciu"]].map(([k, l]) => actIn(k, l)).join("")}</div>
     <div class="agrid"><div class="form-row"><label for="a_comunicare">Răspunsul se comunică</label><select id="a_comunicare" data-a="comunicare">${["", "online", "prin poștă", "la sediul biroului teritorial"].map((x) => `<option value="${x}" ${p.comunicare === x ? "selected" : ""}>${x || "alege…"}</option>`).join("")}</select></div>${actIn("notarea", "Partea II, notarea")}${actIn("radierea", "Partea II, radierea")}</div>

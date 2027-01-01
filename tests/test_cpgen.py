@@ -118,6 +118,7 @@ def test_dxf_urile_din_pad(tmp_path, made):
 
 def test_fara_cp_actele_si_persoanele_se_propun(made):
     p = act.propose([*made, {"tip": "dosar", "nume": "x", "lista": [{"rel": "Dosar/55-02032020.pdf"}, {"rel": "Dosar/PAD.pdf"}, {"rel": "Dosar/100-01032026.pdf"}]}])
+    assert not any("CP" in r["titlu"] and r["nivel"] == "info" for r in act.check(build(made)))      # 0.19.6: CP-ul se face în Hub, deci lipsa lui nu se semnalează
     assert p["gen_cp"] and p["gen_dxf"] and "Act nr. 55 din 02.03.2020" in p["acte"].split("\n")
     assert all(set(act.PERSON) <= set(q) for q in p["persoane"])
 

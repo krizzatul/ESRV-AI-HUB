@@ -1217,8 +1217,6 @@ def check(d: dict) -> list:
         said = re.search(r"\b(Str|Strada|Splaiul|Bd|Bdul|Bulevardul|Aleea|Calea|Drumul|Intrarea|Șos|Soseaua|Șoseaua)\b", d["adresa"], re.I)
         if said and len(kinds) == 1 and said[1][:2].upper() != next(iter(kinds))[:2]:
             add("atentie", "Tipul străzii", f"În CP e „{next(iter(kinds))}”, iar în adresă „{said[1]}”.")
-    elif not cp and not alien:
-        add("info", "CP nu a fost încărcat", "Nu am comparat planul cu fișierul CP.")
     # --- colțuri față de punctele măsurate
     if odd := [b for b in d["constructii"] if b.get("alaturi")]:
         add("atentie", "Număr scris lângă construcție", f"{_list(odd)}: numărul nu e în interiorul conturului, așa că l-am dat celui mai apropiat. Verifică.")

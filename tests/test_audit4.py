@@ -61,7 +61,7 @@ def test_cp_ul_strain_nu_influenteaza_nimic(tmp_path, monkeypatch):
     a, b = act.build(files, f), act.build([*files, other], f)
     for one in (act.new_category, act.scope, act.ticks, act.new_address, cpgen.cpxml, lambda d: text(act.memoriu(d)), lambda d: text(act.cerere(d)), lambda d: text(act.declaratie(d)), lambda d: text(act.inventare(d))):
         assert one(a) == one(b)
-    ra, rb = ([(r["titlu"], r["text"], r["opreste"]) for r in act.check(d) if "CP pentru alt imobil" not in r["titlu"] and "CP nu a fost" not in r["titlu"]] for d in (a, b))
+    ra, rb = ([(r["titlu"], r["text"], r["opreste"]) for r in act.check(d) if "CP pentru alt imobil" not in r["titlu"]] for d in (a, b))
     assert ra == rb and any(r["titlu"] == "CP pentru alt imobil" for r in act.check(b)) and "a.cpxml" in text(act.raport(b, act.check(b)))
 
 
