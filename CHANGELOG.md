@@ -1,5 +1,12 @@
 # Noutăți eSurvey AI Hub
 
+## 0.19.4 — imobil fără grafică în eTerra
+- **Extras fără detalii liniare:** Hub-ul știe că imobilul nu are grafică în eTerra. Când nici limitele nu sunt materializate, cere la dosar nota de respingere și planul de situație vizat spre neschimbare, iar memoriul descrie de unde vin limitele.
+- **Nota de respingere** și **planul vizat** („Plan Vizat - ZZLLAAAA.pdf”) se recunosc. În CP, planul are la număr „Plan vizat”. Coordonatele lui se compară cu PAD-ul.
+- **Inventarul punctelor măsurate** are doar punctele desenate în PAD, pe stratul „Masuratori”, și stațiile folosite. Punctele din altă lucrare, aflate în același carnet, nu mai intră.
+- **Suprafața din acte** e cea scrisă în PAD; dacă extrasul are alta, apare o atenționare.
+- Coordonatele colțurilor nu se mai rotunjesc de două ori, ceea ce putea da o diferență de un milimetru față de plan.
+
 ## 0.19.3 — titlul de lângă ștampilă și blocul cu literă
 - **Actele cu ștampila de înregistrare lângă titlu** se recunosc și când modelul le citește pe același rând, ca la procesele-verbale de recepție.
 - **Blocul din buletin** se compară cu aceeași adresă din autorizație și din certificatul fiscal: „I7” citit „17” e semnalat.

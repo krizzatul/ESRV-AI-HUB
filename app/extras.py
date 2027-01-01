@@ -375,7 +375,7 @@ def warnings(d: dict) -> list:
         elif "carte funciara proprie" in plain(c["obs"]) or "in cf propriu" in plain(c["situatie"]):
             out.append(f"Construcția {c['numar'] or c['nr']} are carte funciară proprie.")
     if d["fel"] == "teren" and not d["segmente"]:
-        out.append("Extrasul nu conține lungimile laturilor; verifică în eTerra dacă imobilul are geometrie.")
+        out.append("Extrasul nu conține detalii liniare, deci imobilul nu are grafică în aplicația eTerra.")
     seg = d["segmente"]
     if seg and (any(a["b"] != b["a"] for a, b in zip(seg, seg[1:])) or seg[-1]["b"] != seg[0]["a"]):
         out.append("Laturile nu formează un singur contur închis.")

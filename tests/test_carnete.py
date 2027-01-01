@@ -146,7 +146,9 @@ def test_suprafata_gresita_in_pad(tmp_path, files):
     got = field(files, tmp_path)
     got[1] = {**got[1], "rol": "pad", "tabele": {**{k: v for k, v in got[3].items() if k not in ("tip", "nume")}, "acte": 510.0}}
     r = {x["titlu"]: x for x in act.check(act.build(got, form(got)))}
-    assert r["Suprafața scrisă în PAD.dwg"]["nivel"] == "grav" and "510 mp, iar în extras sunt 600 mp" in r["Suprafața scrisă în PAD.dwg"]["text"]
+    assert r["Suprafața din acte"]["nivel"] == "atentie" and "În PAD sunt 510 mp, iar în extrasul de carte funciară 600 mp" in r["Suprafața din acte"]["text"]      # 0.19.4: rămâne cea din PAD
+    r = {x["titlu"]: x for x in act.check(act.build(got, form(got, mp_acte="600")))}
+    assert r["Suprafața scrisă în PAD.dwg"]["nivel"] == "grav" and "510 mp, iar în pagină sunt 600 mp" in r["Suprafața scrisă în PAD.dwg"]["text"]
     got[1]["tabele"]["acte"] = 600.0
     assert "Suprafața scrisă în PAD.dwg" not in {x["titlu"] for x in act.check(act.build(got, form(got)))}
 
