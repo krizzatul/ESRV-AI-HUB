@@ -1,5 +1,8 @@
 # Noutăți eSurvey AI Hub
 
+## 0.19.6 — introducerea grafică în scop
+- **Scopul din memoriu** cuprinde „introducerea grafică în aplicația eTerra” când imobilul nu are grafică acolo.
+
 ## 0.19.5 — localitățile cu diacritice
 - **Localitățile din județul Constanța** se scriu cu diacritice în memoriu și în celelalte piese: la adresă, la vecini și la emitentul actelor. Extrasele și nomenclatorul ANCPI le dau fără. În CP și în numele fișierelor, adresa rămâne fără diacritice.
 - **Memoriul unui imobil fără grafică în eTerra** spune pe ce bază a fost întocmit planul de situație vizat de primărie.

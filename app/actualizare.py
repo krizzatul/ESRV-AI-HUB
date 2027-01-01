@@ -1057,6 +1057,8 @@ def scope(d: dict) -> str:
     if new_area(d):
         parts.append("modificarea suprafeței imobilului")
     parts += (["notarea adresei"] if new_address(d) else []) + (["schimbarea destinației terenului din " + zone.replace(" → ", " în ")] if (zone := new_zone(d)) else ["schimbarea categoriei de folosință a terenului"] if new_category(d) else [])
+    if _ungraphed(d):
+        parts.append("introducerea grafică în aplicația eTerra")
     return ("cu " + (", ".join(parts[:-1]) + " și " if len(parts) > 1 else "") + parts[-1]) if parts else ""
 
 
