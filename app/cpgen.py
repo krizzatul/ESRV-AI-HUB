@@ -57,6 +57,8 @@ def cnp_ok(s: str) -> bool:
 def deed(line: str) -> dict:
     """„Fel nr. X din ZZ.LL.AAAA – Emitent” → câmpurile actului."""
     m = re.match(r"(.*?)\s*\bnr\.?\s*(\S+)\s+din\s+(\d{1,2})[./-](\d{1,2})[./-](\d{4})\s*(?:[–-]\s*(.*))?$", line.strip().rstrip(";. "), re.I)
+    if not m and (p := re.match(r"plan\b.*?\bvizat\b.*?\s+din\s+(\d{1,2})[./-](\d{1,2})[./-](\d{4})\s*(?:[–-]\s*(.*))?$", line.strip().rstrip(";. "), re.I)):
+        return {"text": line, "nr": "Plan vizat", "data": f"{p[3]}-{int(p[2]):02d}-{int(p[1]):02d}", "emitent": (p[4] or "").strip(), "tip": "ADMINISTRATIVE_1"}      # planul vizat nu are număr
     if not m:
         return {"text": line, "nr": "", "data": "", "emitent": "", "tip": ""}
     kind, who = plain(m[1]).lower().strip(), (m[6] or "").strip()

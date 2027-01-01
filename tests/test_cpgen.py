@@ -234,6 +234,7 @@ def test_punctele_masurate_nedesenate_in_pad(made):
         cpgen._points(src, drawn)
         d = build(made, puncte_carnet=answer)
         d = {**d, "puncte": points, "planuri": {**d["planuri"], "pad": {"nume": "PAD.dwg", "contururi": [], "ocpi": cpgen.extract(src)}}}
+        d = {**d, **act._own(d, d["teren"], answer == "da")}
         doc = ezdxf.read(io.StringIO(cpgen.dxf_ocpi(d).decode("utf-8", "replace")))
         assert not doc.audit().errors
         said = [(r["nivel"], r["text"]) for r in act.check(d) if r["titlu"] == act.POINTS]
@@ -253,3 +254,8 @@ def test_punctele_masurate_nedesenate_in_pad(made):
     _, got, (level, text) = run([near, {**b, "x": N0 + 6}], [a, b, c], "da")
     assert got == ["S1", "2", "2", "3"] and text.startswith("2 din 3 puncte măsurate nu sunt desenate în PAD (2, 3).")
     assert run([], [])[2] == ("", "")
+    _, got, (level, text) = run([near], [a, b, c])                                                       # 0.19.4: ce nu e pe stratul „Masuratori” nu intră nici în inventar
+    assert got == ["S1"] and level == "atentie" and "și din inventarul punctelor măsurate" in text
+    far = {"n": "9", "x": N0 + 3000, "y": E0, "z": 1.0, "cod": ""}
+    for answer in ("", "da"):
+        assert "9" not in run([near], [a, far], answer)[1] and run([near], [a, far], answer)[2] == ("", "")

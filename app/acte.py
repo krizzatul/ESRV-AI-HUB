@@ -13,6 +13,8 @@ from pathlib import Path
 from . import fiscal, localitati
 
 NAME = re.compile(r"(\d+)-(\d\d)(\d\d)(\d{4})\.pdf", re.I)       # „număr-ZZLLAAAA.pdf”
+PLAN, PLAN_NR, NOTA = "Plan de situație vizat spre neschimbare", "Plan vizat", "Notă de respingere"      # planul vizat nu are număr: în CP se trece „Plan vizat”
+PLAN_NAME = re.compile(r"plan\b[^/\d]*\bvizat\b\D*(\d\d)\D?(\d\d)\D?(\d{4})\.pdf", re.I)      # „Plan Vizat - ZZLLAAAA.pdf”
 PAGES, TEXT_PAGES, PAGE_BYTES = 20, 60, 4 * 1024 ** 2          # pagini scanate, respectiv cu text, la un act
 FISCAL = "Certificat de atestare fiscală"
 EDIFICARE, EXPERTIZA = "Certificat de atestare a edificării construcției", "Raport de expertiză tehnică"
@@ -33,6 +35,8 @@ FEL = (
     ("Autorizație de desființare", rf"autorizatie{_S}de{_S}desfiintare"),
     ("Act de constatare", rf"act{_S}de{_S}constatare"),
     ("Raport de expertiză tehnică", rf"(?:(?:raport(?:ul)?|referat(?:ul)?){_S}(?:de{_S})?)?expertiza{_S}tehnica"),
+    (NOTA, rf"(?:b{_S})?nota{_S}de{_S}respingere"),
+    (PLAN, rf"plan{_S}de{_S}situatie"),
     ("Poliță de asigurare obligatorie", rf"(?:polita{_S}de{_S}asigurare{_S}obligatorie|asigurarea{_S}obligatorie{_S}a{_S}locuinte(?:i|lor))"),
     ("Contract de vânzare", rf"contract{_S}de{_S}vanzare"),
     ("Contract de donație", rf"contract{_S}de{_S}donatie"),
@@ -45,7 +49,7 @@ FEL = (
 )
 TITLU = {"H.C.L.", "Adeverință"}                                   # cuvinte obișnuite și în frazele altor acte: contează doar ca titlu
 PRIMARIE = {"Certificat de atestare a edificării construcției", "Certificat de atestare fiscală", "Certificat de nomenclatură stradală", "Adeverință cu nomenclator stradal", "Certificat de urbanism",
-            "Proces verbal de recepție la terminarea lucrărilor", "Autorizație de construire", "Autorizație de desființare", "H.C.L.", "Adeverință"}
+            "Proces verbal de recepție la terminarea lucrărilor", "Autorizație de construire", "Autorizație de desființare", "H.C.L.", "Adeverință", PLAN}
 NOTAR = {"Certificat de moștenitor", "Contract de vânzare", "Contract de donație", "Act de partaj", "Declarație notarială"}
 INSTANTA = {"Hotărâre judecătorească", "Certificat de grefă"}
 _W = r"[A-ZĂÂÎȘȚ][A-Za-zĂÂÎȘȚăâîșț]+"                            # cuvânt cu literă mare
@@ -140,6 +144,8 @@ def kind(first: str) -> str:
         return FEL[0][0]
     for name, rx in FEL:
         m = _heading(name, rx, t) if name in TITLU else re.search(rf"(?m)^[^\w\n]*{rx}", t)
+        if m and name == PLAN and "neschimbare" not in t:
+            continue
         if m and (best is None or m.start() < best[0]):
             best = (m.start(), name)
     if (best is None and _policy(t)) or best and best[1] == POLITA:
@@ -175,7 +181,7 @@ def _council(t: str) -> str:
 def _town(t: str, only_head: bool = False) -> str:
     def found(s):
         out = []
-        for m in re.finditer(r"(?i)\bprim[ăa]ri(?:a|ei|e)\b[ \t]+(?:(?:comunei|comuna|orașului|orasului|municipiului|loc\.?|localității|localitatii)[ \t]+)?([^\n,;:()]{3,60})", s):
+        for m in re.finditer(r"(?i)\bprim[ăa]ri(?:a|ei|e)\b[ \t]+(?:(?:comunei|comuna|com\.|orașului|orasului|municipiului|loc\.?|localității|localitatii)[ \t]+)?([^\n,;:()]{3,60})", s):
             words = re.findall(r"[^\W\d_]+", m[1])[:4]
             if n := next((n for n in range(len(words), 0, -1) if _flat(" ".join(words[:n])) in _units()), 0):
                 out.append(_title(" ".join(words[:n])))
@@ -226,7 +232,7 @@ def issuer(fel: str, t: str) -> str:
     if fel == POLITA:                                             # brokerul, niciodată PAID; doi intermediari diferiți: alege omul
         found = [*re.finditer(_BY, t), *re.finditer(rf"(?i)\bdistribuit[ăa]?\s+de\s+{_FIRM}\s*\.?\s*prin\b", t)]
         return _one([_title(m[1].strip(" .,–-")) + (" S.A." if "A" in m[2].upper() else " S.R.L.") for m in found if not re.search(r"pool\W*ul|dezastre|\bpaid\b", _flat(m[1]))])
-    if fel.startswith("Extras"):
+    if fel.startswith("Extras") or fel == NOTA:
         m = re.search(r"(?i)biroul\s+de\s+cadastru\s+[șs]i\s+publicitate\s+imobiliar[ăa]\s+([^\n]{3,40})", t)
         return "B.C.P.I. " + _title(m[1].strip()) if m else ""
     return ""
@@ -300,6 +306,10 @@ def fill(lines: list, acts: list, unify: bool = False) -> list:
             good[k] = max(good.get(k, e), e, key=lambda x: sum(ord(c) > 127 for c in x))
     by, out = {(a["nr"].lstrip("0"), a["data"]): a for a in acts}, []
     for x in lines:
+        if m := re.fullmatch(rf"{PLAN} din ([\d.]+)(?: – (.+))?", x):      # rândul fără număr
+            who = good.get(_flat((by.get((PLAN_NR, m[1])) or {}).get("emitent") or ""), "")
+            out.append(f"{PLAN} din {m[1]}" + (f" – {m[2] or who}" if m[2] or who else ""))
+            continue
         m = re.fullmatch(r"(.*?) nr\. (\S+) din ([\d.]+)(?: – (.+))?", x)
         a = by.get((m[2].lstrip("0"), m[3])) if m else None
         if a:
@@ -408,6 +418,12 @@ def recognise(pages: list) -> dict:
         out["corpuri"] = blds
     if fel == EDIFICARE and re.search(r"\bexpertiz", _flat(t)):
         out["expertiza"] = True
+    if fel == NOTA and (m := re.search(r"(?s)motive\s*:(.{5,600}?)(?:\*\*|\)?\s*se va completa|\binspector\b|$)", _flat(t))):
+        out["cauza"] = re.sub(r"\s+", " ", t[m.start(1):m.end(1)]).strip(" -;)*")
+    if fel == PLAN:
+        # titlul pomenește și el „vizat spre neschimbare”; ștampila e pe rândul ei
+        out["viza"] = any("vizat spre neschimbare" in x and "certificat" not in x and "intocmit" not in x for x in _flat(t).splitlines())
+        out["coord"] = [[m[1], float(m[2].replace(",", ".")), float(m[3].replace(",", "."))] for m in re.finditer(r"(?<![\d.,])(\d{1,3})[^\w\n.,]+(\d{6}[.,]\d{3})[^\w\n.,]+(\d{6}[.,]\d{3})(?!\d)", t)][:200]
     if cad := cadastral(t):                                       # doar când actul le are
         out |= {"cad": cad, "intravilan": bool(_INSIDE.search(re.sub(r"\s+", " ", _flat(t))))}
     return out
@@ -417,10 +433,10 @@ def read(path: Path, name: str) -> dict | None:
     """Un act din Dosar. Cele scanate se întorc ca imagini, de citit pe rând cu modelul de pe server."""
     import pypdfium2
 
-    m = NAME.fullmatch(name)
-    if not m:
+    m, plan = NAME.fullmatch(name), PLAN_NAME.fullmatch(name)
+    if not m and not plan:
         return None
-    out = {"tip": "act", "nume": name, "nr": m[1], "data": f"{m[2]}.{m[3]}.{m[4]}", "fel": "", "emitent": "", "impozit": [], "stare": "citit", "omise": 0}
+    out = {"tip": "act", "nume": name, "nr": m[1] if m else PLAN_NR, "data": f"{m[2]}.{m[3]}.{m[4]}" if m else ".".join(plan.groups()), "fel": "", "emitent": "", "impozit": [], "stare": "citit", "omise": 0}
     pdf = pypdfium2.PdfDocument(path)
     try:
         n = len(pdf)
