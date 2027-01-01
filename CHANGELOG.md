@@ -1,5 +1,9 @@
 # Noutăți eSurvey AI Hub
 
+## 0.19.5 — localitățile cu diacritice
+- **Localitățile din județul Constanța** se scriu cu diacritice în memoriu și în celelalte piese: la adresă, la vecini și la emitentul actelor. Extrasele și nomenclatorul ANCPI le dau fără. În CP și în numele fișierelor, adresa rămâne fără diacritice.
+- **Memoriul unui imobil fără grafică în eTerra** spune pe ce bază a fost întocmit planul de situație vizat de primărie.
+
 ## 0.19.4 — imobil fără grafică în eTerra
 - **Extras fără detalii liniare:** Hub-ul știe că imobilul nu are grafică în eTerra. Când nici limitele nu sunt materializate, cere la dosar nota de respingere și planul de situație vizat spre neschimbare, iar memoriul descrie de unde vin limitele.
 - **Nota de respingere** și **planul vizat** („Plan Vizat - ZZLLAAAA.pdf”) se recunosc. În CP, planul are la număr „Plan vizat”. Coordonatele lui se compară cu PAD-ul.

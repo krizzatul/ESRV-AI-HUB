@@ -68,3 +68,24 @@ def place(county: str, unit: str, name: str) -> str:
     c, u, n = _bare(county), _bare(unit), _bare(name)
     hits = [x for x in _all() if n and _key(x[0]) == n and (not u or _key(x[1]) == u) and (not c or _key(x[2]) == c)]
     return hits[0][5] if len(hits) == 1 else ""
+
+
+# nomenclatorul ANCPI și extrasele scriu localitățile fără diacritice; în piese se scriu corect
+DIACRITICE = """Albești, Almălău, Băltăgești, Băneasa, Bărăganu, Biruința, București, Călugăreni, Căscioarele, Cernavodă, Ciobănița, Cloșca, Constanța, Costinești, Cotu Văii, Credința, Crișan, Cumpăna, Cuza Vodă, Dorobanțu,
+Dulcești, Dumbrăveni, Dunărea, Dunăreni, Făclia, Făurei, Fântânele, Gălbiori, Galița, General Scărișoreanu, Ghindărești, Grădina, Grăniceru, Gârlița, Hațeg, Hârșova, Independența, Lipnița, Luminița, Măgura, Mihail Kogălniceanu,
+Miorița, Mircea Vodă, Miriștea, Moșneni, Movilița, Năvodari, Negrești, Negru Vodă, Nicolae Bălcescu, Nistorești, Nuntași, Pădureni, Peștera, Petroșani, Poarta Albă, Rariștea, Răzoarele, Săcele, Siliștea, Șipotele,
+Stațiunea Zoologică Marină Agigea, Ștefan cel Mare, Tătaru, Țepeș Vodă, Tichilești, Târgușor, Văleni, Vânători"""
+_SPELL = {_key(x): " ".join(x.split()) for x in DIACRITICE.split(",")}
+_LIKE = str.maketrans({"a": "[aăâ]", "i": "[iî]", "s": "[sșş]", "t": "[tțţ]", " ": r"\s+"})
+_NAMES = "|".join(k.translate(_LIKE) for k in sorted(_SPELL, key=len, reverse=True))
+
+
+def dia(name: str) -> str:
+    """„COSTINESTI” → „COSTINEȘTI”, „Hârsova” → „Hârșova”. Un nume necunoscut rămâne neschimbat."""
+    good = _SPELL.get(_key(name))
+    return (good.upper() if name.isupper() else good) if good else name
+
+
+def spelled(text: str) -> str:
+    """Numele de localitate de după „UAT”, „Loc.”, „Primăria” și altele la fel, scrise cu diacritice."""
+    return re.sub(rf"(?i)(\b(?:UAT|Loc\.|Com\.|Comuna|C\.\s?L\.|Mun\.|Municipiul|Ora[șs]ul|Prim[ăa]ria|[BO]\.C\.P\.I\.)\s+)({_NAMES})(?![\w-])", lambda m: m[1] + dia(m[2]), text)
