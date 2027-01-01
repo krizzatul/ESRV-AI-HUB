@@ -17,7 +17,7 @@ PLAN, PLAN_NR, NOTA = "Plan de situație vizat spre neschimbare", "Plan vizat", 
 PLAN_NAME = re.compile(r"plan\b[^/\d]*\bvizat\b\D*(\d\d)\D?(\d\d)\D?(\d{4})\.pdf", re.I)      # „Plan Vizat - ZZLLAAAA.pdf”
 PAGES, TEXT_PAGES, PAGE_BYTES = 20, 60, 4 * 1024 ** 2          # pagini scanate, respectiv cu text, la un act
 FISCAL = "Certificat de atestare fiscală"
-EDIFICARE, EXPERTIZA = "Certificat de atestare a edificării construcției", "Raport de expertiză tehnică"
+EDIFICARE, EXPERTIZA, DECLARATIE = "Certificat de atestare a edificării construcției", "Raport de expertiză tehnică", "Declarație notarială"
 _S = r"[\s\W_]+"
 # titlul actului, căutat la început de rând, fără diacritice; câștigă primul din pagină
 FEL = (
@@ -43,14 +43,14 @@ FEL = (
     ("Act de partaj", rf"(?:act|contract){_S}de{_S}partaj"),
     ("Titlu de proprietate", rf"titlu{_S}de{_S}proprietate"),
     ("Hotărâre judecătorească", rf"(?:sentinta{_S}civila|decizi[ea]{_S}civila|hotarare{_S}judecatoreasca)"),
-    ("Declarație notarială", r"declaratie\b"),
+    (DECLARATIE, r"declaratie\b"),
     ("H.C.L.", rf"hotarare(?:a)?\b(?!{_S}judecatoreasca)"),
     ("Adeverință", r"adeverinta\b"),
 )
 TITLU = {"H.C.L.", "Adeverință"}                                   # cuvinte obișnuite și în frazele altor acte: contează doar ca titlu
 PRIMARIE = {"Certificat de atestare a edificării construcției", "Certificat de atestare fiscală", "Certificat de nomenclatură stradală", "Adeverință cu nomenclator stradal", "Certificat de urbanism",
             "Proces verbal de recepție la terminarea lucrărilor", "Autorizație de construire", "Autorizație de desființare", "H.C.L.", "Adeverință", PLAN}
-NOTAR = {"Certificat de moștenitor", "Contract de vânzare", "Contract de donație", "Act de partaj", "Declarație notarială"}
+NOTAR = {"Certificat de moștenitor", "Contract de vânzare", "Contract de donație", "Act de partaj", DECLARATIE}
 INSTANTA = {"Hotărâre judecătorească", "Certificat de grefă"}
 _W = r"[A-ZĂÂÎȘȚ][A-Za-zĂÂÎȘȚăâîșț]+"                            # cuvânt cu literă mare
 
@@ -150,7 +150,7 @@ def kind(first: str) -> str:
             best = (m.start(), name)
     if (best is None and _policy(t)) or best and best[1] == POLITA:
         return "" if _letter(t) else POLITA
-    if best and best[1] == "Declarație notarială" and not re.search(r"notar", t):
+    if best and best[1] == DECLARATIE and not re.search(r"notar", t):
         return ""
     return best[1] if best else ""
 
@@ -418,6 +418,9 @@ def recognise(pages: list) -> dict:
         out["corpuri"] = blds
     if fel == EDIFICARE and re.search(r"\bexpertiz", _flat(t)):
         out["expertiza"] = True
+    if fel == DECLARATIE and re.search(r"masurator", low := _mend(_flat(t))) and re.search(r"suprafat", low):      # proprietarul își declară acordul pentru suprafața măsurată
+        said = [m[1].replace(".", "") + "." + (m[2] or "0") for m in re.finditer(r"(?<![\d.,/])(\d{1,3}(?:\.\d{3})+|\d{2,7})(?:,(\d{1,2}))?\s*m\.?\s*p\b", low)]
+        out["suprafete"] = list(dict.fromkeys(float(x) for x in said))[:20]
     if fel == NOTA and (m := re.search(r"(?s)motive\s*:(.{5,600}?)(?:\*\*|\)?\s*se va completa|\binspector\b|$)", _flat(t))):
         out["cauza"] = re.sub(r"\s+", " ", t[m.start(1):m.end(1)]).strip(" -;)*")
     if fel == PLAN:

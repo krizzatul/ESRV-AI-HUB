@@ -196,7 +196,7 @@ def test_plansa_pad_ocpi(tmp_path, made, twist):
     doc = sheet_doc(tmp_path, twist)
     s = cpgen.sheet(doc)
     assert s["constructii"] == [{"nr": 3, "destinatie": "CL", "mp": 100.0, "note": "Constructie locuinta (P+1E), supraf. constr. desf. = 180.5 mp, cu balcon. Fara acte."}]
-    assert s["teren"] == [{"cat": "CC", "note": "Gard."}] and s["adresa"] == "Loc. Test, Str. Noua Nr. 9" and s["scara"] == "500"
+    assert s["teren"] == [{"cat": "CC", "mp": 600.0, "note": "Gard."}] and s["adresa"] == "Loc. Test, Str. Noua Nr. 9" and s["scara"] == "500"
     pad = dxf(tmp_path / "q.dxf") | {"rol": "pad", "ocpi": cpgen.extract(doc), "tabele": s}
     p = act.propose([made[0], pad])
     assert p["constructii"][0]["desf"] == 180.5 and p["constructii"][0]["acte"] is False and p["scara"] == "500" and "Str. Noua Nr. 9" in p["adresa"]

@@ -1,6 +1,14 @@
 # Noutăți eSurvey AI Hub
 
-## 0.19.6 — introducerea grafică în scop
+## 0.19.6 — mai multe categorii de folosință și construcțiile deja înscrise
+- **Teren cu mai multe categorii de folosință:** CP-ul are câte o parcelă pentru fiecare rând din tabelul A al PAD-ului, cu suprafața și mențiunile lui. Mențiunea scrisă o singură dată pentru toate parcelele se citește, deci memoriul are și împrejmuirea. Categoria de folosință nu mai apare ca schimbată când e aceeași.
+- **Suprafață diferită de cea intabulată, la mai multe categorii:** Hub-ul verifică să fi rămas neschimbată suprafața de curți construcții, iar diferența să fie la celelalte.
+- **Construcțiile din cartea funciară:** Hub-ul propune „rămâne” când planul are același număr, aceeași suprafață și aceeași situație a actelor, respectiv „se radiază” când planul nu le mai are. Propunerea se poate schimba în pagină.
+- **Construcția care rămâne neschimbată** își ia suprafața din acte din extras. Fără certificat fiscal, valoarea ei de impozitare în CP e 0.
+- **Radierea unei construcții cu acte** atenționează când lipsesc autorizația de desființare sau procesul-verbal de recepție. Cea fără acte se radiază fără ele.
+- **Vecinii scriși cu „propr.”** în plan ajung în memoriu.
+- **Declarația notarială** privind suprafața se compară cu PAD-ul.
+- Chenarul cartușului nu mai apare printre contururi, iar strada proprietarului se scrie în CP fără diacritice.
 - **Scopul din memoriu** cuprinde „introducerea grafică în aplicația eTerra” când imobilul nu are grafică acolo.
 - **CP-ul** se face în Hub, deci nu mai e cerut printre fișierele de intrare și lipsa lui nu mai apare la verificare.
 

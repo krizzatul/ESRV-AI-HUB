@@ -132,11 +132,11 @@ def test_ruta_spune_ce_e_provizoriu(user, made):  # noqa: F811
     assert set(user.post("/api/actualizare/verifica", json={"fisiere": made, "date": f}).json()["oprite"]) == {"cp", "dxf", "word"}
 
 
-# ------------------------------------------------------------ AUD-006, până la mai multe parcele în CP
+# ------------------------------------------------------------ AUD-006, parcele fără suprafață în tabelul A
 def test_mai_multe_parcele_opresc_cp_ul(made):  # noqa: F811
     d = build(made)
     d["tabele"] = {**d["tabele"], "teren": [{"cat": "CC", "note": ""}, {"cat": "A", "note": ""}]}
-    assert "Mai multe parcele" in act.stopped(act.check(d))["cp"]
+    assert "Parcelele din tabelul A" in act.stopped(act.check(d))["cp"]
 
 
 # ------------------------------------------------------------ AUD-007

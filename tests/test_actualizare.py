@@ -114,7 +114,7 @@ def test_se_completeaza_singur_ce_e_in_fisiere(files):
     p = act.propose(files)
     assert p["vecini"] == {"N": "IE 1 (Drum)", "E": "IE 2", "S": "IE 3", "V": "IE 4"}
     assert [(b["nr"], b["mp"], b["destinatie"]) for b in p["constructii"]] == [(3, 100.0, "construcție locuință")]
-    assert [(o["nr"], o["act"]) for o in p["vechi"]] == [(1, ""), (2, "")]             # ce se radiază hotărăște omul
+    assert [(o["nr"], o["act"]) for o in p["vechi"]] == [(1, "radiere"), (2, "radiere")]             # planul nu le mai are; omul poate alege altceva
     assert p["proprietari"] == "POPESCU IONUȚ" and p["mp_acte"] == 610 and p["adresa"] == "UAT TEST, Loc. Test, Str. Fântânii Nr. 7"
     assert p["data_ts"] == "15.03.2026" and p["job_ts"] == "PROB150326"
     assert p["statii"].index("S1 cu orientarea pe S2") < p["statii"].index("S2 cu orientarea pe S1")
