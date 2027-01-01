@@ -99,10 +99,11 @@ def test_memoriul_fara_grafica(blind, files):  # noqa: F811
     a = paper("700-05032026.pdf", [NOTA])
     s = text([*blind, a], acte=LINES, mentiuni_teren=OPEN, prezenta=True, verificat=True, ocpi="CONSTANTA")
     assert ("Imobilul nu are reprezentare grafică în aplicația eTerra. Prin cererea nr. 700 din 05.03.2026 s-au solicitat la O.C.P.I. Constanța coordonatele punctelor de contur, cererea fiind respinsă din lipsa planului "
-            "parcelar recepționat. Limitele propuse au fost trasate pe teren și înscrise în planul de situație vizat spre neschimbare de Primăria Loc. Tuzla.") in s
+            "parcelar recepționat. Pe baza documentației cadastrale existente, a schițelor și planurilor parcelare vechi, a informațiilor disponibile în Geoportalul ANCPI și în aplicația eTerra, precum și a măsurătorilor "
+            "efectuate în teren, a fost întocmit planul de situație necesar obținerii vizei „Vizat spre neschimbare” de la Primăria Tuzla.") in s
     assert "au fost exportate" not in s and "cu cele existente în Geoportalul" not in s and "față de imobilele învecinate din Geoportalul" in s
     s = text([*blind, {**a, "cauza": "alt motiv"}], acte=LINES, mentiuni_teren=OPEN)
-    assert "cererea fiind respinsă. Limitele" in s
+    assert "cererea fiind respinsă. Pe baza" in s
     s = text(files, acte=LINES, mentiuni_teren=OPEN, prezenta=True, verificat=True)
     assert "au fost exportate" in s and "reprezentare grafică" not in s
 

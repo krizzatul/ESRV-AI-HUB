@@ -402,7 +402,7 @@ def recognise(pages: list) -> dict:
     if not pages:
         return {"fel": "", "emitent": "", "impozit": []}
     fel, t = "" if first is None else kind(pages[0]), "\n".join(pages)
-    out = {"fel": fel, "emitent": issuer(fel, t) if fel else "", "impozit": tax_values(fel, t)}
+    out = {"fel": fel, "emitent": localitati.spelled(issuer(fel, t)) if fel else "", "impozit": tax_values(fel, t)}
     if fel == FISCAL:
         low = _mend(_flat(t))
         out["cladiri"] = fiscal.buildings(low)

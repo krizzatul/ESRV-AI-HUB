@@ -799,7 +799,7 @@ def propose(files: list) -> dict:
                 acts.append(f"Act nr. {m[1]} din {m[2]}.{m[3]}.{m[4]}")
         acts += [f"{acte.PLAN} din {x}" for x in _visas(d)]
     acts = [re.sub(r"^Act nr\. (?i:plan vizat) din", f"{acte.PLAN} din", x) for x in acts]
-    acts = acte.fill(acts, d["acte_pdf"], True)
+    acts = [localitati.spelled(x) for x in acte.fill(acts, d["acte_pdf"], True)]
     for b in blds:
         if not b["acte"]:
             b["impozit"] = ""
@@ -814,9 +814,9 @@ def propose(files: list) -> dict:
     people = buletin.fill(_owners(d, adr), d["buletine"])["persoane"]
     inside, cat = cp["intravilan"] if cp and "intravilan" in cp else _zone(ex) != "NU", (t.get("categorii") or [soil.get("cat", "")])[0]
     zone = new_zone({**d, "intravilan": inside, "cat": cat})
-    return {"adresa": adr, "ie": (ex or {}).get("cf", "") or ((cp or {}).get("terenuri") or [{}])[0].get("cad", ""), "cat": cat, "intravilan": inside, "mentiuni_teren": said,
+    return {"adresa": localitati.spelled(adr), "ie": (ex or {}).get("cf", "") or ((cp or {}).get("terenuri") or [{}])[0].get("cad", ""), "cat": cat, "intravilan": inside, "mentiuni_teren": said,
             "loc": _place(ex, cp, adr), "nr_cp": "", "gen_cp": cp is None, "gen_dxf": not (d["planuri"].get("plan") and d["planuri"].get("eterra")), "proprietari": ", ".join(_names(ex)),
-            "mp_acte": d["tabele"].get("acte") or _legal(ex), "acte": "\n".join(acts), "persoane": people, "ocpi": ro((ex or {}).get("ocpi", "")), "bcpi": ro((ex or {}).get("birou", "")), **_who(people[0] if people else {}), "vechi": old, "contururi": outlines, "constructii": blds, "vecini": {k: ", ".join(v) for k, v in near.items()},
+            "mp_acte": d["tabele"].get("acte") or _legal(ex), "acte": "\n".join(acts), "persoane": people, "ocpi": ro((ex or {}).get("ocpi", "")), "bcpi": ro((ex or {}).get("birou", "")), **_who(people[0] if people else {}), "vechi": old, "contururi": outlines, "constructii": blds, "vecini": {k: localitati.spelled(", ".join(v)) for k, v in near.items()},
             "rol": d["plan"].get("rol", "") if plan else "", "job_gps": "; ".join(f["job"] for f in d["carnete"] if f["job"]), "job_ts": (ts or {}).get("job", ""), "data_gps": when_gps, "data_ts": "; ".join(", ".join(carnete.days(f)) for f in d["carnete_ts"]),
             **APARATE, **(use := _used(d)), "corectii": POZITIONARE + (f", având corecții de la stația permanentă virtuală {' și '.join(gps['retea'])}" if gps and gps.get("retea") else ""), "statii": _stations(d["carnete_ts"]), "fisiere": {k: d[k]["nume"] if d[k] else "" for k in ("ex", "dupa", "plan", "cp", "ts", "gps")},
             "puncte": len(d["puncte"]), "scara": d["tabele"].get("scara") or "200", "releveu": use["relevee"], **EXECUTANT, "imprejmuire": _fence(said, len(land or [])), "op": [] if zone else [OPS[-1]], "tip": TIP, "data": f"{date.today():%d.%m.%Y}"}
@@ -1032,7 +1032,7 @@ def build(files: list, form: dict) -> dict:
                               "comunicare", "plata", "suma", "cod", "notarea", "radierea", *(f"c_{x}" for x in WHO))},
             "op": [x for x in OPS if x in (form.get("op") or [])], "decl": [x for x in DECL if x in (form.get("decl") or [])],
             "c_nrci": whole.get(s("c_nrci"), s("c_nrci")),
-            "proprietari": s("proprietari", 2000), "statii": s("statii", 3000), "scop": s("scop", 3000), "acte": [ro(x)[:400].rstrip(";. ") for x in form["acte"]]}
+            "c_localitate": localitati.dia(s("c_localitate")), "proprietari": s("proprietari", 2000), "statii": s("statii", 3000), "scop": s("scop", 3000), "acte": [ro(x)[:400].rstrip(";. ") for x in form["acte"]]}
 
 
 def _list(items: list) -> str:
@@ -2080,7 +2080,8 @@ def _missing_graphics(d: dict) -> str:
     act = next((a for a in d["acte_pdf"] if a.get("fel") == acte.NOTA and a["nr"].lstrip("0") == nota["nr"].lstrip("0")), {})
     why = " din lipsa planului parcelar recepționat" if "parcelar" in _key(act.get("cauza") or "") else ""
     return (f"{s} Prin cererea nr. {nota['nr']} din {'.'.join(reversed(nota['data'].split('-')))} s-au solicitat la O.C.P.I. {who} coordonatele punctelor de contur, cererea fiind respinsă{why}. "
-            f"Limitele propuse au fost trasate pe teren și înscrise în planul de situație vizat spre neschimbare" + (f" de {plan['emitent']}" if plan["emitent"] else "") + ".")
+            "Pe baza documentației cadastrale existente, a schițelor și planurilor parcelare vechi, a informațiilor disponibile în Geoportalul ANCPI și în aplicația eTerra, precum și a măsurătorilor efectuate în teren, "
+            f"a fost întocmit planul de situație necesar obținerii vizei „Vizat spre neschimbare” de la {plan['emitent'].replace('Primăria Loc. ', 'Primăria ') or 'primărie'}.")
 
 
 def _short(acts: list) -> list:
