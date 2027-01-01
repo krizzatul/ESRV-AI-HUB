@@ -14,7 +14,7 @@ from datetime import date, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
 
-from . import acte, buletin, cad, carnete, cpgen, extras, fiscal, geodata, localitati, topo, word
+from . import acte, buletin, cad, carnete, cpgen, extras, fiscal, geodata, localitati, scriere, topo, word
 
 EXT = {".pdf", ".dxf", ".dwg", ".cpxml", ".rw5", ".crd", ".txt", ".csv", ".dat", ".asc"}
 MAX_POINTS = 5000
@@ -829,9 +829,9 @@ def propose(files: list) -> dict:
     people = buletin.fill(_owners(d, adr), d["buletine"])["persoane"]
     inside, cat = cp["intravilan"] if cp and "intravilan" in cp else _zone(ex) != "NU", (t.get("categorii") or [soil.get("cat", "")])[0]
     zone = new_zone({**d, "intravilan": inside, "cat": cat})
-    return {"adresa": localitati.spelled(adr), "ie": (ex or {}).get("cf", "") or ((cp or {}).get("terenuri") or [{}])[0].get("cad", ""), "cat": cat, "intravilan": inside, "mentiuni_teren": said if len({r.get("note", "") for r in d["tabele"].get("teren") or []}) < 2 else "", "parcele": cpgen.parcels(d),
+    return {"adresa": scriere.text(adr), "ie": (ex or {}).get("cf", "") or ((cp or {}).get("terenuri") or [{}])[0].get("cad", ""), "cat": cat, "intravilan": inside, "mentiuni_teren": said if len({r.get("note", "") for r in d["tabele"].get("teren") or []}) < 2 else "", "parcele": cpgen.parcels(d),
             "loc": _place(ex, cp, adr), "nr_cp": "", "gen_cp": cp is None, "gen_dxf": not (d["planuri"].get("plan") and d["planuri"].get("eterra")), "proprietari": ", ".join(_names(ex)),
-            "mp_acte": d["tabele"].get("acte") or _legal(ex), "acte": "\n".join(acts), "persoane": people, "ocpi": ro((ex or {}).get("ocpi", "")), "bcpi": ro((ex or {}).get("birou", "")), **_who(people[0] if people else {}), "vechi": old, "contururi": outlines, "constructii": blds, "vecini": {k: localitati.spelled(", ".join(v)) for k, v in near.items()},
+            "mp_acte": d["tabele"].get("acte") or _legal(ex), "acte": "\n".join(acts), "persoane": people, "ocpi": ro((ex or {}).get("ocpi", "")), "bcpi": ro((ex or {}).get("birou", "")), **_who(people[0] if people else {}), "vechi": old, "contururi": outlines, "constructii": blds, "vecini": {k: scriere.vecin(", ".join(v)) for k, v in near.items()},
             "rol": d["plan"].get("rol", "") if plan else "", "job_gps": "; ".join(f["job"] for f in d["carnete"] if f["job"]), "job_ts": (ts or {}).get("job", ""), "data_gps": when_gps, "data_ts": "; ".join(", ".join(carnete.days(f)) for f in d["carnete_ts"]),
             **APARATE, **(use := _used(d)), "corectii": POZITIONARE + (f", având corecții de la stația permanentă virtuală {' și '.join(gps['retea'])}" if gps and gps.get("retea") else ""), "statii": _stations(d["carnete_ts"]), "fisiere": {k: d[k]["nume"] if d[k] else "" for k in ("ex", "dupa", "plan", "cp", "ts", "gps")},
             "puncte": len(d["puncte"]), "scara": d["tabele"].get("scara") or "200", "releveu": use["relevee"], **EXECUTANT, "imprejmuire": _fence(said, len(land or [])) if len({r.get("note", "") for r in d["tabele"].get("teren") or []}) < 2 else "", "op": [] if zone else [OPS[-1]], "tip": TIP, "data": f"{date.today():%d.%m.%Y}"}
@@ -1077,7 +1077,7 @@ def scope(d: dict) -> str:
         parts.append("modificarea suprafeței imobilului")
     parts += (["notarea adresei"] if new_address(d) else []) + (["schimbarea destinației terenului din " + zone.replace(" → ", " în ")] if (zone := new_zone(d)) else ["schimbarea categoriei de folosință a terenului"] if new_category(d) else [])
     if _ungraphed(d):
-        parts.append("introducerea grafică în aplicația eTerra")
+        parts.append("introducere grafică în aplicația eTerra")
     return ("cu " + (", ".join(parts[:-1]) + " și " if len(parts) > 1 else "") + parts[-1]) if parts else ""
 
 
@@ -1588,9 +1588,9 @@ def _acts(d: dict, add) -> None:
 
 
 def _used_stations(d: dict) -> list:
-    """Stațiile folosite de stația totală. Cele doar vizate contează când lipsește carnetul GPS: altfel nu s-ar mai ști de unde pornesc măsurătorile."""
+    """Stațiile folosite de stația totală: cele în care s-a staționat și cele spre care s-a făcut orientarea."""
     st = d["ts"]["statii"] if d["ts"] else []
-    return list(dict.fromkeys([s["n"] for s in st] + ([s["bs"] for s in st if s["bs"]] if not d["gps"] else [])))
+    return list(dict.fromkeys([s["n"] for s in st] + [s["bs"] for s in st if s["bs"]]))
 
 
 def _known(d: dict) -> list:

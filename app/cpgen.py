@@ -183,13 +183,13 @@ def cpxml(d: dict) -> bytes:
         rows.append(f"  </{table}>")
 
     def address(i, sup, sir, inside, kind, name, nr, block="", entry="", floor="", ap="", text=""):
-        row("Address", ("ADDRESSID", i), ("SIRSUP", sup), ("SIRUTA", sir), ("INTRAVILAN", inside), ("STREETTYPE", kind), ("STREETNAME", name), ("POSTALNUMBER", nr), ("BLOCK", block), ("ENTRY", entry),
+        row("Address", ("ADDRESSID", i), ("SIRSUP", sup), ("SIRUTA", sir), ("INTRAVILAN", inside), ("STREETTYPE", kind), ("STREETNAME", plain(name) if name else name), ("POSTALNUMBER", nr), ("BLOCK", block), ("ENTRY", entry),
             ("FLOOR", floor), ("APNO", ap), ("ZIPCODE", ""), ("DESCRIPTION", text), ("SECTION", ""))
     yes = "true" if d["intravilan"] else "false"
     people, blds, s = d["persoane"], d["constructii"], street(d["adresa"])
     n = len(people)
     for i, p in enumerate(people, 1):
-        address(i, p["sirsup"], p["siruta"], "true", (p["tip_strada"] or "STR") if p["strada"] else "", plain(p["strada"]), p["numar"], p["bloc"], p["scara"], p["etaj"], p["ap"])
+        address(i, p["sirsup"], p["siruta"], "true", (p["tip_strada"] or "STR") if p["strada"] else "", p["strada"], p["numar"], p["bloc"], p["scara"], p["etaj"], p["ap"])
     for i in range(n + 1, n + 2 + len(blds)):                      # terenul, apoi fiecare construcție, cu aceeași adresă
         address(i, d["sirsup"], d["siruta"], yes, s["tip"] if s["nume"] else None, s["nume"] or None, s["nr"], text=described(d["adresa"]))
     for i, b in enumerate(blds, 1):

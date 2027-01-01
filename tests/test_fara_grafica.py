@@ -109,7 +109,7 @@ def test_memoriul_fara_grafica(blind, files):  # noqa: F811
 
 
 def test_scopul_cuprinde_introducerea_grafica(blind, files):  # noqa: F811
-    what = "introducerea grafică în aplicația eTerra"
+    what = "introducere grafică în aplicația eTerra"
     d = act.build(blind, form(blind))
     assert act.scope(d).endswith(" și " + what) and what in text(blind)                                    # 0.19.6
     bare = {**d, "constructii": [], "vechi": [], "mp": act._legal(d["ex"]), "adresa": ""}

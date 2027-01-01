@@ -8,8 +8,10 @@
 - **Radierea unei construcții cu acte** atenționează când lipsesc autorizația de desființare sau procesul-verbal de recepție. Cea fără acte se radiază fără ele.
 - **Vecinii scriși cu „propr.”** în plan ajung în memoriu.
 - **Declarația notarială** privind suprafața se compară cu PAD-ul.
-- Chenarul cartușului nu mai apare printre contururi, iar strada proprietarului se scrie în CP fără diacritice.
-- **Scopul din memoriu** cuprinde „introducerea grafică în aplicația eTerra” când imobilul nu are grafică acolo.
+- **Diacritice în piese:** strada și prenumele vecinilor se scriu cu diacritice, chiar dacă PAD-ul sau extrasul nu le au. Numele de familie nu se ghicesc.
+- **Stațiile folosite doar la orientare** intră în tabelul punctelor determinate GPS.
+- Chenarul cartușului nu mai apare printre contururi, iar străzile se scriu în CP fără diacritice.
+- **Scopul din memoriu** cuprinde „introducere grafică în aplicația eTerra” când imobilul nu are grafică acolo.
 - **CP-ul** se face în Hub, deci nu mai e cerut printre fișierele de intrare și lipsa lui nu mai apare la verificare.
 
 ## 0.19.5 — localitățile cu diacritice
