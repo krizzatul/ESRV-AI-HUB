@@ -1,5 +1,8 @@
 # Noutăți eSurvey AI Hub
 
+## 0.19.8 — butonul „Lucrare nouă”
+- **Actualizare:** butonul „Lucrare nouă”, sus lângă titlu și jos lângă „Descarcă piesele”, golește fișierele și datele completate. Întreabă înainte de a șterge datele completate.
+
 ## 0.19.7 — meniul „Documentații cadastrale”
 - **Unelte:** în locul butonului „Actualizare” e meniul „Documentații cadastrale”, cu cele 15 tipuri din Ordinul 600/2023, art. 18, inclusiv cele adăugate de Ordinul 293/2026. Deocamdată se poate face actualizarea; celelalte apar „în pregătire”.
 - **Scopul din memoriu:** pentru o singură construcție scrie „edificată”, nu „edificate”.
