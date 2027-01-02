@@ -159,6 +159,30 @@ def test_meniul_documentatiilor(site):
     assert page.is_visible("#toolAct") and not page.is_visible("#toolCf") and site.errors == []
 
 
+def test_lucrare_noua(site):
+    """Golește tot, doar după confirmare; ce sosește târziu pentru lucrarea veche nu mai apare."""
+    page, asked = site.page, []
+    assert not page.is_visible("#actNewBtn")                       # nu e nimic de golit
+    site.open([person("Popescu", "Ana")])
+    page.evaluate("() => actFiles()")
+    page.once("dialog", lambda x: (asked.append(x.message), x.dismiss()))
+    page.click("#actNewBtn")
+    assert len(asked) == 1 and site.values("familie") == ["Popescu"]
+    site.hold = {"verifica"}
+    page.evaluate("() => { actCheck(); }")
+    site.wait("verifica")
+    page.once("dialog", lambda x: x.accept())
+    page.click("#actForm [data-new]")
+    while site.held:
+        site.release("verifica")
+    assert page.inner_html("#actForm") == page.inner_html("#actOut") == "" and page.inner_text("#actFiles").strip() == ""
+    assert page.evaluate("() => [U.files.length, U.p, U.busy, U.touched.size]") == [0, None, 0, 0]
+    assert not page.is_visible("#actNewBtn") and page.is_visible("#actDir")
+    site.hold = set()
+    site.open([person("Ionescu", "Dan")])                          # după golire se poate lucra mai departe
+    assert site.values("familie") == ["Ionescu"] and site.errors == []
+
+
 def test_raspunsul_unei_lucrari_inchise_nu_atinge_alta(site):
     site.hold = {"persoane"}
     site.open([person("Popescu", "Ana")], [ANA])

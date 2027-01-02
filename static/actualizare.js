@@ -90,7 +90,14 @@ async function actWalk(entry, path, out) {                                 // un
     for (const e of l) await actWalk(e, path + entry.name + "/", out);
   }
 }
+function actReset() {                                                      // „Lucrare nouă”: pagina rămâne goală, ca la deschidere
+  if (U.p && !confirm("Începi o lucrare nouă? Se golesc fișierele și tot ce ai completat la lucrarea de acum. Piesele deja descărcate rămân.")) return;
+  ++U.pick; actNew(); actFiles();                                          // U.pick: un folder ales, dar încă necitit, nu mai pornește
+  $("#toolAct").parentElement.scrollTop = 0;
+  $("#actDir").focus();
+}
 function actFiles() {
+  $("#actNewBtn").hidden = !U.p && !U.busy && !U.files.some((f) => f.tip !== "dosar");
   $("#actFiles").innerHTML = (U.files.length ? `<div class="chips2">${U.files.map((f, i) => f.tip === "dosar" ? "" : `<span class="pill">${esc(ACT_KIND[f.tip === "plan" || f.rol === "dupa" ? f.rol || "plan" : f.tip] || f.tip)}: ${esc(f.nume)} <button data-rm="${i}" title="Scoate" aria-label="Scoate ${esc(f.nume)}">✕</button></span>`).join("")}</div>` : "")
     + (U.busy ? `<p class="muted">Se citesc fișierele… (${U.busy})</p>` : "");
 }
@@ -312,7 +319,7 @@ function actForm() {
     <div class="agrid four">${[["c_nume", "Numele"], ["c_localitate", "Localitatea"], ["c_strada", "Strada"], ["c_nr", "Numărul"], ["c_serie", "Seria CI"], ["c_nrci", "Numărul CI"], ["c_cnp", "CNP"], ["c_tel", "Telefon"], ["c_email", "E-mail"], ["ocpi", "OCPI"], ["bcpi", "BCPI"], ["contract", "Contract nr."], ["data_contract", "Data contractului"], ["plata", "Plata (chitanță, card)"], ["suma", "Suma"], ["cod", "Cod serviciu"]].map(([k, l]) => actIn(k, l)).join("")}</div>
     <div class="agrid"><div class="form-row"><label for="a_comunicare">Răspunsul se comunică</label><select id="a_comunicare" data-a="comunicare">${["", "online", "prin poștă", "la sediul biroului teritorial"].map((x) => `<option value="${x}" ${p.comunicare === x ? "selected" : ""}>${x || "alege…"}</option>`).join("")}</select></div>${actIn("notarea", "Partea II, notarea")}${actIn("radierea", "Partea II, radierea")}</div>
     <fieldset><legend>Ce declară proprietarul</legend><small>E pe propria lui răspundere: bifează doar ce ți-a confirmat.</small>${[["limite", "a indicat limitele și vecinii"], ["suprafata", "solicită înscrierea suprafeței măsurate"], ["incerta", "e de acord cu poziționarea incertă"], ["informati", "i-a informat pe toți proprietarii"], ["fara_litigiu", "imobilul nu se află în litigiu"]].map(([k, l]) => actTick("decl", k, l)).join("")}</fieldset></div>
-    <div class="acts2"><button class="primary" id="actGo">Verifică</button><button id="actZip">Descarcă piesele (Word)</button></div>`;
+    <div class="acts2"><button class="primary" id="actGo">Verifică</button><button id="actZip">Descarcă piesele (Word)</button><button data-new>Lucrare nouă</button></div>`;
   actKinds();
 }
 // CP-ul nu spune ce fel de act e fiecare: pentru rândurile „Act nr. …” se alege din listă
@@ -384,6 +391,7 @@ async function actZip() {
     actCheck();
   } catch (e) { if (lot === U.lot) toast(e.message, true); } finally { b.disabled = false; }
 }
+$("#actNewBtn").addEventListener("click", actReset);
 $("#actDir").addEventListener("click", () => $("#actDirIn").click());
 $("#actDirIn").addEventListener("change", (e) => { const l = [...e.target.files].map((f) => ({ path: f.webkitRelativePath || f.name, file: f })); e.target.value = ""; if (l.length) actFolder(l); });
 $("#actPick").addEventListener("click", () => $("#actFile").click());
@@ -405,6 +413,7 @@ $("#actOut").addEventListener("click", (e) => {
   if (zip) actZip(); else actCheck();
 });
 $("#actForm").addEventListener("click", (e) => {
+  if (e.target.closest("[data-new]")) return actReset();
   if (e.target.id === "actGo") { actKeep(actData()); return actCheck(true); }
   if (e.target.id === "actZip") return actZip();
   if (e.target.dataset.addci !== undefined) {
