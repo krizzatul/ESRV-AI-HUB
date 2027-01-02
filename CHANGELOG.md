@@ -1,5 +1,9 @@
 # Noutăți eSurvey AI Hub
 
+## 0.19.7 — meniul „Documentații cadastrale”
+- **Unelte:** în locul butonului „Actualizare” e meniul „Documentații cadastrale”, cu cele 15 tipuri din Ordinul 600/2023, art. 18, inclusiv cele adăugate de Ordinul 293/2026. Deocamdată se poate face actualizarea; celelalte apar „în pregătire”.
+- **Scopul din memoriu:** pentru o singură construcție scrie „edificată”, nu „edificate”.
+
 ## 0.19.6 — mai multe categorii de folosință și construcțiile deja înscrise
 - **Teren cu mai multe categorii de folosință:** CP-ul are câte o parcelă pentru fiecare rând din tabelul A al PAD-ului, cu suprafața și mențiunile lui. Mențiunea scrisă o singură dată pentru toate parcelele se citește, deci memoriul are și împrejmuirea. Categoria de folosință nu mai apare ca schimbată când e aceeași.
 - **Suprafață diferită de cea intabulată, la mai multe categorii:** Hub-ul verifică să fi rămas neschimbată suprafața de curți construcții, iar diferența să fie la celelalte.

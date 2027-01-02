@@ -54,6 +54,7 @@ class Site:
         self.errors = []
         page.goto("http://hub.test/")
         page.evaluate("showView('calc')")
+        page.click("#cadBtn")
         page.click("[data-tool=act]")
 
     def answer(self, path, body):
@@ -137,6 +138,25 @@ def site(browser):
 
 
 ANA, DAN = card("Popescu", "Ana", cnp="A-CNP", serie="AA", strada="Florilor", tip_strada="AL"), card("Ionescu", "Dan", cnp="D-CNP", serie="DD")
+
+
+def test_meniul_documentatiilor(site):
+    """Cele 15 tipuri din art. 18; se deschide doar ce e gata."""
+    page, menu = site.page, site.page.locator("#cadMenu")
+    assert not menu.is_visible() and "on" in page.get_attribute("#cadBtn", "class")
+    page.click("#cadBtn")
+    assert menu.is_visible() and page.locator("#cadMenu button").count() == 15
+    assert page.locator("#cadMenu button:not([disabled])").all_inner_texts() == ["Actualizare informații cadastrale"]
+    assert sorted(t[-2] for t in page.eval_on_selector_all("#cadMenu button", "l => l.map(b => b.title)")) == list("abcdefghijklmno")
+    page.keyboard.press("Escape")
+    assert not menu.is_visible()
+    page.click("#cadBtn")
+    page.click("[data-tool=cf]")
+    assert not menu.is_visible() and page.is_visible("#toolCf") and not page.is_visible("#toolAct")
+    page.focus("#cadBtn")
+    page.keyboard.press("Enter")
+    page.keyboard.press("Enter")                                    # din tastatură, primul tip disponibil primește focusul
+    assert page.is_visible("#toolAct") and not page.is_visible("#toolCf") and site.errors == []
 
 
 def test_raspunsul_unei_lucrari_inchise_nu_atinge_alta(site):
