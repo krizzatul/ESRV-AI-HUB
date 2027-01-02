@@ -1060,7 +1060,7 @@ def _list(items: list) -> str:
 
 def _docs(items: list) -> str:
     a = {bool(b["acte"]) for b in items}
-    return "" if len(a) > 1 else " (edificate cu acte)" if a == {True} else " (edificate fără acte)"
+    return "" if len(a) > 1 else f" ({'edificată' if len(items) == 1 else 'edificate'} {'cu' if a == {True} else 'fără'} acte)"
 
 
 def scope(d: dict) -> str:

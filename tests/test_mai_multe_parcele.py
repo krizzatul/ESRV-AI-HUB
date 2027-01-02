@@ -168,3 +168,8 @@ def test_memoriul_cu_proprietarii_vecini(two):
     for t in plan["texte"]:
         t["t"] = t["t"].replace("IE 3", "propr. Popescu Ion")
     assert "propr. Popescu Ion" in body(act.memoriu(act.build(two, form(two))))
+
+
+@pytest.mark.parametrize("nr,acte,want", [((2,), False, " (edificată fără acte)"), ((2,), True, " (edificată cu acte)"), ((1, 2), False, " (edificate fără acte)"), ((1, 2), True, " (edificate cu acte)")])
+def test_acordul_in_scop(nr, acte, want):
+    assert act._docs([{"nr": n, "acte": acte} for n in nr]) == want

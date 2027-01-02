@@ -113,9 +113,24 @@ document.addEventListener("click", (e) => {
 });
 
 // ------------------------------------------------------------ unelte: file
+// tipurile de documentații din Regulamentul aprobat prin Ordinul ANCPI 600/2023, art. 18 (lit. l–o din Ordinul 293/2026): [litera, numele scurt, unealta]
+const CAD = [
+  ["Teren și construcții", [["a", "Prima înregistrare"], ["b", "Actualizare informații cadastrale", "act"], ["e", "Dezlipire / alipire teren"]]],
+  ["Apartamente (UI)", [["f", "Prima înregistrare UI"], ["g", "Apartamentare"], ["h", "Subapartamentare / alipire UI"], ["i", "Reapartamentare"]]],
+  ["Construcții viitoare", [["l", "Construcție bun viitor"], ["m", "Preapartamentare condominiu"], ["n", "Condominiu finalizat și apartamentare"], ["o", "Locuință individuală finalizată"]]],
+  ["Cazuri speciale", [["c", "Amplasament pe alt UAT"], ["d", "Atribuire număr cadastral"], ["j", "Reconstituirea cărții funciare"], ["k", "Plan cadastral (Decret-lege 115/1938)"]]],
+];
+const cadBtn = $("#cadBtn"), cadMenu = $("#cadMenu");
+cadMenu.innerHTML = CAD.map(([group, l]) => `<div role="group" aria-label="${group}"><b>${group}</b>${l.map(([x, name, tool]) => `<button ${tool ? `data-tool="${tool}"` : "disabled"} title="Ordinul 600/2023, art. 18 lit. ${x})"><span>${name}</span>${tool ? "" : "<small>în pregătire</small>"}</button>`).join("")}</div>`).join("");
+function cadToggle(open) { cadMenu.hidden = !open; cadBtn.setAttribute("aria-expanded", String(open)); }
+cadBtn.addEventListener("click", (e) => { cadToggle(cadMenu.hidden); if (!cadMenu.hidden && e.detail === 0) cadMenu.querySelector("[data-tool]").focus(); });      // detail 0 = apăsat din tastatură
+document.addEventListener("click", (e) => { if (!cadMenu.hidden && !cadBtn.parentElement.contains(e.target)) cadToggle(false); });
+cadBtn.parentElement.addEventListener("keydown", (e) => { if (e.key === "Escape" && !cadMenu.hidden) { cadToggle(false); cadBtn.focus(); } });
 $("#calcView .tabs2").addEventListener("click", (e) => {
-  const t = e.target.dataset.tool; if (!t) return;
+  const t = e.target.closest("[data-tool]")?.dataset.tool; if (!t) return;
+  cadToggle(false);
   document.querySelectorAll("[data-tool]").forEach((b) => b.classList.toggle("on", b.dataset.tool === t));
+  cadBtn.classList.toggle("on", t === "act");
   $("#toolCalc").hidden = t !== "calc"; $("#toolCf").hidden = t !== "cf"; $("#toolAct").hidden = t !== "act";
 });
 

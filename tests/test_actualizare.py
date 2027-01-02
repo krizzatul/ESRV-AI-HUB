@@ -193,7 +193,7 @@ def test_piesele(files):
     assert z.namelist() == ["Documente/Memoriu Tehnic [Ordin 600].docx", "Documente/Inventare si calcul analitic.docx", "Documente/Carnet de masuratori GPS.docx", "Documente/Carnet de masuratori TS.docx", "Planuri/eTerra Test, Str. Fantanii Nr. 7.dxf", "Raport de verificare (intern).docx"]
     t = {n.replace("Documente/", "").replace(" [Ordin 600]", ""): body(z.read(n)) for n in z.namelist() if n.endswith(".docx")}
     m = t["Memoriu Tehnic.docx"]
-    assert "cu radierea construcțiilor C1, C2 (edificate fără acte), notarea construcției C3 (edificate fără acte) și modificarea suprafeței imobilului." in m
+    assert "cu radierea construcțiilor C1, C2 (edificate fără acte), notarea construcției C3 (edificată fără acte) și modificarea suprafeței imobilului." in m
     assert "supraf. teren = 600 mp, supraf. corp C3 = 100 mp" in m and "[DE COMPLETAT: autorizația]" in m and "&lt;b&gt;&amp;" in m
     assert "Geoportal" not in m and "solicitată proprietarului" not in m                 # nebifat, deci neafirmat
     i = t["Inventare si calcul analitic.docx"]
